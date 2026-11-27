@@ -714,3 +714,143 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 .topbar .map-player { padding: 0; min-height: 0; font-size: 12.5px; text-align: left; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar .btn.icon { width: 40px; min-width: 40px; }
 @media (max-width: 380px) { .topbar .btn.icon { width: 36px; min-width: 36px; } }
+
+/* ================================================================ REWORKED MINIGAMES & OPTIONS */
+/* Prototype switcher bar for Il pascolo & Il bosco */
+.opt-tabs { flex: none; display: flex; gap: 6px; padding: 6px 10px 2px; }
+.opt-tab {
+  flex: 1; min-width: 0; min-height: 36px; padding: 4px 4px; font-size: 12px; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.opt-tab.on { background: var(--gold); color: var(--ink); box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--gold-dk); }
+.opt-mount { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Il frutteto (untimed, tools, train/test) */
+.o-title { flex: 1; min-width: 0; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 14.5px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-tools { flex: none; display: flex; gap: 6px; padding: 0 12px 4px; }
+.o-tool { flex: 1; min-height: 36px; font-size: 14px; }
+.o-tool[aria-pressed="true"] { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
+.o-lbl { font-size: 12.5px; font-weight: 700; min-width: 32px; }
+.o-sub { font-size: 12.5px; opacity: 0.78; font-weight: 600; }
+#o-undo, #o-clear { flex: none; width: 48px; min-width: 48px; font-size: 19px; padding: 0; }
+
+/* La piazza (villagers, 3-choice rounds, mistake review, Catalogo) */
+.q-cat-btn { flex: none; min-height: 36px; padding: 0 8px; font-size: 13px; background: var(--cream); }
+.q-prompt { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 4px; color: var(--ink); }
+.q-actions.three .btn.big { font-size: 14.5px; padding: 0 4px; }
+.q-round-pill {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  padding: 4px 12px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13.5px;
+  background: var(--cream); color: var(--ink); box-shadow: var(--frame); z-index: 0; white-space: nowrap;
+}
+.q-card.no-swipe { cursor: default; }
+.q-vill {
+  align-self: stretch; display: flex; align-items: center; gap: 8px;
+  background: var(--paper); padding: 6px 8px; box-shadow: var(--frame);
+}
+.q-vill-img { width: 34px; height: 34px; object-fit: contain; flex: none; }
+.q-vill-say { min-width: 0; flex: 1; }
+.q-vill-who { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 12.5px; color: var(--sky); }
+.q-vill-who span { font-weight: 600; opacity: 0.75; color: var(--ink); }
+.q-vill-quote { font-size: 12.5px; line-height: 1.25; font-style: italic; }
+.q-said { font-size: 12.5px; color: #b85a47; font-weight: 700; margin-bottom: 3px; }
+.q-why-txt { font-size: 13.5px; line-height: 1.35; }
+.q-end-scroll {
+  position: absolute; inset: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; align-items: center;
+}
+.q-end-scroll .q-card.q-end { position: static; margin: 0; translate: none; width: 100%; max-width: 340px; }
+.q-perfect { background: #e8f3e4; color: #2b5a3a; box-shadow: var(--frame); padding: 10px 12px; font-weight: 700; font-size: 14px; text-align: center; width: 100%; max-width: 340px; }
+.q-review-title { width: 100%; max-width: 340px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 15px; background: var(--cream); color: var(--ink); padding: 5px 10px; box-shadow: var(--frame); }
+.q-review-list { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 8px; }
+.q-rev-item { background: var(--cream); color: var(--ink); box-shadow: var(--frame); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.q-rev-head { display: flex; gap: 8px; align-items: center; font-size: 13.5px; line-height: 1.25; }
+.q-rev-tags { margin-top: 3px; font-size: 12px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.q-rev-why { font-size: 12.5px; line-height: 1.3; opacity: 0.9; }
+.q-tag { display: inline-block; padding: 1px 6px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 11.5px; box-shadow: var(--frame); }
+.q-tag.ok { background: #e0f0dc; color: #2b5a3a; }
+.q-tag.ko { background: #fae0d8; color: #8f3a2a; }
+.q-cat-head { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 14.5px; margin: 12px 0 6px; color: var(--sky); }
+.q-cat-list { display: flex; flex-direction: column; gap: 6px; }
+.q-cat-card { display: flex; gap: 8px; align-items: flex-start; background: #fff; box-shadow: var(--frame); padding: 7px 9px; font-size: 13px; }
+.q-cat-card.locked { opacity: 0.55; background: var(--paper); }
+.q-cat-ic { flex: none; line-height: 0; padding-top: 2px; }
+.q-cat-top { display: flex; gap: 6px; align-items: flex-start; justify-content: space-between; margin-bottom: 2px; }
+.q-cat-why { font-size: 12px; line-height: 1.3; opacity: 0.85; }
+
+/* Il pascolo — Option 1: Dataset Bias */
+.hb-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 6px; display: flex; flex-direction: column; gap: 6px; }
+.hb-story { background: var(--cream); color: var(--ink); box-shadow: var(--frame); padding: 7px 9px; font-size: 13px; line-height: 1.3; }
+.hb-album-head { display: flex; justify-content: space-between; align-items: center; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13.5px; color: var(--cream); padding: 0 2px; }
+.hb-note { background: rgba(251, 247, 239, 0.92); color: var(--ink); box-shadow: var(--frame); padding: 6px 8px; font-size: 12.5px; line-height: 1.3; }
+.hb-meters { display: flex; flex-wrap: wrap; gap: 5px; }
+.hb-pill { padding: 3px 7px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 11.5px; box-shadow: var(--frame); }
+.hb-pill.ok { background: #e0f0dc; color: #2b5a3a; }
+.hb-pill.warn { background: #fae0d8; color: #8f3a2a; }
+.hb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.hb-card {
+  border: 0; padding: 3px; background: var(--cream); color: var(--ink); box-shadow: var(--frame);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
+}
+.hb-card.on { background: var(--gold); box-shadow: var(--frame), inset 0 0 0 calc(2 * var(--u)) var(--ink); }
+.hb-pic { width: 100%; aspect-ratio: 4 / 3; display: block; background: #86bdd9; }
+.hb-lbl { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 11px; padding: 1px 4px; width: 100%; text-align: center; }
+.hb-lbl.wolf { background: #fae0d8; color: #8f3a2a; }
+.hb-lbl.safe { background: #e0f0dc; color: #2b5a3a; }
+.hb-testbox { background: var(--cream); color: var(--ink); box-shadow: var(--frame), var(--drop); padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; }
+.hb-thead { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.hb-diag { font-size: 12.5px; font-weight: 700; color: #8f3a2a; background: #fae0d8; padding: 4px 7px; }
+.hb-diag.ok { color: #2b5a3a; background: #e0f0dc; }
+.hb-tgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.hb-tcard { padding: 2px; box-shadow: var(--frame); display: flex; flex-direction: column; align-items: center; gap: 2px; background: #fff; }
+.hb-tcard.ok { background: #e0f0dc; }
+.hb-tcard.ko { background: #fae0d8; }
+.hb-tpic { width: 100%; aspect-ratio: 4 / 3; display: block; }
+.hb-tlbl { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 10.5px; }
+
+/* Shared stage & controls for RL, Anomaly, KNN, Truffle, Neural Net */
+.rl-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 2px 10px 4px; overflow: hidden; }
+.rl-head { display: flex; align-items: center; gap: 6px; color: var(--cream); font-family: 'Chakra Petch', system-ui, sans-serif; font-size: 14px; }
+.rl-head b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-mini { min-height: 30px; padding: 0 8px; font-size: 12px; }
+.rl-canvas-wrap {
+  flex: 1; min-height: 150px; position: relative; background: #74a859;
+  box-shadow: var(--frame), var(--drop);
+}
+.an-canvas-wrap { background: #f3ecd9; }
+.fk-canvas-wrap { background: #efe2c4; }
+.ft-canvas-wrap { background: #2b4436; }
+.rl-canvas-wrap canvas, .fn-canvas-wrap canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.rl-controls {
+  flex: none; background: var(--cream); color: var(--ink); box-shadow: var(--frame);
+  padding: 5px 7px; display: flex; flex-direction: column; gap: 4px;
+}
+.rl-row { display: flex; align-items: center; gap: 6px; }
+.rl-lbl { flex: none; width: 66px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 12px; }
+.rl-pills { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.rl-pill { flex: 1; min-width: 0; min-height: 30px; padding: 2px 4px; font-size: 12px; }
+.rl-pill.on { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
+.rl-hint-sub { font-weight: 500; font-size: 12px; opacity: 0.85; }
+.o-hint { flex-wrap: wrap; }
+.fk-leg { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--cream); }
+
+/* Il bosco — Option 3: Visual Neural Network */
+.fn-canvas-wrap { flex: 1; min-height: 130px; position: relative; background: #fbf7ef; box-shadow: var(--frame), var(--drop); }
+.fn-basket { flex: none; display: flex; gap: 4px; overflow-x: auto; padding: 2px 1px; scrollbar-width: none; }
+.fn-basket::-webkit-scrollbar { display: none; }
+.fn-ex {
+  flex: none; border: 0; padding: 3px 5px; background: var(--cream); color: var(--ink); box-shadow: var(--frame);
+  display: inline-flex; align-items: center; gap: 3px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 11.5px; cursor: pointer;
+}
+.fn-ex.ok { background: #e0f0dc; color: #2b5a3a; }
+.fn-ex.ko { background: #fae0d8; color: #8f3a2a; }
+.fn-ex.sel { box-shadow: var(--frame), inset 0 0 0 calc(2 * var(--u)) var(--ink); }
+.fn-controls { max-height: 44%; overflow-y: auto; }
+.fn-wgrid { display: flex; flex-direction: column; gap: 4px; }
+.fn-wrow { display: flex; align-items: center; gap: 6px; }
+.fn-wrow.thr { border-top: 2px solid var(--paper); padding-top: 4px; margin-top: 2px; }
+.fn-wlbl { flex: 1; font-size: 12.5px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fn-step { flex: none; width: 34px; min-width: 34px; min-height: 30px; padding: 0; font-size: 16px; }
+.fn-wval { flex: none; width: 28px; text-align: center; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 14px; }
+.fn-wval.pos { color: #3f7a52; }
+.fn-wval.neg { color: #b85a47; }
+

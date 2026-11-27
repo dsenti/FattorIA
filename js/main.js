@@ -274,25 +274,26 @@ function renderMap() {
     : '';
   $('#map-player').textContent = who + stats;
   renderCoins(false);
-  const open = state.sort.unlocked;
+  const tm = !!state.testMode;
+  const open = state.sort.unlocked || tm;
   const place = $('#place-sort');
   place.classList.toggle('locked', !open);
   place.classList.toggle('buyable', !open);
   $('#place-sort-lock').innerHTML = open ? '' : `Sblocca · ${CONFIG.SORT.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
   place.setAttribute('aria-label', open ? 'Lo smistamento' : `Lo smistamento, si sblocca con ${CONFIG.SORT.UNLOCK_COST} monete`);
-  const labOpen = state.lab.unlocked;
+  const labOpen = state.lab.unlocked || tm;
   const lab = $('#place-lab');
   lab.classList.toggle('locked', !labOpen);
   lab.classList.toggle('buyable', !labOpen);
   $('#place-lab-lock').innerHTML = labOpen ? '' : `Sblocca · ${CONFIG.ORCHARD.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
   lab.setAttribute('aria-label', labOpen ? 'Il frutteto' : `Il frutteto, si sblocca con ${CONFIG.ORCHARD.UNLOCK_COST} monete`);
-  const herdOpen = state.herd.unlocked;
+  const herdOpen = state.herd.unlocked || tm;
   const barn = $('#place-barn');
   barn.classList.toggle('locked', !herdOpen);
   barn.classList.toggle('buyable', !herdOpen);
   $('#place-barn-lock').innerHTML = herdOpen ? '' : `Sblocca · ${CONFIG.HERD.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
   barn.setAttribute('aria-label', herdOpen ? 'Il pascolo' : `Il pascolo, si sblocca con ${CONFIG.HERD.UNLOCK_COST} monete`);
-  const forestOpen = state.forest.unlocked;
+  const forestOpen = state.forest.unlocked || tm;
   const forest = $('#place-forest');
   forest.classList.toggle('locked', !forestOpen);
   forest.classList.toggle('buyable', !forestOpen);
@@ -320,7 +321,7 @@ function isNight() {
 }
 
 async function onSortPlace() {
-  if (!state.sort.unlocked) {
+  if (!state.sort.unlocked && !state.testMode) {
     const cost = CONFIG.SORT.UNLOCK_COST;
     if (state.coins < cost) {
       toast(`Lo smistamento si sblocca con ${cost} monete. Ne hai ${state.coins}: guadagnale alla pesatura!`, 3200);
@@ -347,7 +348,7 @@ function showSortHelp() {
 // Buy a place on the map (once), then open its screen; the help shows the first time.
 async function openPlace(key, screen, cost, title, pitch, help) {
   const st = state[key];
-  if (!st.unlocked) {
+  if (!st.unlocked && !state.testMode) {
     if (state.coins < cost) {
       toast(`${title} si sblocca con ${cost} monete. Ne hai ${state.coins}: guadagnale nelle altre stazioni!`, 3200);
       return;
@@ -366,20 +367,20 @@ async function openPlace(key, screen, cost, title, pitch, help) {
   if (!st.seenHelp) { await help(); st.seenHelp = true; save(); }
 }
 const onLabPlace = () => openPlace('lab', 'screen-lab', CONFIG.ORCHARD.UNLOCK_COST, 'Il frutteto',
-  'Le capre del vicino vogliono la frutta: chiudile fuori con i recinti, in pochi secondi.', showLabHelp);
+  'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.', showLabHelp);
 const onHerdPlace = () => openPlace('herd', 'screen-herd', CONFIG.HERD.UNLOCK_COST, 'Il pascolo',
-  'In montagna ogni gregge ascolta un solo cane: mettilo nel mezzo del suo gregge.', showHerdHelp);
+  'Tre opzioni giocabili per il pascolo: provale tutte e scegli la tua preferita!', showHerdHelp);
 const onForestPlace = () => openPlace('forest', 'screen-forest', CONFIG.FOREST.UNLOCK_COST, 'Il bosco',
-  'Al crepuscolo i funghi sembrano tutti grigi: la guida ti dice a chi somigliano.', showForestHelp);
+  'Tre opzioni giocabili per il bosco: provale tutte e scegli la tua preferita!', showForestHelp);
 async function onQuizPlace() {   // open from the start
   showScreen('screen-quiz');
   if (!state.quiz.seenHelp) { await showQuizHelp(); state.quiz.seenHelp = true; save(); }
 }
 const gotIt = [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }];
 function showLabHelp() { return modal(labHelpHTML(), gotIt); }
-function showHerdHelp() { return modal(herdHelpHTML(), gotIt); }
+function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt); }
 function showQuizHelp() { return modal(quizHelpHTML(), gotIt); }
-function showForestHelp() { return modal(forestHelpHTML(), gotIt); }
+function showForestHelp() { return modal(forestGame.helpHTML ? forestGame.helpHTML() : forestHelpHTML(), gotIt); }
 
 // ------------------------------------------------------------ help
 function showHelp() {
@@ -560,6 +561,9 @@ function openSettings() {
       `<button class="btn choice" data-mode="sliders" role="radio" aria-checked="${state.lineMode !== 'drag'}">🎚️ Cursori (pendenza e intercetta)</button>` +
       `<button class="btn choice" data-mode="drag" role="radio" aria-checked="${state.lineMode === 'drag'}">👆 Trascina la retta</button>` +
       '</div></div>' +
+      '<div class="settings-row"><b>Modalità test (temporanea)</b><br>' +
+      'Sblocca subito tutti i luoghi sulla mappa e tutti i livelli per provare ogni opzione liberamente.' +
+      `<button class="btn ${state.testMode ? 'primary' : ''}" id="set-test">${state.testMode ? 'Modalità test: ATTIVA ✔' : 'Attiva modalità test'}</button></div>` +
       '<div class="settings-row">I progressi restano solo su questo telefono (o computer). ' +
       'Nella classifica vanno solo il nome del gioco e il punteggio: niente nome vero, niente email.</div>' +
       '<div class="settings-row">Ricomincia da zero: monete, migliorie e agricoltori serviti tornano a 0, lo smistamento, il frutteto, il pascolo e il bosco si chiudono di nuovo.' +
@@ -571,6 +575,18 @@ function openSettings() {
       body.querySelectorAll('.choice[data-mode]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
       game.applyLineMode();
     }));
+    body.querySelector('#set-test').addEventListener('click', () => {
+      state.testMode = !state.testMode;
+      save();
+      renderMap();
+      labGame.refresh();
+      herdGame.refresh();
+      quizGame.refresh();
+      forestGame.refresh();
+      closeSheet();
+      openSettings();
+      toast(state.testMode ? 'Modalità test attiva: tutto sbloccato!' : 'Modalità test spenta.');
+    });
     body.querySelector('#set-name').addEventListener('click', async () => {
       const nm = await pickName(true);
       if (nm) { state.name = nm; save(); pushScore(); renderMap(); closeSheet(); openSettings(); }
@@ -581,7 +597,7 @@ function openSettings() {
         { label: 'No, annulla', value: false },
       ]);
       if (!ok) return;
-      const keep = { playerId: state.playerId, name: state.name, lineMode: state.lineMode, lineModeSet: state.lineModeSet };
+      const keep = { playerId: state.playerId, name: state.name, lineMode: state.lineMode, lineModeSet: state.lineModeSet, testMode: state.testMode };
       clearState();
       state = { ...defaultState(), ...keep };
       save();
@@ -629,8 +645,6 @@ for (const id of ['#screen-lab', '#screen-herd', '#screen-quiz', '#screen-forest
   const r = $(`${id} .g-restart`);
   if (r) r.innerHTML = svg40(ICON.restart, 24);
 }
-$('#h-whistle').innerHTML = svg40(ICON.whistle, 30);
-onSpritesReady(() => { $('#screen-forest .f-pick-ic').innerHTML = spriteImgHTML('u_basket', 24, 24); });
 $('#map-time').addEventListener('click', () => {
   mapTime = isNight() ? 'day' : 'night';
   try { localStorage.setItem('fattoria.mapTime', mapTime); } catch (e) { /* private mode */ }
@@ -654,10 +668,15 @@ $('#w-shop').addEventListener('click', () => openShop());
 $('#w-help').addEventListener('click', showHelp);
 
 // Canvases drawn before the font arrived: draw them again once it has.
-if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); });
+if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); forestGame.refresh(); });
 
 // Block pinch-zoom gestures on iOS Safari (it ignores user-scalable=no).
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+if (new URLSearchParams(location.search).has('debug')) {
+  state.testMode = true;
+  window.fattoriaDebug = { game, sortGame, labGame, herdGame, quizGame, forestGame, getState: () => state, save, renderMap };
+}
 
 async function boot() {
   showScreen('screen-map');
@@ -669,10 +688,7 @@ async function boot() {
   pushScore();
 }
 boot();
-installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); } }); // TODO(Dominik): remove before the course
-
-// Debug handle for play-testing from the browser console: open the game with ?debug
-if (new URLSearchParams(location.search).has('debug')) window.fattoriaDebug = { game, sortGame, labGame, herdGame, quizGame, forestGame, getState: () => state, save, renderMap };
+installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); forestGame.refresh(); } }); // TODO(Dominik): remove before the course
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // When a new version takes over (after a push), reload once so the whole new set of files runs.

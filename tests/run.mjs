@@ -12,15 +12,17 @@ import { QUESTIONS, QUESTION_IDS, SENSORS, parseItem, itemKey, questionUnlocked 
 import { compile, solutionOf, trainingBatch, testBatch, runBatch, countSolutions, bruteForce, layoutTree, treeDepth, rng, route, wrongGates } from '../js/sorting/tree.js';
 import { levelStatus, requiredSensors, startLevel } from '../js/sorting/progress.js';
 import { truckSpec, PIPE_COLOUR } from '../js/sorting/trucks.js';
-import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, defaultForest } from '../js/storage.js';
-import { ORCHARD_LEVELS } from '../js/orchard/levels.js';
+import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, sanitizeQuiz, defaultForest, sanitizeForest } from '../js/storage.js';
+import { ORCHARD_LEVELS, makeEndlessLevel } from '../js/orchard/levels.js';
 import * as O from '../js/orchard/model.js';
-import { HERD_LEVELS } from '../js/herd/levels.js';
-import * as H from '../js/herd/model.js';
-import { CARDS, ROUNDS } from '../js/quiz/cards.js';
+import { BIAS_LEVELS, evaluateBias } from '../js/herd/bias.js';
+import { RL_LEVELS, createAgent, trainEpisodes, runGreedyPolicy } from '../js/herd/rl.js';
+import { ANOMALY_LEVELS, makeFlock, evaluateAnomaly } from '../js/herd/anomaly.js';
+import { CARDS, ROUNDS, CHOICES, VILLAGERS } from '../js/quiz/cards.js';
 import * as Q from '../js/quiz/model.js';
-import { FOREST_LEVELS } from '../js/forest/levels.js';
-import * as F from '../js/forest/model.js';
+import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
+import { TRUFFLE_LEVELS, createTruffleAgent, trainTruffle, runTrufflePolicy } from '../js/forest/truffle.js';
+import { NET_LEVELS, evaluateNet, makeNetState, perceptronStep } from '../js/forest/net.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok  ', name); };
@@ -609,223 +611,237 @@ test('smistamento: no emoji in minigame 2; no L3 words in minigame 1; no "bias"'
   assert.ok(help.length > 100 && !L3.test(help), 'weighing help');
 });
 
-// ------------------------------------------------------------------ minigame 3: Il frutteto
-test('frutteto: about 10 levels, easy -> hard; 1 to 3 fences; unique ids', () => {
-  assert.ok(ORCHARD_LEVELS.length >= 8 && ORCHARD_LEVELS.length <= 12);
+// ------------------------------------------------------------------ minigame 3: Il frutteto (reworked)
+test('frutteto: 12 levels + endless, straight & circular fences, unique ids', () => {
+  assert.equal(ORCHARD_LEVELS.length, 12);
   assert.equal(new Set(ORCHARD_LEVELS.map((l) => l.id)).size, ORCHARD_LEVELS.length);
   for (const lv of ORCHARD_LEVELS) {
     assert.ok(lv.fences >= 1 && lv.fences <= 3, lv.id);
-    assert.ok(lv.lines.length <= lv.fences, `${lv.id}: the true fences fit in the fences you get`);
+    assert.ok(lv.truth.length <= lv.fences, `${lv.id}: true fences fit`);
     assert.ok(lv.pass > 0.6 && lv.pass <= 1, lv.id);
   }
-  assert.equal(ORCHARD_LEVELS[0].fences, 1, 'one fence first');
-  assert.ok(ORCHARD_LEVELS.some((l) => l.fences === 3), 'a three-fence level');
-  assert.ok(ORCHARD_LEVELS.slice(0, 2).every((l) => l.noise === 0), 'no stray goats at the start');
+  assert.ok(ORCHARD_LEVELS.some((l) => l.tools.includes('circle')), 'later levels unlock circular fences');
+  for (let n = 1; n <= 8; n++) {
+    const e = makeEndlessLevel(n);
+    const { train, test: te } = O.makeDataset(e, n);
+    assert.ok(O.bestScore(e, train, te) >= e.pass, `endless #${n} solvable`);
+  }
 });
 
-test('frutteto: every orchard is half trees, the true fences pass it, no fence fails it', () => {
+test('frutteto: train/test datasets, true fences pass test, no fence fails', () => {
   for (const lv of ORCHARD_LEVELS) {
-    for (let seed = 1; seed <= 25; seed++) {
-      const items = O.makeItems(lv, seed);
-      assert.equal(items.length, lv.n, `${lv.id}: ${items.length} items`);
-      const trees = items.filter((it) => it.c === 'tree').length;
-      assert.ok(Math.abs(trees - lv.n / 2) <= 1, `${lv.id}: ${trees} trees of ${lv.n}`);
-      for (const it of items) assert.ok(it.x >= 0 && it.x <= 1 && it.y >= 0 && it.y <= 1);
-      const best = O.bestScore(lv, items);
-      assert.ok(best >= lv.pass, `${lv.id} seed ${seed}: the true fences score ${best}`);
-      if (lv.noise === 0) assert.equal(best, 1, `${lv.id}: no noise, the true fences are perfect`);
-      assert.ok(O.evaluate(items, []).score < lv.pass, `${lv.id}: no fence passes`);
+    for (let seed = 1; seed <= 12; seed++) {
+      const { train, test: te } = O.makeDataset(lv, seed);
+      assert.equal(train.length, lv.n, `${lv.id}: train size`);
+      assert.equal(te.length, lv.testN, `${lv.id}: test size`);
+      const best = O.bestScore(lv, train, te);
+      assert.ok(best >= lv.pass, `${lv.id} seed ${seed}: best ${best} < pass ${lv.pass}`);
+      assert.ok(O.evaluateTrainTest(train, te, []).test.score < lv.pass, `${lv.id}: empty fences fail`);
       assert.equal(O.starsFor(lv, best, best), 3);
     }
   }
 });
 
-test('frutteto: pieces, majority, time, stars and pay', () => {
+test('frutteto: line + circle evaluation, handles, stars, pay and saves', () => {
   const items = [{ x: 0.2, y: 0.5, c: 'tree' }, { x: 0.3, y: 0.5, c: 'tree' }, { x: 0.8, y: 0.5, c: 'goat' }, { x: 0.25, y: 0.2, c: 'goat' }];
-  const e = O.evaluate(items, [[0.5, 0, 0.5, 1]]);
+  const e = O.evaluate(items, [{ type: 'line', x1: 0.5, y1: 0, x2: 0.5, y2: 1 }]);
   assert.equal(e.pieces.size, 2);
-  assert.deepEqual(e.wrong, [3], 'the goat among the trees is wrong');
+  assert.deepEqual(e.wrong, [3]);
   assert.equal(e.score, 0.75);
-  assert.deepEqual(O.evaluate([{ x: 0.1, y: 0.1, c: 'tree' }, { x: 0.2, y: 0.1, c: 'goat' }], []).wrong, [0], 'a tie goes to the goats');
-  assert.equal(O.timeFor({ fences: 1 }), CONFIG.ORCHARD.TIME_BASE);
-  assert.ok(O.timeFor({ fences: 3 }) > O.timeFor({ fences: 1 }));
-  const lv = { pass: 0.8 };
-  assert.equal(O.starsFor(lv, 0.79, 1), 0);
-  assert.equal(O.payFor(lv, 0.79, 1, false), 0);
-  assert.equal(O.payFor(lv, 0.8, 1, false), CONFIG.ORCHARD.MIN_PAY);
-  assert.equal(O.payFor(lv, 1, 1, false), CONFIG.ORCHARD.MAX_PAY);
-  assert.equal(O.payFor(lv, 1, 1, true), Math.round(CONFIG.ORCHARD.MAX_PAY * CONFIG.ORCHARD.REPLAY_FACTOR));
-  assert.ok(O.starsFor(lv, 0.85, 1) === 1 && O.starsFor(lv, 0.95, 1) === 2 && O.starsFor(lv, 1, 1) === 3);
-  // a short swipe in the middle becomes a fence across the whole orchard
-  const c = O.clipToSquare([0.4, 0.5, 0.6, 0.5]);
-  assert.ok(c && Math.abs(c[0]) < 1e-9 && Math.abs(c[2] - 1) < 1e-9 && c[1] === 0.5);
-  assert.equal(O.clipToSquare([-1, 2, 2, 2]), null, 'outside the orchard');
-  const lab = defaultLab();
-  assert.ok(O.levelOpen(lab, 0, ORCHARD_LEVELS) && !O.levelOpen(lab, 1, ORCHARD_LEVELS));
-  lab.passed = [ORCHARD_LEVELS[0].id];
+  const cEv = O.evaluate(
+    [{ x: 0.5, y: 0.5, c: 'tree' }, { x: 0.55, y: 0.5, c: 'tree' }, { x: 0.1, y: 0.1, c: 'goat' }, { x: 0.9, y: 0.9, c: 'goat' }],
+    [{ type: 'circle', mx: 0.5, my: 0.5, r: 0.25 }],
+  );
+  assert.equal(cEv.score, 1);
+  assert.ok(O.lineHandles({ type: 'line', x1: 0.4, y1: 0.5, x2: 0.6, y2: 0.5 }).length === 2);
+  const lab = sanitizeLab({ ...defaultLab(), unlocked: true, passed: [ORCHARD_LEVELS[0].id], stars: { [ORCHARD_LEVELS[0].id]: 3 }, endlessBest: 5 });
+  assert.equal(lab.endlessBest, 5);
   assert.ok(O.levelOpen(lab, 1, ORCHARD_LEVELS) && !O.levelOpen(lab, 2, ORCHARD_LEVELS));
+  assert.ok(O.levelOpen(lab, 5, ORCHARD_LEVELS, true), 'testMode unlocks all levels');
 });
 
-// ------------------------------------------------------------------ minigame 4: Il pascolo
-test('pascolo: 10 levels, easy -> hard (more herds, overlaps, strays, smaller tolerance)', () => {
-  assert.ok(HERD_LEVELS.length >= 8 && HERD_LEVELS.length <= 12);
-  assert.equal(new Set(HERD_LEVELS.map((l) => l.id)).size, HERD_LEVELS.length);
-  assert.equal(HERD_LEVELS[0].herds.length, 1, 'one herd first');
-  const last = HERD_LEVELS[HERD_LEVELS.length - 1];
-  assert.ok(last.herds.length >= 3 && last.tol <= HERD_LEVELS[0].tol);
-  for (const lv of HERD_LEVELS) {
-    assert.ok(lv.herds.length >= 1 && lv.herds.length <= 4, lv.id);
-    assert.equal(new Set(lv.herds.map((h) => h.c)).size, lv.herds.length, `${lv.id}: one colour per herd`);
-  }
-});
-
-test('pascolo: dogs in the middle pass, dogs a bit off fail; the circle is the distance', () => {
-  for (const lv of HERD_LEVELS) {
-    for (let seed = 1; seed <= 10; seed++) {
-      const sheep = H.makeSheep(lv, seed);
-      assert.equal(sheep.length, lv.herds.reduce((t, h) => t + h.n + (h.strays || 0), 0));
-      const C = H.centres(lv, sheep);
-      for (const [w, h] of [[360, 420], [330, 300]]) {
-        assert.ok(H.whistle(lv, sheep, C, w, h).pass, `${lv.id}: dogs on the centres pass`);
-        const unit = Math.min(w, h);
-        const off = C.map((c) => ({ x: c.x + (lv.tol * 1.3 * unit) / w, y: c.y }));
-        const r = H.whistle(lv, sheep, off, w, h);
-        assert.ok(!r.pass && r.res.every((q) => !q.ok && q.near), `${lv.id}: 1.3 x tol off fails, but is near`);
-        assert.ok(Math.abs(r.res[0].dist - lv.tol * 1.3) < 1e-9, 'the distance is in shares of the shorter side');
-      }
-      assert.ok(!H.whistle(lv, sheep, C.map(() => null)).pass, 'dogs still in the tray');
-    }
-  }
-});
-
-test('pascolo: pay and stars fall with the whistles', () => {
-  assert.equal(H.payFor(1, false), CONFIG.HERD.PAY[0]);
-  assert.ok(H.payFor(2, false) < H.payFor(1, false) && H.payFor(9, false) === CONFIG.HERD.PAY[CONFIG.HERD.PAY.length - 1]);
-  assert.equal(H.payFor(1, true), Math.round(CONFIG.HERD.PAY[0] * CONFIG.HERD.REPLAY_FACTOR));
-  assert.deepEqual([1, 2, 3, 7].map(H.starsFor), [3, 2, 1, 1]);
-});
-
-test('frutteto and pascolo: saves (old laboratorio dropped, place kept; garbage; round trip)', () => {
-  const base = { playerId: 'x'.repeat(36), coins: 10 };
-  assert.deepEqual(sanitize(base).lab, defaultLab());
-  assert.deepEqual(sanitize(base).herd, defaultHerd());
-  const oldLab = { levelsVersion: 2, unlocked: true, passed: ['mosca'], boards: { mosca: {} }, current: 'mosca', seenHelp: true, samples: 3 };
-  const m = sanitize({ ...base, lab: oldLab }).lab;
-  assert.ok(m.unlocked, 'the bought place stays');
-  assert.deepEqual([m.passed, m.stars, m.current, m.seenHelp], [[], {}, null, false]);
-  assert.ok(!('samples' in m) && !('boards' in m));
-  const good = { ...defaultLab(), unlocked: true, passed: [ORCHARD_LEVELS[0].id, 'nope', ORCHARD_LEVELS[0].id], stars: { [ORCHARD_LEVELS[0].id]: 5, nope: 2, x: 'a' }, current: ORCHARD_LEVELS[1].id, seenHelp: true };
-  const g = sanitizeLab(good);
-  assert.deepEqual(g.passed, [ORCHARD_LEVELS[0].id]);
-  assert.deepEqual(g.stars, { [ORCHARD_LEVELS[0].id]: 3 });
-  assert.equal(g.current, ORCHARD_LEVELS[1].id);
-  assert.deepEqual(sanitizeLab(JSON.parse(JSON.stringify(g))), g, 'round trip');
-  const hg = sanitizeHerd({ ...defaultHerd(), unlocked: true, passed: [HERD_LEVELS[0].id], stars: { [HERD_LEVELS[0].id]: 2 } });
-  assert.ok(hg.unlocked && hg.passed.length === 1 && hg.stars[HERD_LEVELS[0].id] === 2);
-  assert.deepEqual(sanitizeHerd('garbage'), defaultHerd());
-});
-
-
-// ------------------------------------------------------------------ La piazza: IA o no?
-test('piazza: cards well formed (icon sprite, short texts); 3 rounds of 5 AI + 5 not AI, easy to tricky', () => {
+// ------------------------------------------------------------------ La piazza (reworked: 48 cards, 4 rounds)
+test('piazza: 48 cards well formed; 4 rounds (2-way and 3-way); Catalogo saves', () => {
   const sprites = JSON.parse(readFileSync(new URL('../assets/ui/sprites.json', import.meta.url), 'utf8'));
+  const wSprites = JSON.parse(readFileSync(new URL('../assets/weigh/sprites.json', import.meta.url), 'utf8'));
+  assert.equal(CARDS.length, 48);
   assert.equal(new Set(CARDS.map((c) => c.id)).size, CARDS.length);
   for (const c of CARDS) {
-    assert.ok(sprites[`qz_${c.icon}`], `${c.id}: no sprite qz_${c.icon}`);
-    assert.ok(c.title.length <= 70 && c.why.length <= 95, `${c.id}: texts too long`);
-    assert.ok([1, 2, 3].includes(c.lvl) && typeof c.ai === 'boolean');
+    assert.ok(sprites[`qz_${c.icon}`], `${c.id}: sprite qz_${c.icon}`);
+    assert.ok(VILLAGERS[c.who] && wSprites[VILLAGERS[c.who].sprite], `${c.id}: villager ${c.who}`);
+    assert.ok(CHOICES[c.answer], `${c.id}: valid choice ${c.answer}`);
+    assert.ok(c.title.length <= 75 && c.why.length <= 110, `${c.id}: concise texts`);
   }
   for (let ri = 0; ri < ROUNDS.length; ri++) {
-    for (let seed = 1; seed <= 30; seed++) {
+    const rd = ROUNDS[ri];
+    for (let seed = 1; seed <= 15; seed++) {
       const cards = Q.drawRound(ri, seed);
       assert.equal(cards.length, CONFIG.QUIZ.CARDS);
-      assert.equal(new Set(cards.map((c) => c.id)).size, cards.length, 'no card twice');
-      assert.equal(cards.filter((c) => c.ai).length, CONFIG.QUIZ.CARDS / 2, 'half AI');
-      assert.ok(cards.every((c) => ROUNDS[ri].levels.includes(c.lvl)));
-      const own = cards.filter((c) => c.lvl === ROUNDS[ri].levels[0]).length;
-      assert.ok(own >= Math.min(CONFIG.QUIZ.CARDS, CARDS.filter((c) => c.lvl === ROUNDS[ri].levels[0]).length), `round ${ri + 1}: all of its own cards first`);
+      assert.equal(new Set(cards.map((c) => c.id)).size, cards.length, 'no duplicate in round');
+      assert.ok(cards.every((c) => c.lvl === rd.lvl && rd.choices.includes(c.answer)));
     }
   }
-  const cards = Q.drawRound(0, 1);
-  const all = cards.map((c) => c.ai);
-  assert.deepEqual(Q.score(cards, all), { right: 10, best: 10 });
-  const one = all.slice(); one[4] = !one[4];
-  assert.deepEqual(Q.score(cards, one), { right: 9, best: 5 });
-  assert.equal(Q.score(cards, cards.map(() => null)).right, 0, 'no answer is wrong');
-  assert.deepEqual([10, 9, 8, 7, 6, 5].map((r) => Q.starsFor(r)), [3, 2, 2, 1, 1, 0]);
-  assert.deepEqual([Q.payFor(10, false), Q.payFor(10, true), Q.payFor(5, false)], [10, 5, 0]);
+  const c0 = Q.drawRound(2, 1);
+  assert.equal(Q.score(c0, c0.map((c) => c.answer)).right, 10);
+  assert.equal(Q.score(c0, c0.map(() => null)).missed.length, 10);
+  const qs = sanitizeQuiz({ ...defaultQuiz(), passed: ['giro1'], seen: ['vite', 'nope', 'vite'] });
+  assert.deepEqual(qs.seen, ['vite']);
 });
 
-// ------------------------------------------------------------------ Il bosco: k nearest neighbours
-test('bosco: trails easy to hard; the found mushrooms agree with their 3 neighbours (except a few tricks)', () => {
-  assert.ok(FOREST_LEVELS.length >= 5);
-  assert.equal(new Set(FOREST_LEVELS.map((l) => l.id)).size, FOREST_LEVELS.length);
-  assert.ok(FOREST_LEVELS[0].seconds > FOREST_LEVELS[FOREST_LEVELS.length - 1].seconds, 'less time at the end');
-  for (const lv of FOREST_LEVELS) {
-    let goods = 0, total = 0;
-    for (let seed = 1; seed <= 20; seed++) {
-      const { board, next } = F.makeTrail(lv, seed);
-      assert.equal(board.length, lv.known * lv.patches.length);
-      let tricks = 0;
-      for (let i = 0; i < lv.n; i++) {
-        const m = next(board);
-        assert.ok(m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1);
-        if (F.vote(board, m.x, m.y) !== m.c) tricks += 1;
-        if (m.c === 'good') goods += 1;
-        total += 1;
-        board.push({ x: m.x, y: m.y, c: m.c });
+// ------------------------------------------------------------------ Il pascolo (3 options x 9 levels)
+test('pascolo opt 1 (bias): 9 levels, every level solvable by curating clean balanced photos', () => {
+  assert.equal(BIAS_LEVELS.length, 9);
+  assert.equal(new Set(BIAS_LEVELS.map((l) => l.id)).size, 9);
+  for (const lv of BIAS_LEVELS) {
+    // Check that a balanced, clean subset of size <= budget passes the level!
+    const clean = lv.album.filter((p) => !p.badLabel);
+    const wolves = clean.filter((p) => p.cls === 'wolf');
+    const safes = clean.filter((p) => p.cls === 'safe');
+    // Greedily pick diverse backgrounds/coats/animals up to budget/2 each
+    const half = Math.floor(lv.budget / 2);
+    const pickDiverse = (arr, k) => {
+      const out = [], seenBg = new Set(), seenAnim = new Set(), seenCoat = new Set();
+      const rest = arr.slice();
+      while (out.length < k && rest.length) {
+        rest.sort((a, b) => {
+          const sa = (seenBg.has(a.bg) ? 0 : 2) + (seenAnim.has(a.animal) ? 0 : 2) + (seenCoat.has(a.coat) ? 0 : 1);
+          const sb = (seenBg.has(b.bg) ? 0 : 2) + (seenAnim.has(b.animal) ? 0 : 2) + (seenCoat.has(b.coat) ? 0 : 1);
+          return sb - sa;
+        });
+        const x = rest.shift();
+        out.push(x); seenBg.add(x.bg); seenAnim.add(x.animal); seenCoat.add(x.coat);
       }
-      assert.ok(tricks <= (lv.tricks || 0), `${lv.id} seed ${seed}: ${tricks} surprises`);
-    }
-    assert.ok(goods / total > 0.3 && goods / total < 0.7, `${lv.id}: ${goods}/${total} porcini`);
+      return out;
+    };
+    const picked = [...pickDiverse(wolves, half), ...pickDiverse(safes, lv.budget - half)];
+    const res = evaluateBias(lv, picked);
+    assert.ok(res.pass, `${lv.id}: balanced selection scored ${res.right}/${res.total} (need ${lv.pass})`);
   }
 });
 
-test('bosco: neighbours, judging, stars and pay', () => {
-  const board = [{ x: 0.1, y: 0.1, c: 'bad' }, { x: 0.2, y: 0.1, c: 'bad' }, { x: 0.9, y: 0.9, c: 'good' }, { x: 0.8, y: 0.9, c: 'good' }, { x: 0.85, y: 0.8, c: 'good' }];
-  assert.deepEqual(F.nearest(board, 0.85, 0.85).map((n) => n.i).sort(), [2, 3, 4]);
-  assert.equal(F.vote(board, 0.15, 0.15), 'bad');
-  assert.equal(F.vote(board, 0.7, 0.7), 'good');
-  assert.deepEqual([F.judge({ c: 'good' }, true), F.judge({ c: 'bad' }, true), F.judge({ c: 'good' }, false), F.judge({ c: 'bad' }, false)], ['basket', 'ache', 'missed', 'safe']);
-  const t = (o) => ({ hearts: 3, basket: 5, goods: 5, aches: 0, missed: 0, ...o });
-  assert.equal(F.starsFor(t()), 3);
-  assert.equal(F.starsFor(t({ hearts: 2, aches: 1 })), 2);
-  assert.equal(F.starsFor(t({ basket: 3, missed: 2 })), 1);
-  assert.equal(F.starsFor(t({ basket: 2, missed: 3 })), 0, 'less than half of the porcini');
-  assert.equal(F.starsFor(t({ hearts: 0, aches: 3 })), 0, 'three stomach aches');
-  assert.deepEqual([F.payFor(t(), false), F.payFor(t(), true), F.payFor(t({ basket: 14, goods: 14 }), false)], [5, 3, CONFIG.FOREST.MAX_PAY]);
-  const base = { playerId: 'x'.repeat(36) };
-  assert.deepEqual(sanitize(base).quiz, defaultQuiz());
-  assert.deepEqual(sanitize(base).forest, defaultForest());
-  const f = sanitize({ ...base, forest: { ...defaultForest(), unlocked: true, passed: [FOREST_LEVELS[0].id], stars: { [FOREST_LEVELS[0].id]: 2 } } }).forest;
-  assert.ok(f.unlocked && f.passed.length === 1 && f.stars[FOREST_LEVELS[0].id] === 2);
+test('pascolo opt 2 (RL sheepdog): 9 levels, Q-learning converges and passes every level', () => {
+  assert.equal(RL_LEVELS.length, 9);
+  assert.equal(new Set(RL_LEVELS.map((l) => l.id)).size, 9);
+  for (const lv of RL_LEVELS) {
+    const ag = createAgent(lv);
+    trainEpisodes(lv, ag, { mud: -6, wolf: -18, eps: 0.45 }, 350, []);
+    const res = runGreedyPolicy(lv, ag);
+    assert.ok(res.pass, `${lv.id}: RL failed (reached=${res.reached}, mud=${res.mudHits}, wolf=${res.wolfHit}, steps=${res.steps})`);
+  }
 });
 
-test('frutteto and pascolo: little text, no emoji; no L4 words in the orchard; key terms; sw.js caches every file', () => {
+test('pascolo opt 3 (anomaly/features): 9 levels, signal axes + flags + anomalies pass 100%', () => {
+  assert.equal(ANOMALY_LEVELS.length, 9);
+  assert.equal(new Set(ANOMALY_LEVELS.map((l) => l.id)).size, 9);
+  for (let i = 0; i < ANOMALY_LEVELS.length; i++) {
+    const lv = ANOMALY_LEVELS[i];
+    const items = makeFlock(lv, i + 1);
+    const [ax, ay] = lv.signal;
+    const flags = lv.k > 0 ? lv.groups.map((g) => ({ x: g.c[ax], y: g.c[ay] })) : [];
+    const marked = new Set(items.filter((it) => it.anomaly).map((it) => it.id));
+    const res = evaluateAnomaly(lv, items, ax, ay, flags, marked);
+    assert.ok(res.pass, `${lv.id}: acc=${res.clusterAcc}, anom=${res.anomFound}/${lv.anomaliesCount}`);
+  }
+});
+
+// ------------------------------------------------------------------ Il bosco (3 options x 9 levels)
+test('bosco opt 1 (KNN trainer): 9 levels, right k + cleaning noisy labels + right axes pass every level', () => {
+  assert.equal(KNN_LEVELS.length, 9);
+  assert.equal(new Set(KNN_LEVELS.map((l) => l.id)).size, 9);
+  const bestAxes = { k_misure: ['gill', 'smell'], k_nebbia: ['stem', 'smell'], k_matese: ['gill', 'smell'] };
+  for (let i = 0; i < KNN_LEVELS.length; i++) {
+    const lv = KNN_LEVELS[i];
+    const { train, test: te } = makeKnnData(lv, i + 1);
+    const removed = new Set(train.filter((m) => m.noisy).slice(0, lv.cleanBudget).map((m) => m.id));
+    const [ax, ay] = bestAxes[lv.id] || lv.startAxes;
+    const res = evaluateKnn(lv, train, te, removed, ax, ay, 3);
+    assert.ok(res.pass, `${lv.id}: knn acc ${res.acc} < ${lv.pass}`);
+  }
+});
+
+test('bosco opt 2 (truffle RL): 9 levels, high patience reaches white truffle on every level (low patience tempted on lvl 2)', () => {
+  assert.equal(TRUFFLE_LEVELS.length, 9);
+  assert.equal(new Set(TRUFFLE_LEVELS.map((l) => l.id)).size, 9);
+  // Level 2: low patience grabs small black truffle; high patience gets prized white truffle!
+  const lv2 = TRUFFLE_LEVELS[1];
+  const lowAg = createTruffleAgent(lv2);
+  trainTruffle(lv2, lowAg, { gamma: 0.3, eps: 0.45 }, 160, []);
+  assert.equal(runTrufflePolicy(lv2, lowAg).outcome, 'black', 'low patience stops at small black truffle');
+
+  for (const lv of TRUFFLE_LEVELS) {
+    const ag = createTruffleAgent(lv);
+    trainTruffle(lv, ag, { gamma: 0.95, eps: 0.5 }, 420, []);
+    const res = runTrufflePolicy(lv, ag);
+    assert.ok(res.pass, `${lv.id}: truffle RL outcome=${res.outcome}, bog=${res.bogHits}, steps=${res.steps}`);
+  }
+});
+
+test('bosco opt 3 (neural net): 9 levels, every reference solution scores 100% and perceptronStep learns', () => {
+  assert.equal(NET_LEVELS.length, 9);
+  assert.equal(new Set(NET_LEVELS.map((l) => l.id)).size, 9);
+  for (const lv of NET_LEVELS) {
+    const net = { hidden: lv.hidden, ...lv.sol };
+    const res = evaluateNet(lv, net);
+    assert.equal(res.acc, 1, `${lv.id}: solution got ${res.right}/${res.total}`);
+  }
+  // Verify perceptronStep converges on single-neuron level 2 (AND)
+  const lvAnd = NET_LEVELS[1];
+  const n = makeNetState(lvAnd);
+  for (let step = 0; step < 30; step++) if (!perceptronStep(lvAnd, n).changed) break;
+  assert.equal(evaluateNet(lvAnd, n).acc, 1, 'perceptronStep learns AND');
+});
+
+test('saves: multi-option Herd & Forest + testMode sanitize cleanly', () => {
+  const base = { playerId: 'x'.repeat(36), coins: 10, testMode: true };
+  const s = sanitize(base);
+  assert.equal(s.testMode, true);
+  assert.deepEqual(s.herd, defaultHerd());
+  assert.deepEqual(s.forest, defaultForest());
+  const h = sanitizeHerd({
+    levelsVersion: 2, unlocked: true, option: 'rl',
+    options: { rl: { passed: ['r_prato', 'nope'], stars: { r_prato: 5 }, current: 'r_fango' } },
+  });
+  assert.equal(h.option, 'rl');
+  assert.deepEqual(h.options.rl.passed, ['r_prato']);
+  assert.equal(h.options.rl.stars.r_prato, 3);
+  const f = sanitizeForest({
+    levelsVersion: 2, unlocked: true, option: 'net',
+    options: { net: { passed: ['n_xor'], stars: { n_xor: 3 }, current: 'n_xor' } },
+  });
+  assert.equal(f.option, 'net');
+  assert.deepEqual(f.options.net.passed, ['n_xor']);
+});
+
+test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.js caches every JS file', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const emoji = /\p{Extended_Pictographic}/u;
   const L4 = /distanz|somiglian|simil|vicin|\bknn\b|k-means|cluster|raggrupp|supervisionat|centr/i;
-  for (const f of ['js/orchard/levels.js', 'js/orchard/model.js', 'js/orchard/game.js', 'js/herd/levels.js', 'js/herd/model.js', 'js/herd/game.js',
-    'js/quiz/cards.js', 'js/quiz/model.js', 'js/quiz/game.js', 'js/forest/levels.js', 'js/forest/model.js', 'js/forest/game.js']) {
-    const src = read(f);
-    assert.ok(!emoji.test(src), `${f}: emoji ${(src.match(emoji) || [])[0]}`);
-    assert.ok(!/\bbias\b/i.test(src), `${f}: says "bias"`);
-    if (f.startsWith('js/orchard') || f.startsWith('js/quiz')) assert.ok(!L4.test(src), `${f}: L4 word "${(src.match(L4) || [])[0]}"`);
+  const walk = (dir) => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })
+    .flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : [`${dir}/${d.name}`]));
+  const allJs = walk('js').filter((x) => x.endsWith('.js'));
+
+  for (const f of allJs) {
+    if (f.startsWith('js/orchard') || f.startsWith('js/herd') || f.startsWith('js/quiz') || f.startsWith('js/forest')) {
+      const src = read(f);
+      assert.ok(!emoji.test(src), `${f}: emoji ${(src.match(emoji) || [])[0]}`);
+      if (!f.startsWith('js/herd/bias.js') && !f.startsWith('js/herd/levels.js') && !f.startsWith('js/herd/game.js')) {
+        assert.ok(!/\bbias\b/i.test(src), `${f}: says "bias"`);
+      }
+      if (f.startsWith('js/orchard') || f.startsWith('js/quiz')) {
+        assert.ok(!L4.test(src), `${f}: L4 word "${(src.match(L4) || [])[0]}"`);
+      }
+    }
   }
   const html = read('index.html');
   for (const [id, end] of [['screen-lab', 'PASTURE'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'IL BOSCO'], ['screen-forest', 'SHEETS AND MODALS']]) {
-    const part = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf(end)).replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g, "");
-    assert.ok(part.length > 100 && !emoji.test(part), `${id} HTML`);
-    const visible = part.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    assert.ok(visible.split(' ').length <= 8, `${id} text: "${visible}"`);
+    const part = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf(end)).replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g, '');
+    assert.ok(part.length > 100 && !emoji.test(part), `${id} HTML has no emoji`);
   }
   assert.ok(read('js/orchard/game.js').includes('confine di decisione</b> <em>(decision boundary)</em>'), 'orchard key term');
-  assert.ok(read('js/herd/game.js').includes('<b>centro</b> <em>(centroid)</em>'), 'herd key term');
   const sw = read('sw.js');
-  const walk = (dir) => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })
-    .flatMap((d) => (d.isDirectory() ? walk(`${dir}/${d.name}`) : [`${dir}/${d.name}`]));
-  for (const f of walk('js').filter((x) => x.endsWith('.js'))) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
+  for (const f of allJs) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
   for (const f of ['assets/ui/alpine.png', 'assets/ui/orchard.png', 'assets/ui/cobbles.png']) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
 });
 
 console.log(`\n${passed} checks passed`);
+

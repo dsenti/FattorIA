@@ -1,21 +1,23 @@
-// Minigame 3: Il frutteto. The goats want the fruit: swipe fences across the orchard, quickly,
-// so every piece of it holds only trees or only goats. When the time is up, goats left in a piece
-// of trees walk to a tree and eat it (and trees left among goats get eaten). Pass with a good
-// share of the orchard right. A fence is a decision boundary (confine di decisione).
+// Minigame 3: Il frutteto. Untimed decision-boundary game:
+// - Draw straight or circular fences with live full-boundary preview and live shaded decision zones.
+// - Adjust fences by dragging their handles, undo or clear freely before locking in.
+// - Tap "Blocca recinti" to reveal unseen test trees & goats and see how well your boundary generalizes!
+// - 12 progressive levels + endless mode once completed. No emoji, no L4 words.
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, onSpritesReady, spriteImgHTML } from '../weighing/sprites.js';
-import { ORCHARD_LEVELS } from './levels.js';
-import { makeItems, evaluate, bestScore, timeFor, starsFor, payFor, clipToSquare, pieceKey, levelOpen } from './model.js';
+import { ORCHARD_LEVELS, makeEndlessLevel } from './levels.js';
+import { makeDataset, evaluate, evaluateTrainTest, bestScore, starsFor, payFor, clipToSquare, lineHandles, pieceKey, levelOpen } from './model.js';
 
-const MARGIN = 16;
+const MARGIN = 14;
+const HIT = 24;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => 1 - (1 - t) ** 3;
 
 export function helpHTML() {
   return '<h2>Il frutteto</h2>' +
-    '<p>Le capre vogliono la frutta! Striscia il dito sul frutteto: nasce un recinto dritto, anche storto. Hai pochi secondi.</p>' +
-    '<p>Ogni pezzo di frutteto va a chi è di più. Se in un pezzo di alberi resta una capra, mangia un albero.</p>' +
+    '<p>Le capre vogliono la frutta! Trascina sul prato per mettere un recinto dritto (o tondo nei livelli avanzati). Puoi spostare i pallini gialli per sistemarlo con calma, senza cronometro.</p>' +
+    '<p>Le zone verdi sono protette per gli alberi, quelle rosse restano alle capre. Quando tocchi <b>Blocca recinti</b> arrivano nuovi alberi e capre del <b>test</b>!</p>' +
     '<p>Il recinto è un <b>confine di decisione</b> <em>(decision boundary)</em>: divide lo spazio in zone, una per tipo.</p>';
 }
 
@@ -26,23 +28,33 @@ export class OrchardGame {
     const $ = (id) => root.querySelector(`#${id}`);
     this.el = {
       canvas: $('o-field'), levels: $('o-levels'), levelNo: $('o-level-no'), fences: $('o-fences'),
-      timer: $('o-timer'), result: $('o-result'), retry: $('o-retry'), next: $('o-next'),
+      title: $('o-title'), tools: $('o-tools'), toolLine: $('o-tool-line'), toolCirc: $('o-tool-circ'),
+      undo: $('o-undo'), clear: $('o-clear'), lock: $('o-lock'),
+      result: $('o-result'), retry: $('o-retry'), next: $('o-next'),
     };
     this.loop = (t) => this.frame(t);
     this.li = 0;
+    this.endlessN = 0;
     this.attempt = 0;
+    this.tool = 'line';
     const c = this.el.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e));
     c.addEventListener('pointermove', (e) => this.move(e));
     c.addEventListener('pointerup', (e) => this.up(e));
-    c.addEventListener('pointercancel', () => { this.swipe = null; });
-    this.el.retry.addEventListener('click', () => this.load(this.li));
-    this.el.next.addEventListener('click', () => this.load(Math.min(this.li + 1, ORCHARD_LEVELS.length - 1)));
+    c.addEventListener('pointercancel', () => { this.draft = null; this.dragHandle = null; });
+    this.el.toolLine.addEventListener('click', () => this.setTool('line'));
+    this.el.toolCirc.addEventListener('click', () => this.setTool('circle'));
+    this.el.undo.addEventListener('click', () => this.undoFence());
+    this.el.clear.addEventListener('click', () => this.clearFences());
+    this.el.lock.addEventListener('click', () => this.lockIn());
+    this.el.retry.addEventListener('click', () => this.reloadCurrent());
+    this.el.next.addEventListener('click', () => this.goNext());
     this.el.levels.addEventListener('click', () => this.openLevels());
     onSpritesReady(() => this.renderBar());
   }
 
   get lab() { return this.app.getState().lab; }
+  get unlockAll() { return !!this.app.getState().testMode; }
 
   show() {
     this.active = true;
@@ -56,166 +68,329 @@ export class OrchardGame {
 
   hide() { this.active = false; cancelAnimationFrame(this.raf); }
   refresh() { this.renderBar(); }
-  reset() { this.li = 0; this.items = null; }
+  reset() { this.li = 0; this.endlessN = 0; this.train = null; this.test = null; }
 
   firstUnpassed() {
     const i = ORCHARD_LEVELS.findIndex((l) => !this.lab.passed.includes(l.id));
     return i < 0 ? 0 : i;
   }
 
+  setTool(t) {
+    if (!this.lv || !this.lv.tools.includes(t)) return;
+    this.tool = t;
+    this.renderBar();
+  }
+
+  reloadCurrent() {
+    if (this.endlessN > 0) this.loadEndless(this.endlessN);
+    else this.load(this.li);
+  }
+
+  goNext() {
+    if (this.endlessN > 0) { this.loadEndless(this.endlessN + 1); return; }
+    if (this.li < ORCHARD_LEVELS.length - 1) this.load(this.li + 1);
+    else this.loadEndless(1);
+  }
+
   load(i) {
-    if (!levelOpen(this.lab, i, ORCHARD_LEVELS)) i = this.firstUnpassed();
+    if (!levelOpen(this.lab, i, ORCHARD_LEVELS, this.unlockAll)) i = this.firstUnpassed();
+    this.endlessN = 0;
     this.li = i;
-    this.lv = ORCHARD_LEVELS[i];
+    this.startLevel(ORCHARD_LEVELS[i]);
     this.lab.current = this.lv.id;
     this.app.save();
+  }
+
+  loadEndless(n) {
+    this.endlessN = n;
+    this.startLevel(makeEndlessLevel(n));
+  }
+
+  startLevel(lv) {
+    this.lv = lv;
+    this.tool = lv.defaultTool || lv.tools[0] || 'line';
     this.attempt += 1;
-    this.items = makeItems(this.lv, this.attempt * 13 + i);
-    this.best = bestScore(this.lv, this.items);
+    const ds = makeDataset(lv, this.attempt * 13 + this.li + this.endlessN * 7);
+    this.train = ds.train;
+    this.test = ds.test;
+    this.best = bestScore(lv, this.train, this.test);
     this.fences = [];
-    this.eaten = new Set();
+    this.draft = null;
+    this.dragHandle = null;
     this.eats = [];
-    this.swipe = null;
-    this.phase = 'ready';
-    this.t0 = performance.now();
-    this.total = timeFor(this.lv);
-    this.left = this.total;
+    this.phase = 'play';
     this.outcome = null;
+    this.ev = null;
+    this.eatT0 = 0;
     this.renderBar();
     this.renderResult();
   }
 
-  // ------------------------------------------------------------ the swipe
+  undoFence() {
+    if (this.phase !== 'play' || !this.fences.length) return;
+    this.fences.pop();
+    this.renderBar();
+    this.renderResult();
+  }
+
+  clearFences() {
+    if (this.phase !== 'play' || !this.fences.length) return;
+    this.fences = [];
+    this.renderBar();
+    this.renderResult();
+  }
+
+  // ------------------------------------------------------------ geometry & pointer
   geo() {
     const r = this.el.canvas.getBoundingClientRect();
-    return { r, x0: MARGIN, y0: MARGIN, w: r.width - 2 * MARGIN, h: r.height - 2 * MARGIN };
+    return { r, x0: MARGIN, y0: MARGIN, w: Math.max(1, r.width - 2 * MARGIN), h: Math.max(1, r.height - 2 * MARGIN) };
   }
   toUnit(e) {
     const g = this.geo();
-    return { x: (e.clientX - g.r.left - g.x0) / g.w, y: (e.clientY - g.r.top - g.y0) / g.h, px: e.clientX - g.r.left, py: e.clientY - g.r.top };
+    return {
+      x: clamp((e.clientX - g.r.left - g.x0) / g.w, 0, 1),
+      y: clamp((e.clientY - g.r.top - g.y0) / g.h, 0, 1),
+      px: e.clientX - g.r.left,
+      py: e.clientY - g.r.top,
+    };
   }
-  canSwipe() { return (this.phase === 'ready' || this.phase === 'play') && this.fences.length < this.lv.fences; }
-  down(e) {
-    if (!this.canSwipe()) return;
-    this.el.canvas.setPointerCapture(e.pointerId);
-    const p = this.toUnit(e);
-    this.swipe = { a: p, b: p };
-  }
-  move(e) { if (this.swipe) this.swipe.b = this.toUnit(e); }
-  up(e) {
-    const s = this.swipe;
-    this.swipe = null;
-    if (!s || !this.canSwipe()) return;
-    s.b = this.toUnit(e);
-    if (Math.hypot(s.b.px - s.a.px, s.b.py - s.a.py) < CONFIG.ORCHARD.MIN_SWIPE) return;
-    const line = [s.a.x, s.a.y, s.b.x, s.b.y];
-    if (!clipToSquare(line)) return;
-    this.fences.push({ line, t: performance.now() });
-    if (this.phase === 'ready') { this.phase = 'play'; this.tStart = performance.now(); }
-    this.renderBar();
+  toPx(g, x, y) { return { x: g.x0 + x * g.w, y: g.y0 + y * g.h }; }
+
+  findHandle(px, py) {
+    const g = this.geo();
+    let best = null, bd = HIT;
+    this.fences.forEach((f, fi) => {
+      if (f.type === 'line') {
+        const hs = lineHandles(f);
+        if (!hs) return;
+        hs.forEach((h, hi) => {
+          const p = this.toPx(g, h.x, h.y);
+          const d = Math.hypot(p.x - px, p.y - py);
+          if (d < bd) { bd = d; best = { fi, kind: hi === 0 ? 'a' : 'b', other: hs[1 - hi] }; }
+        });
+      } else {
+        const c = this.toPx(g, f.mx, f.my);
+        const rim = this.toPx(g, clamp(f.mx + f.r, 0, 1), f.my);
+        const dRim = Math.hypot(rim.x - px, rim.y - py);
+        if (dRim < bd) { bd = dRim; best = { fi, kind: 'rim' }; }
+        const dMid = Math.hypot(c.x - px, c.y - py);
+        if (dMid < bd) { bd = dMid; best = { fi, kind: 'mid' }; }
+      }
+    });
+    return best;
   }
 
-  // ------------------------------------------------------------ time and the result
-  frame(now) {
-    if (!this.active) return;
-    this.raf = requestAnimationFrame(this.loop);
-    const dt = now - (this.lastNow || now);
-    this.lastNow = now;
-    if (this.app.overlayOpen && this.app.overlayOpen()) {   // help or level list open: the clock waits
-      this.t0 += dt; if (this.tStart) this.tStart += dt; if (this.eatT0) this.eatT0 += dt;
-      this.draw(now);
+  down(e) {
+    if (this.phase !== 'play') return;
+    const p = this.toUnit(e);
+    const h = this.findHandle(p.px, p.py);
+    if (h) {
+      this.el.canvas.setPointerCapture(e.pointerId);
+      this.dragHandle = h;
       return;
     }
-    if (this.phase === 'ready' && now - this.t0 > CONFIG.ORCHARD.START_DELAY_MS) { this.phase = 'play'; this.tStart = now; }
-    if (this.phase === 'play') {
-      this.left = Math.max(0, this.total - (now - this.tStart) / 1000);
-      const allUsed = this.fences.length >= this.lv.fences && now - this.fences[this.fences.length - 1].t > 500;
-      if (this.left <= 0 || allUsed) this.finish(now);
-      this.el.timer.style.width = `${(this.left / this.total) * 100}%`;
-      this.el.timer.classList.toggle('low', this.left < 1.6);
-    }
-    if (this.phase === 'eat' && now - this.eatT0 > CONFIG.ORCHARD.EAT_MS + 300) this.settle();
-    this.draw(now);
+    if (this.fences.length >= this.lv.fences) return;
+    this.el.canvas.setPointerCapture(e.pointerId);
+    this.draft = { tool: this.tool, a: p, b: p };
   }
 
-  finish(now) {
-    this.swipe = null;
-    const lines = this.fences.map((f) => f.line);
-    const ev = evaluate(this.items, lines);
+  move(e) {
+    if (this.phase !== 'play') return;
+    const p = this.toUnit(e);
+    if (this.dragHandle) {
+      const dh = this.dragHandle;
+      const f = this.fences[dh.fi];
+      if (!f) return;
+      if (f.type === 'line') {
+        const o = dh.other;
+        if (Math.hypot(p.x - o.x, p.y - o.y) > 0.04) {
+          if (dh.kind === 'a') { f.x1 = p.x; f.y1 = p.y; f.x2 = o.x; f.y2 = o.y; }
+          else { f.x1 = o.x; f.y1 = o.y; f.x2 = p.x; f.y2 = p.y; }
+        }
+      } else if (dh.kind === 'mid') {
+        f.mx = clamp(p.x, 0.06, 0.94);
+        f.my = clamp(p.y, 0.06, 0.94);
+      } else {
+        f.r = clamp(Math.hypot(p.x - f.mx, p.y - f.my), 0.08, 0.55);
+      }
+      this.renderResult();
+      return;
+    }
+    if (this.draft) this.draft.b = p;
+  }
+
+  up(e) {
+    if (this.dragHandle) {
+      this.dragHandle = null;
+      this.renderResult();
+      return;
+    }
+    const d = this.draft;
+    this.draft = null;
+    if (!d || this.phase !== 'play' || this.fences.length >= this.lv.fences) return;
+    d.b = this.toUnit(e);
+    const pxLen = Math.hypot(d.b.px - d.a.px, d.b.py - d.a.py);
+    if (pxLen < CONFIG.ORCHARD.MIN_SWIPE) return;
+    if (d.tool === 'circle') {
+      const r = clamp(Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y), 0.09, 0.55);
+      this.fences.push({ type: 'circle', mx: d.a.x, my: d.a.y, r, t: performance.now() });
+    } else {
+      const line = { type: 'line', x1: d.a.x, y1: d.a.y, x2: d.b.x, y2: d.b.y, t: performance.now() };
+      if (!clipToSquare(line)) return;
+      this.fences.push(line);
+    }
+    this.renderBar();
+    this.renderResult();
+  }
+
+  // ------------------------------------------------------------ lock in & test reveal
+  lockIn() {
+    if (this.phase !== 'play' || !this.fences.length) return;
+    this.draft = null;
+    this.dragHandle = null;
+    const ev = evaluateTrainTest(this.train, this.test, this.fences);
     this.ev = ev;
-    // who eats whom: a goat in a piece of trees walks to the nearest tree there; a tree in a
-    // piece of goats is eaten by the nearest goat there
+    const allItems = [...this.train, ...this.test];
+    // Animate goats in wrong test/train zones walking to eat a tree in that zone.
     const taken = new Set();
     this.eats = [];
-    for (const i of ev.wrong) {
-      const it = this.items[i];
-      const key = pieceKey(lines, it.x, it.y);
-      const p = ev.pieces.get(key);
-      const near = (list) => list.filter((j) => !taken.has(j)).sort((a, b) => Math.hypot(this.items[a].x - it.x, this.items[a].y - it.y) - Math.hypot(this.items[b].x - it.x, this.items[b].y - it.y))[0];
-      if (it.c === 'goat') {
-        const t = near(p.tree);
-        if (t !== undefined) { taken.add(t); this.eats.push({ goat: i, tree: t }); }
-      } else {
-        const g = near(p.goat.filter((j) => !this.eats.some((e) => e.goat === j)));
-        this.eats.push({ goat: g, tree: i });
+    const addEats = (items, res, offset) => {
+      for (const i of res.wrong) {
+        const it = items[i];
+        const key = pieceKey(this.fences, it.x, it.y);
+        const p = res.pieces.get(key);
+        const pickNear = (list) => list
+          .map((j) => j + offset)
+          .filter((j) => !taken.has(j))
+          .sort((a, b) => Math.hypot(allItems[a].x - it.x, allItems[a].y - it.y) - Math.hypot(allItems[b].x - it.x, allItems[b].y - it.y))[0];
+        if (it.c === 'goat') {
+          const t = pickNear(p.tree);
+          if (t !== undefined) { taken.add(t); this.eats.push({ goat: i + offset, tree: t }); }
+        } else {
+          const g = pickNear(p.goat.filter((j) => !this.eats.some((e) => e.goat === j + offset)));
+          this.eats.push({ goat: g, tree: i + offset });
+        }
       }
-    }
+    };
+    addEats(this.test, ev.test, this.train.length);
     this.phase = 'eat';
-    this.eatT0 = now;
-    this.el.timer.style.width = `${(this.left / this.total) * 100}%`;
+    this.eatT0 = performance.now();
+    this.renderBar();
   }
 
   settle() {
     this.phase = 'done';
     const lv = this.lv;
-    const score = this.ev.score;
-    const stars = starsFor(lv, score, this.best);
-    const replay = this.lab.passed.includes(lv.id);
-    const coins = payFor(lv, score, this.best, replay);
+    const trainScore = this.ev.train.score;
+    const testScore = this.ev.test.score;
+    const stars = starsFor(lv, testScore, this.best);
+    const replay = !lv.endless && this.lab.passed.includes(lv.id);
+    const coins = payFor(lv, testScore, this.best, replay);
     if (stars > 0) {
-      if (!replay) this.lab.passed.push(lv.id);
-      this.lab.stars[lv.id] = Math.max(this.lab.stars[lv.id] || 0, stars);
+      if (lv.endless) {
+        this.lab.endlessBest = Math.max(this.lab.endlessBest || 0, this.endlessN);
+      } else {
+        if (!replay) this.lab.passed.push(lv.id);
+        this.lab.stars[lv.id] = Math.max(this.lab.stars[lv.id] || 0, stars);
+      }
       this.app.save();
       if (coins > 0) this.app.earn({ coins });
     }
-    this.outcome = { score, stars, coins, pass: stars > 0 };
+    this.outcome = { trainScore, testScore, stars, coins, pass: stars > 0 };
     this.renderBar();
     this.renderResult();
   }
 
+  frame(now) {
+    if (!this.active) return;
+    this.raf = requestAnimationFrame(this.loop);
+    if (this.phase === 'eat' && now - this.eatT0 > CONFIG.ORCHARD.EAT_MS + 250) this.settle();
+    this.draw(now);
+  }
+
   // ------------------------------------------------------------ drawing
+  liveFences() {
+    const list = this.fences.slice();
+    if (this.draft) {
+      const d = this.draft;
+      if (Math.hypot(d.b.px - d.a.px, d.b.py - d.a.py) >= 10) {
+        if (d.tool === 'circle') {
+          list.push({ type: 'circle', mx: d.a.x, my: d.a.y, r: clamp(Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y), 0.05, 0.55), preview: true });
+        } else {
+          list.push({ type: 'line', x1: d.a.x, y1: d.a.y, x2: d.b.x, y2: d.b.y, preview: true });
+        }
+      }
+    }
+    return list;
+  }
+
   draw(now) {
     const { ctx, W, H } = fitPixelCanvas(this.el.canvas);
     ctx.clearRect(0, 0, W, H);
-    if (!this.items) return;
+    if (!this.train) return;
     const x0 = MARGIN, y0 = MARGIN, w = W - 2 * MARGIN, h = H - 2 * MARGIN;
     const P = (x, y) => [x0 + x * w, y0 + y * h];
-    const eatP = this.phase === 'eat' || this.phase === 'done' ? clamp((now - this.eatT0) / CONFIG.ORCHARD.EAT_MS, 0, 1) : 0;
+    const activeFences = this.liveFences();
+    const liveEv = activeFences.length ? evaluate(this.train, activeFences) : null;
+    const showTest = this.phase === 'eat' || this.phase === 'done';
+    const allItems = showTest ? [...this.train, ...this.test] : this.train;
+    const eatP = showTest ? clamp((now - this.eatT0) / CONFIG.ORCHARD.EAT_MS, 0, 1) : 0;
     const bare = new Set(eatP >= 0.65 ? this.eats.map((e) => e.tree) : []);
+
     withPixels(ctx, (k) => {
-      // fences
-      for (const f of this.fences) {
-        const seg = clipToSquare(f.line);
-        if (!seg) continue;
-        const [ax, ay] = P(seg[0], seg[1]), [bx, by] = P(seg[2], seg[3]);
-        const grow = clamp((now - f.t) / 260, 0, 1);
-        this.fence(ctx, ax * k, ay * k, (ax + (bx - ax) * grow) * k, (ay + (by - ay) * grow) * k);
+      // 1. Live shaded decision zones (dithered pixel tint so grass shows through cleanly)
+      if (liveEv && liveEv.winner.size) {
+        const cell = 6;
+        const gx0 = Math.round(x0 * k), gy0 = Math.round(y0 * k);
+        const gw = Math.round(w * k), gh = Math.round(h * k);
+        for (let py = 0; py < gh; py += cell) {
+          for (let px = 0; px < gw; px += cell) {
+            const ux = (px + cell * 0.5) / gw, uy = (py + cell * 0.5) / gh;
+            const win = liveEv.winner.get(pieceKey(activeFences, ux, uy));
+            if (!win) continue;
+            ctx.fillStyle = win === 'tree' ? 'rgba(63, 122, 82, 0.24)' : 'rgba(216, 96, 76, 0.26)';
+            ctx.fillRect(gx0 + px, gy0 + py, cell, cell);
+          }
+        }
       }
-      // trees and goats, back to front
-      const order = this.items.map((it, i) => i).sort((a, b) => this.items[a].y - this.items[b].y);
+
+      // 2. Fences (committed + live preview)
+      for (const f of activeFences) {
+        if (f.type === 'circle') {
+          const [cx, cy] = P(f.mx, f.my);
+          this.circleFence(ctx, cx * k, cy * k, f.r * w * k, f.r * h * k, !!f.preview);
+        } else {
+          const seg = clipToSquare(f);
+          if (!seg) continue;
+          const [ax, ay] = P(seg[0], seg[1]), [bx, by] = P(seg[2], seg[3]);
+          this.lineFence(ctx, ax * k, ay * k, bx * k, by * k, !!f.preview);
+        }
+      }
+
+      // 3. Trees and goats, back to front
+      const order = allItems.map((_, i) => i).sort((a, b) => allItems[a].y - allItems[b].y);
       for (const i of order) {
-        const it = this.items[i];
+        const it = allItems[i];
+        const isTest = i >= this.train.length;
         let [X, Y] = P(it.x, it.y);
+        if (isTest && eatP < 0.2) {
+          const pop = ease(eatP / 0.2);
+          Y -= (1 - pop) * 10;
+        }
         if (it.c === 'tree') {
           const name = bare.has(i) ? 'ftree_bare' : 'ftree';
           const [sw, sh] = size(name);
+          if (isTest) {
+            ctx.fillStyle = '#fbf7ef';
+            ctx.fillRect(Math.round(X * k - 4), Math.round(Y * k + 1), 8, 2);
+          }
           blit(ctx, name, Math.round(X * k - sw / 2), Math.round(Y * k - sh + 4));
         } else {
           const e = this.eats.find((q) => q.goat === i);
-          let name = `goat_${Math.floor(now / 240 + i) % 2}`;
+          let name = `goat_${Math.floor(now / 260 + i) % 2}`;
           let flip = (i % 2) === 1;
           if (e && eatP > 0) {
-            const [tx, ty] = P(this.items[e.tree].x, this.items[e.tree].y);
+            const [tx, ty] = P(allItems[e.tree].x, allItems[e.tree].y);
             const q = ease(Math.min(1, eatP / 0.6));
             flip = tx < X;
             X += (tx + (flip ? 9 : -9) - X) * q;
@@ -223,38 +398,75 @@ export class OrchardGame {
             if (eatP > 0.6) name = 'goat_2';
           }
           const [sw, sh] = size(name);
+          if (isTest) {
+            ctx.fillStyle = '#f5ca63';
+            ctx.fillRect(Math.round(X * k - 4), Math.round(Y * k + 1), 8, 2);
+          }
           blit(ctx, name, Math.round(X * k - sw / 2), Math.round(Y * k - sh + 3), flip);
         }
       }
-      // the swipe being drawn
-      if (this.swipe) {
-        const a = this.swipe.a, b = this.swipe.b;
-        this.trail(ctx, a.px * k, a.py * k, b.px * k, b.py * k);
+
+      // 4. Draggable handles while editing
+      if (this.phase === 'play') {
+        for (const f of this.fences) {
+          if (f.type === 'line') {
+            const hs = lineHandles(f);
+            if (!hs) continue;
+            for (const h2 of hs) {
+              const [hx, hy] = P(h2.x, h2.y);
+              this.handleDot(ctx, hx * k, hy * k, '#f5ca63');
+            }
+          } else {
+            const [cx, cy] = P(f.mx, f.my);
+            const [rx, ry] = P(clamp(f.mx + f.r, 0, 1), f.my);
+            this.handleDot(ctx, cx * k, cy * k, '#fbf7ef');
+            this.handleDot(ctx, rx * k, ry * k, '#f5ca63');
+          }
+        }
       }
     });
-    // marks after the result: a cross over every eaten tree
+
+    // Marks over eaten trees after reveal
     if (this.phase === 'done') {
       ctx.font = '700 15px "Chakra Petch", system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (const e of this.eats) {
-        const [X, Y] = P(this.items[e.tree].x, this.items[e.tree].y);
+        const [X, Y] = P(allItems[e.tree].x, allItems[e.tree].y);
         ctx.lineWidth = 3; ctx.strokeStyle = '#fbf7ef'; ctx.strokeText('✗', X + 9, Y - 20);
         ctx.fillStyle = '#b85a47'; ctx.fillText('✗', X + 9, Y - 20);
       }
     }
   }
 
-  // a wooden fence from (ax, ay) to (bx, by), backing pixels: two rails and posts
-  fence(ctx, ax, ay, bx, by) {
+  handleDot(ctx, x, y, fill) {
+    const cx = Math.round(x), cy = Math.round(y);
+    ctx.fillStyle = '#22313a';
+    ctx.fillRect(cx - 5, cy - 4, 10, 8);
+    ctx.fillRect(cx - 4, cy - 5, 8, 10);
+    ctx.fillStyle = fill;
+    ctx.fillRect(cx - 4, cy - 3, 8, 6);
+    ctx.fillRect(cx - 3, cy - 4, 6, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 2, cy - 3, 2, 2);
+  }
+
+  lineFence(ctx, ax, ay, bx, by, preview) {
     const len = Math.hypot(bx - ax, by - ay);
     const n = Math.max(1, Math.round(len));
+    if (preview) {
+      ctx.fillStyle = '#f5ca63';
+      for (let i = 0; i <= n; i += 3) {
+        const x = Math.round(ax + (bx - ax) * i / n), y = Math.round(ay + (by - ay) * i / n);
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+      return;
+    }
     const px = (x, y, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); };
     for (let i = 0; i <= n; i++) {
       const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n;
       px(x, y - 2, '#8b6849'); px(x, y - 5, '#ad8a62'); px(x, y - 1, '#4a3424');
     }
-    const step = 7;
-    for (let d = 0; d <= len; d += step) {
+    for (let d = 0; d <= len; d += 8) {
       const x = ax + (bx - ax) * d / Math.max(1, len), y = ay + (by - ay) * d / Math.max(1, len);
       ctx.fillStyle = '#2c3639'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 8, 4, 9);
       ctx.fillStyle = '#8b6849'; ctx.fillRect(Math.round(x), Math.round(y) - 7, 2, 7);
@@ -262,55 +474,97 @@ export class OrchardGame {
     }
   }
 
-  trail(ctx, ax, ay, bx, by) {
-    const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay)));
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, x = Math.round(ax + (bx - ax) * t), y = Math.round(ay + (by - ay) * t);
-      ctx.fillStyle = 'rgba(245,202,99,0.55)'; ctx.fillRect(x - 2, y - 2, 4, 4);
-      ctx.fillStyle = '#fbf7ef'; ctx.fillRect(x - 1, y - 1, 2, 2);
+  circleFence(ctx, cx, cy, rx, ry, preview) {
+    const perim = Math.PI * 2 * Math.hypot(rx, ry) * 0.72;
+    const steps = Math.max(36, Math.round(perim));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+      if (preview) {
+        if (i % 3 === 0) { ctx.fillStyle = '#f5ca63'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2); }
+      } else {
+        ctx.fillStyle = '#8b6849'; ctx.fillRect(Math.round(x), Math.round(y) - 2, 1, 1);
+        ctx.fillStyle = '#ad8a62'; ctx.fillRect(Math.round(x), Math.round(y) - 5, 1, 1);
+        ctx.fillStyle = '#4a3424'; ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 1);
+      }
+    }
+    if (!preview) {
+      const posts = Math.max(10, Math.round(perim / 10));
+      for (let i = 0; i < posts; i++) {
+        const a = (i / posts) * Math.PI * 2;
+        const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+        ctx.fillStyle = '#2c3639'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 8, 4, 9);
+        ctx.fillStyle = '#8b6849'; ctx.fillRect(Math.round(x), Math.round(y) - 7, 2, 7);
+        ctx.fillStyle = '#cfae84'; ctx.fillRect(Math.round(x), Math.round(y) - 7, 1, 1);
+      }
     }
   }
 
-  // ------------------------------------------------------------ the bars
+  // ------------------------------------------------------------ bars
   renderBar() {
     if (!this.lv) return;
-    this.el.levelNo.textContent = `${this.li + 1}/${ORCHARD_LEVELS.length}`;
+    this.el.levelNo.textContent = this.endlessN > 0 ? `∞ #${this.endlessN}` : `${this.li + 1}/${ORCHARD_LEVELS.length}`;
+    this.el.title.textContent = this.lv.title;
     let f = '';
-    for (let i = 0; i < this.lv.fences; i++) f += `<span class="o-fence${i < this.fences.length ? ' used' : ''}">${spriteImgHTML('u_fence', 24, 24)}</span>`;
+    for (let i = 0; i < this.lv.fences; i++) f += `<span class="o-fence${i < this.fences.length ? ' used' : ''}">${spriteImgHTML('u_fence', 22, 22)}</span>`;
     this.el.fences.innerHTML = f;
-    if (this.phase === 'ready') { this.el.timer.style.width = '100%'; this.el.timer.classList.remove('low'); }
-    const last = this.li === ORCHARD_LEVELS.length - 1;
-    this.el.next.disabled = !(this.lab.passed.includes(this.lv.id) && !last);
-    this.el.next.classList.toggle('ready', !!(this.outcome && this.outcome.pass && !last));
+
+    const hasCirc = this.lv.tools.includes('circle');
+    this.el.tools.hidden = !hasCirc || this.phase !== 'play';
+    this.el.toolLine.setAttribute('aria-pressed', String(this.tool === 'line'));
+    this.el.toolCirc.setAttribute('aria-pressed', String(this.tool === 'circle'));
+    this.el.undo.disabled = this.phase !== 'play' || this.fences.length === 0;
+    this.el.clear.disabled = this.phase !== 'play' || this.fences.length === 0;
+    this.el.lock.hidden = this.phase !== 'play';
+    this.el.lock.disabled = this.fences.length === 0;
+    this.el.next.hidden = this.phase === 'play';
+
+    const last = !this.lv.endless && this.li === ORCHARD_LEVELS.length - 1;
+    const passed = this.lv.endless ? !!(this.outcome && this.outcome.pass) : (this.lab.passed.includes(this.lv.id) || this.unlockAll);
+    this.el.next.disabled = !passed;
+    this.el.next.textContent = last ? 'Modalità infinita' : 'Avanti';
+    this.el.next.classList.toggle('ready', !!(this.outcome && this.outcome.pass));
   }
 
   renderResult() {
     const R = this.el.result;
     if (!this.outcome) {
-      R.innerHTML = `<div class="o-hint">${spriteImgHTML('u_timer', 22, 22)}<span>${this.lv.fences === 1 ? '1 recinto' : `${this.lv.fences} recinti`} · ${this.total} s</span></div>`;
+      const live = this.fences.length ? evaluate(this.train, this.fences) : null;
+      const pct = live ? `${Math.round(live.score * 100)}% sul campione` : this.lv.hint;
+      R.innerHTML = `<div class="o-hint"><span>${pct}</span></div>`;
       return;
     }
     const o = this.outcome;
-    const pct = Math.round(o.score * 100);
+    const trPct = Math.round(o.trainScore * 100);
+    const tePct = Math.round(o.testScore * 100);
     const stars = [0, 1, 2].map((i) => `<span class="o-star${i < o.stars ? ' on' : ''}"></span>`).join('');
     R.innerHTML =
-      `<div class="o-score"><div class="o-sbar"><span style="width:${pct}%" class="${o.pass ? 'pass' : 'fail'}"></span><i style="left:${Math.round(this.lv.pass * 100)}%"></i></div><b>${pct}%</b></div>` +
-      `<div class="o-row"><span class="o-stars">${stars}</span>${o.coins ? `<b class="o-coins">+${o.coins} ${spriteImgHTML('u_coin', 18, 18)}</b>` : ''}` +
-      `<span class="o-mark">${spriteImgHTML(o.pass ? 'u_yes' : 'u_noRed', 22, 22)}</span></div>`;
+      `<div class="o-score"><span class="o-lbl">Test</span><div class="o-sbar"><span style="width:${tePct}%" class="${o.pass ? 'pass' : 'fail'}"></span><i style="left:${Math.round(this.lv.pass * 100)}%"></i></div><b>${tePct}%</b></div>` +
+      `<div class="o-row"><span class="o-sub">Campione ${trPct}%</span><span class="o-stars">${stars}</span>` +
+      `${o.coins ? `<b class="o-coins">+${o.coins} ${spriteImgHTML('u_coin', 18, 18)}</b>` : ''}` +
+      `<span class="o-mark">${spriteImgHTML(o.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>`;
   }
 
   openLevels() {
+    const allDone = ORCHARD_LEVELS.every((l) => this.lab.passed.includes(l.id)) || this.unlockAll;
     this.app.openSheet('Il frutteto', (body) => {
       let html = '<div class="s-levels-grid">';
       ORCHARD_LEVELS.forEach((lv, i) => {
-        const open = levelOpen(this.lab, i, ORCHARD_LEVELS);
+        const open = levelOpen(this.lab, i, ORCHARD_LEVELS, this.unlockAll);
         const st = this.lab.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < st ? ' on' : ''}"></span>`).join('');
-        html += `<button class="btn s-lv${i === this.li ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="o-lv-f">${'▮'.repeat(lv.fences)}</span><span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
+        const tag = lv.tools.includes('circle') ? '◯' : '▮'.repeat(lv.fences);
+        html += `<button class="btn s-lv${this.endlessN === 0 && i === this.li ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lv.title}</span><span class="o-lv-f">${tag}</span>` +
+          `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
+      html += `<button class="btn s-lv${this.endlessN > 0 ? ' on' : ''}${allDone ? '' : ' closed'}" data-endless="1" ${allDone ? '' : 'disabled'}>` +
+        `<span class="s-lv-no">∞</span><span class="s-lv-t">Infinito</span><span class="o-lv-f">Record ${this.lab.endlessBest || 0}</span>` +
+        `<span class="s-lv-b">${allDone ? '' : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       body.innerHTML = html + '</div>';
       body.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { this.app.closeSheet(); this.load(Number(b.dataset.i)); }));
+      const eb = body.querySelector('[data-endless]');
+      if (eb) eb.addEventListener('click', () => { this.app.closeSheet(); this.loadEndless(1); });
     });
   }
 }

@@ -178,41 +178,33 @@ export const CONFIG = {
 
   // ---------------------------------------------------------------- minigame 3: Il laboratorio
   // TODO(Dominik): all prices, pay and data sizes below are first guesses; tune after play-testing.
-  // Minigame 3: Il frutteto (decision boundaries). Swipe fences across the orchard, against the
-  // clock, so the goats stay away from the fruit trees.
+  // Minigame 3: Il frutteto (decision boundaries). Untimed: draw and adjust straight or circular
+  // fences on the training orchard, lock them in, and test them on unseen trees and goats.
   ORCHARD: {
     UNLOCK_COST: 200,
-    // Seconds per level: BASE for a one-fence level, + PER_FENCE for each further fence allowed.
-    TIME_BASE: 5,
-    TIME_PER_FENCE: 1.5,
-    // The clock starts this long after the level appears (to see the orchard first).
-    START_DELAY_MS: 900,
-    // A swipe shorter than this (CSS px) is not a fence.
-    MIN_SWIPE: 40,
-    // Pay for a passed level: from MIN_PAY at the pass mark up to MAX_PAY at a perfect score.
+    // Minimum drag distance (CSS px) to create a new fence.
+    MIN_SWIPE: 26,
+    // Pay for a passed level: from MIN_PAY at the pass mark up to MAX_PAY at the true fences' score.
     MIN_PAY: 4,
     MAX_PAY: 10,
     REPLAY_FACTOR: 0.5,
+    ENDLESS_PAY: 6,
     // Eating animation (wrong animals walk to a tree and eat it), ms.
     EAT_MS: 1600,
   },
-  // Minigame 4: Il pascolo (the centre of a group). Drag each sheepdog to the middle of its herd;
-  // the whistle tells how far it is. TODO(Dominik): lesson 4 content (k-means), unlocked by coins.
+  // Minigame 4: Il pascolo (3 playable options: Dataset Bias, RL Sheepdog, Feature/Anomaly).
   HERD: {
     UNLOCK_COST: 300,
-    // Pay for a passed level by whistles used: 1 -> PAY[0], 2 -> PAY[1], more -> PAY[2].
     PAY: [10, 7, 4],
     REPLAY_FACTOR: 0.5,
-    // Sheep run to their dog after a passing whistle, ms.
     GATHER_MS: 1200,
   },
 
-  // La piazza: IA o no? (lesson 1), open from the start. 10 cards a round; PASS right answers pass;
-  // coins = right answers (half on a replay); the reason shows FEEDBACK_MS (longer after a mistake).
-  QUIZ: { CARDS: 10, PASS: 6, FEEDBACK_MS: 2200, REPLAY_FACTOR: 0.5 },
-  // Il bosco: funghi al crepuscolo (k nearest neighbours). TODO(Dominik): lesson 4 content, unlocked by coins.
-  // K neighbours, LIVES hearts, walk / reveal times (ms), coins = porcini in the basket up to MAX_PAY.
-  FOREST: { UNLOCK_COST: 400, K: 3, LIVES: 3, WALK_MS: 1300, REVEAL_MS: 1500, MAX_PAY: 10, REPLAY_FACTOR: 0.5 },
+  // La piazza: IA o no? (lesson 1), open from the start. Untimed, 4 rounds of 10 cards;
+  // PASS right answers pass; coins = right answers (half on a replay).
+  QUIZ: { CARDS: 10, PASS: 6, REPLAY_FACTOR: 0.5 },
+  // Il bosco: 3 playable options (Interactive KNN Trainer, Truffle-Dog RL, Visual Neural Net).
+  FOREST: { UNLOCK_COST: 400, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0.5 },
 
   // ---------------------------------------------------------------- leaderboard
   // Leave empty to use the local stub. See SUPABASE_SETUP.md.

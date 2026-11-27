@@ -153,21 +153,28 @@
       <button class="btn icon" id="l-settings" aria-label="Impostazioni"></button>
     </header>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="o-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="o-level-no">1/10</span></button>
+      <button class="btn s-levels" id="o-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="o-level-no">1/12</span></button>
+      <div class="o-title" id="o-title"></div>
       <div class="o-fences" id="o-fences" aria-label="Recinti"></div>
       <button class="btn icon g-restart" id="o-retry" aria-label="Rigioca il livello"></button>
     </div>
-    <div class="o-timebar" aria-hidden="true"><span id="o-timer"></span></div>
-    <div class="o-field-wrap"><canvas id="o-field" aria-label="Il frutteto: alberi e capre. Striscia il dito per mettere un recinto."></canvas></div>
+    <div class="o-tools" id="o-tools" hidden>
+      <button class="btn o-tool" id="o-tool-line" aria-pressed="true">Dritto</button>
+      <button class="btn o-tool" id="o-tool-circ" aria-pressed="false">Tondo</button>
+    </div>
+    <div class="o-field-wrap"><canvas id="o-field" aria-label="Il frutteto: alberi e capre. Trascina per mettere o spostare un recinto."></canvas></div>
     <div class="s-bottom">
       <div class="o-result" id="o-result"></div>
       <div class="s-actions">
-        <button class="btn primary big" id="o-next" disabled>Avanti</button>
+        <button class="btn" id="o-undo" aria-label="Annulla recinto">↶</button>
+        <button class="btn" id="o-clear" aria-label="Pulisci recinti">✕</button>
+        <button class="btn primary big" id="o-lock" disabled>Blocca</button>
+        <button class="btn primary big" id="o-next" hidden disabled>Avanti</button>
       </div>
     </div>
   </section>
 
-  <!-- ============================================================ PASTURE (minigame 4) -->
+  <!-- ============================================================ PASTURE (minigame 4 — 3 options) -->
   <section id="screen-herd" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="h-back" aria-label="Torna alla mappa"></button>
@@ -176,19 +183,13 @@
       <button class="btn icon" id="h-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="h-settings" aria-label="Impostazioni"></button>
     </header>
+    <div class="opt-tabs" id="h-opt-tabs" role="tablist" aria-label="Opzioni Pascolo"></div>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="h-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="h-level-no">1/10</span></button>
-      <div class="h-count" id="h-count" aria-label="Fischi"></div>
+      <button class="btn s-levels" id="h-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="h-level-no">1/9</span></button>
+      <div class="h-count" id="h-count"></div>
       <button class="btn icon g-restart" id="h-restart" aria-label="Ricomincia il livello"></button>
     </div>
-    <div class="h-field-wrap"><canvas id="h-field" aria-label="Il pascolo in montagna: trascina ogni cane nel mezzo del suo gregge"></canvas></div>
-    <div class="s-bottom">
-      <div class="o-result" id="h-result"></div>
-      <div class="s-actions">
-        <button class="btn olive big h-whistle" id="h-whistle" disabled aria-label="Fischia"></button>
-        <button class="btn primary big" id="h-next" disabled>Avanti</button>
-      </div>
-    </div>
+    <div class="opt-mount" id="h-mount"></div>
   </section>
 
   <!-- ============================================================ LA PIAZZA (quiz) -->
@@ -201,15 +202,17 @@
       <button class="btn icon" id="q-settings" aria-label="Impostazioni"></button>
     </header>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="q-levels" aria-label="Giri"><span class="g-levels-ic"></span><span id="q-level-no">1/3</span></button>
+      <button class="btn s-levels" id="q-levels" aria-label="Giri"><span class="g-levels-ic"></span><span id="q-level-no">1/4</span></button>
       <div class="q-dots" id="q-dots" aria-label="Carte"></div>
       <div class="q-combo" id="q-combo" aria-label="Di fila"></div>
+      <button class="btn q-cat-btn" id="q-catalog" aria-label="Catalogo delle macchine">0/48</button>
     </div>
     <div class="q-stage" id="q-stage"></div>
     <div class="s-bottom">
-      <div class="s-actions q-actions" id="q-actions">
-        <button class="btn big q-no" id="q-no">Non IA</button>
-        <button class="btn primary big q-yes" id="q-yes">IA</button>
+      <div class="q-prompt" id="q-prompt"></div>
+      <div class="s-actions q-actions" id="q-actions"></div>
+      <div class="s-actions" id="q-why-next-wrap" hidden>
+        <button class="btn primary big" id="q-why-next">Avanti</button>
       </div>
       <div class="s-actions" id="q-result" hidden>
         <button class="btn big" id="q-retry">Ancora</button>
@@ -218,7 +221,7 @@
     </div>
   </section>
 
-  <!-- ============================================================ IL BOSCO (mushrooms) -->
+  <!-- ============================================================ IL BOSCO (3 options) -->
   <section id="screen-forest" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="f-back" aria-label="Torna alla mappa"></button>
@@ -227,25 +230,13 @@
       <button class="btn icon" id="f-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="f-settings" aria-label="Impostazioni"></button>
     </header>
+    <div class="opt-tabs" id="f-opt-tabs" role="tablist" aria-label="Opzioni Bosco"></div>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="f-levels" aria-label="Sentieri"><span class="g-levels-ic"></span><span id="f-level-no">1/6</span></button>
-      <div class="f-hearts" id="f-hearts" aria-label="Cuori"></div>
-      <div class="h-count f-basket" id="f-basket" aria-label="Cestino"></div>
+      <button class="btn s-levels" id="f-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="f-level-no">1/9</span></button>
+      <div class="h-count" id="f-count"></div>
+      <button class="btn icon g-restart" id="f-restart" aria-label="Ricomincia il livello"></button>
     </div>
-    <div class="f-scene-wrap"><canvas id="f-scene" aria-label="Il bosco al crepuscolo: la cercatrice trova un fungo"></canvas></div>
-    <div class="f-board-wrap"><canvas id="f-board" aria-label="La guida: porcini e funghi velenosi, il fungo nuovo è grigio"></canvas></div>
-    <div class="s-bottom">
-      <div class="o-timebar f-timebar" aria-hidden="true"><span id="f-timer"></span></div>
-      <div class="o-result" id="f-result"></div>
-      <div class="s-actions" id="f-play">
-        <button class="btn big" id="f-leave">Lascia</button>
-        <button class="btn primary big f-pick" id="f-pick"><span class="f-pick-ic"></span>Raccogli</button>
-      </div>
-      <div class="s-actions" id="f-done" hidden>
-        <button class="btn big" id="f-retry">Ancora</button>
-        <button class="btn primary big" id="f-next" disabled>Avanti</button>
-      </div>
-    </div>
+    <div class="opt-mount" id="f-mount"></div>
   </section>
 
   <!-- ============================================================ SHEETS AND MODALS -->

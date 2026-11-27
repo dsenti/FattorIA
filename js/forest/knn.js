@@ -1,0 +1,448 @@
+// Il bosco — Opzione 1: "La guida dei funghi" (Interactive KNN Trainer & Overfitting, 9 levels).
+// Untimed! Fixes the old non-square distance bug with a true square guide board and a live
+// KNN decision-region map. The player chooses k (1, 3, 5, 7, 9), cleans mislabeled mushrooms
+// from the guide (within a budget), and on later levels chooses the right 2 features — then sends
+// the forager into the dusk woods to test their KNN guide on unseen mushrooms!
+import { CONFIG } from '../config.js';
+import { fitPixelCanvas } from '../pixel.js';
+import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
+
+export const KNN_HELP =
+  '<h2>Il bosco · Opzione 1: La guida dei funghi</h2>' +
+  '<p>Prepara la <b>guida IA</b> della cercatrice con i <b>k vicini più prossimi</b> <em>(k-nearest neighbours)</em>: ogni fungo nuovo viene classificato guardando i <b>k</b> funghi più vicini sulla mappa.</p>' +
+  '<p>Scegli <b>k</b> (1, 3, 5, 7 o 9) e guarda come cambiano le zone colorate: k = 1 insegue ogni singolo errore (<em>overfitting</em>), k troppo grande cancella le piccole radure!</p>' +
+  '<p>Tocca un fungo sospetto sulla guida per toglierlo se è etichettato male, poi premi <b>Vai nel bosco</b> per il test!</p>';
+
+export const MUSH_FEATS = [
+  { id: 'cap', label: 'Cappello' },
+  { id: 'stem', label: 'Gambo' },
+  { id: 'gill', label: 'Lamelle' },
+  { id: 'smell', label: 'Odore' },
+];
+
+const P = (c, cap, stem, scap, sstem = scap, extra = {}) => ({
+  c,
+  m: { cap, stem, gill: extra.gill ?? 0.5, smell: extra.smell ?? 0.5 },
+  s: { cap: scap, stem: sstem, gill: extra.sgill ?? 0.22, smell: extra.ssmell ?? 0.22 },
+});
+
+export const KNN_LEVELS = [
+  {
+    id: 'k_intro', title: 'Prima guida', known: 7, testN: 8, cleanBudget: 0, startK: 1,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.85,
+    hint: 'Guarda le zone colorate sulla guida e manda la cercatrice nel bosco!',
+    patches: [P('good', 0.72, 0.68, 0.08), P('bad', 0.28, 0.3, 0.08)],
+    mislabeled: [],
+  },
+  {
+    id: 'k_overfit', title: 'Scegli il k giusto', known: 8, testN: 10, cleanBudget: 0, startK: 1,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
+    hint: 'Con k = 1 i due errori nella guida creano isole sbagliate: prova k = 3 o k = 5!',
+    patches: [P('good', 0.72, 0.68, 0.09), P('bad', 0.28, 0.32, 0.09)],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.72, stem: 0.7, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.26, stem: 0.3, gill: 0.5, smell: 0.5 } },
+    ],
+  },
+  {
+    id: 'k_pulisci', title: 'Errori nella guida', known: 7, testN: 10, cleanBudget: 2, startK: 3,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.85,
+    hint: 'Tocca i 2 funghi con etichetta sbagliata sulla guida per rimuoverli!',
+    patches: [P('good', 0.7, 0.65, 0.08), P('bad', 0.3, 0.35, 0.08)],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.68, stem: 0.64, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.74, stem: 0.68, gill: 0.5, smell: 0.5 } },
+    ],
+  },
+  {
+    id: 'k_isole', title: 'Piccole radure', known: 5, testN: 10, cleanBudget: 0, startK: 9,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
+    hint: 'Con k = 9 le piccole macchie di porcini spariscono! Abbassa k.',
+    patches: [
+      P('good', 0.22, 0.76, 0.06), P('good', 0.78, 0.24, 0.06),
+      P('bad', 0.5, 0.5, 0.08), P('bad', 0.78, 0.78, 0.07), P('bad', 0.22, 0.24, 0.07),
+    ],
+    mislabeled: [],
+  },
+  {
+    id: 'k_sporca', title: 'Guida disordinata', known: 7, testN: 10, cleanBudget: 3, startK: 1,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
+    hint: 'Pulisci fino a 3 etichette sospette E scegli un buon valore di k!',
+    patches: [P('good', 0.68, 0.34, 0.09), P('bad', 0.32, 0.66, 0.09)],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.66, stem: 0.35, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.72, stem: 0.32, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.31, stem: 0.67, gill: 0.5, smell: 0.5 } },
+    ],
+  },
+  {
+    id: 'k_fascia', title: 'Sentiero stretto', known: 7, testN: 10, cleanBudget: 2, startK: 9,
+    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
+    hint: 'I porcini crescono in una fascia in mezzo: regola k e pulisci gli intrusi.',
+    patches: [
+      P('good', 0.5, 0.5, 0.22, 0.06),
+      P('bad', 0.5, 0.82, 0.22, 0.06),
+      P('bad', 0.5, 0.18, 0.22, 0.06),
+    ],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.48, stem: 0.5, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.52, stem: 0.82, gill: 0.5, smell: 0.5 } },
+    ],
+  },
+  {
+    id: 'k_misure', title: 'Scegli le misure', known: 8, testN: 10, cleanBudget: 0, startK: 3,
+    chooseAxes: true, startAxes: ['cap', 'stem'], pass: 0.85,
+    hint: 'Cappello e Gambo qui non bastano: cambia gli assi X e Y per separare i funghi!',
+    patches: [
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.24, smell: 0.76, sgill: 0.06, ssmell: 0.06 }),
+      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.76, smell: 0.24, sgill: 0.06, ssmell: 0.06 }),
+    ],
+    mislabeled: [],
+  },
+  {
+    id: 'k_nebbia', title: 'Nebbia nel bosco', known: 8, testN: 10, cleanBudget: 2, startK: 1,
+    chooseAxes: true, startAxes: ['cap', 'gill'], pass: 0.8,
+    hint: 'Trova le 2 misure giuste, pulisci gli errori e imposta k!',
+    patches: [
+      P('good', 0.5, 0.26, 0.22, 0.06, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.06 }),
+      P('bad', 0.5, 0.74, 0.22, 0.06, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.06 }),
+    ],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.5, stem: 0.25, gill: 0.5, smell: 0.75 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.75, gill: 0.5, smell: 0.25 } },
+    ],
+  },
+  {
+    id: 'k_matese', title: 'Gran raccolta', known: 6, testN: 12, cleanBudget: 3, startK: 9,
+    chooseAxes: true, startAxes: ['cap', 'stem'], pass: 0.8,
+    hint: 'Sfida finale: 4 misure, più radure e 3 errori nella guida!',
+    patches: [
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.24, smell: 0.76, sgill: 0.055, ssmell: 0.055 }),
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.78, smell: 0.76, sgill: 0.055, ssmell: 0.055 }),
+      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.5, smell: 0.26, sgill: 0.09, ssmell: 0.065 }),
+    ],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.24, smell: 0.76 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.78, smell: 0.75 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.5, gill: 0.5, smell: 0.25 } },
+    ],
+  },
+];
+
+// ------------------------------------------------------------------ Pure KNN model
+function rng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function samplePatch(p, gauss) {
+  const f = {};
+  for (const ft of MUSH_FEATS) f[ft.id] = clamp(p.m[ft.id] + gauss() * p.s[ft.id], 0.05, 0.95);
+  return { c: p.c, f };
+}
+
+export function makeKnnData(lv, seed = 1) {
+  const r = rng(seed * 40503 + lv.id.length * 19);
+  const gauss = () => { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
+  const train = [];
+  for (const p of lv.patches) {
+    for (let i = 0; i < lv.known; i++) train.push({ ...samplePatch(p, gauss), id: train.length, noisy: false });
+  }
+  for (const m of lv.mislabeled) {
+    train.push({ c: m.c, f: { ...m.f }, id: train.length, noisy: true });
+  }
+  const goods = lv.patches.filter((p) => p.c === 'good');
+  const bads = lv.patches.filter((p) => p.c === 'bad');
+  const test = [];
+  for (let i = 0; i < lv.testN; i++) {
+    const src = i % 2 === 0 ? goods : bads;
+    const p = src[Math.floor(r() * src.length)];
+    test.push({ ...samplePatch(p, gauss), id: i });
+  }
+  return { train, test };
+}
+
+export function knnNearest(activeTrain, f, ax, ay, k) {
+  return activeTrain
+    .map((m) => ({ m, d: Math.hypot(m.f[ax] - f[ax], m.f[ay] - f[ay]) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, Math.min(k, activeTrain.length));
+}
+
+export function knnPredict(activeTrain, f, ax, ay, k) {
+  const nn = knnNearest(activeTrain, f, ax, ay, k);
+  const good = nn.filter((x) => x.m.c === 'good').length;
+  return { pred: good * 2 >= nn.length ? 'good' : 'bad', nn };
+}
+
+export function evaluateKnn(lv, train, test, removedIds, ax, ay, k) {
+  const active = train.filter((m) => !removedIds.has(m.id));
+  if (!active.length) return { right: 0, total: test.length, acc: 0, aches: 0, basket: 0, pass: false, stars: 0, results: [] };
+  let right = 0, aches = 0, basket = 0;
+  const results = test.map((t) => {
+    const { pred, nn } = knnPredict(active, t.f, ax, ay, k);
+    const ok = pred === t.c;
+    if (ok) right += 1;
+    if (pred === 'good' && t.c === 'good') basket += 1;
+    if (pred === 'good' && t.c === 'bad') aches += 1;
+    return { item: t, pred, ok, nn };
+  });
+  const acc = test.length ? right / test.length : 1;
+  const pass = acc >= lv.pass;
+  const stars = !pass ? 0 : acc >= 0.95 ? 3 : acc >= (lv.pass + 1) / 2 ? 2 : 1;
+  return { right, total: test.length, acc, aches, basket, pass, stars, results };
+}
+
+// ------------------------------------------------------------------ Interactive Controller
+export class KnnGame {
+  constructor(mount, host) {
+    this.mount = mount;
+    this.host = host;
+    this.li = 0;
+    this.animTimer = null;
+  }
+
+  get levels() { return KNN_LEVELS; }
+  get st() { return this.host.optState('knn'); }
+
+  load(i) {
+    clearInterval(this.animTimer);
+    this.li = i;
+    this.lv = KNN_LEVELS[i];
+    const d = makeKnnData(this.lv, i + 1);
+    this.train = d.train;
+    this.test = d.test;
+    this.removed = new Set();
+    this.k = this.lv.startK;
+    this.ax = this.lv.startAxes[0];
+    this.ay = this.lv.startAxes[1];
+    this.evalRes = null;
+    this.stepIdx = -1;
+    this.render();
+  }
+
+  setAxis(which, fid) {
+    clearInterval(this.animTimer);
+    this.evalRes = null; this.stepIdx = -1;
+    if (which === 'x') { if (fid === this.ay) this.ay = this.ax; this.ax = fid; }
+    else { if (fid === this.ax) this.ax = this.ay; this.ay = fid; }
+    this.render();
+  }
+
+  plotGeo() {
+    const r = this.canvas.getBoundingClientRect();
+    const m = { l: 26, r: 10, t: 10, b: 24 };
+    const side = Math.min(r.width - m.l - m.r, r.height - m.t - m.b);
+    const x0 = m.l + (r.width - m.l - m.r - side) / 2;
+    const y0 = m.t + (r.height - m.t - m.b - side) / 2;
+    return { r, x0, y0, s: Math.max(10, side) };
+  }
+
+  onTapCanvas(e) {
+    if (this.lv.cleanBudget <= 0 || this.stepIdx >= 0) return;
+    if (this.evalRes) this.evalRes = null;
+    const g = this.plotGeo();
+    const px = e.clientX - g.r.left, py = e.clientY - g.r.top;
+    let best = -1, bd = 20;
+    for (const m of this.train) {
+      const mx = g.x0 + m.f[this.ax] * g.s, my = g.y0 + (1 - m.f[this.ay]) * g.s;
+      const d = Math.hypot(mx - px, my - py);
+      if (d < bd) { bd = d; best = m.id; }
+    }
+    if (best < 0) return;
+    if (this.removed.has(best)) this.removed.delete(best);
+    else if (this.removed.size < this.lv.cleanBudget) this.removed.add(best);
+    this.draw();
+    this.renderStatus();
+  }
+
+  runTrail() {
+    clearInterval(this.animTimer);
+    const res = evaluateKnn(this.lv, this.train, this.test, this.removed, this.ax, this.ay, this.k);
+    this.evalRes = res;
+    this.stepIdx = 0;
+    this.draw();
+    this.renderStatus();
+    this.animTimer = setInterval(() => {
+      this.stepIdx += 1;
+      if (this.stepIdx >= res.results.length) {
+        clearInterval(this.animTimer);
+        this.stepIdx = res.results.length;
+        if (res.pass) {
+          const replay = this.st.passed.includes(this.lv.id);
+          const coins = Math.round((res.stars === 3 ? 10 : res.stars === 2 ? 7 : 5) * (replay ? CONFIG.FOREST.REPLAY_FACTOR : 1));
+          this.host.recordPass('knn', this.lv.id, res.stars, coins);
+          res.coins = coins;
+        }
+        this.draw();
+        this.renderStatus();
+        return;
+      }
+      this.draw();
+      this.renderStatus();
+    }, 420);
+  }
+
+  draw() {
+    if (!this.canvas || !this.lv) return;
+    const { ctx, W, H } = fitPixelCanvas(this.canvas);
+    ctx.clearRect(0, 0, W, H);
+    const g = this.plotGeo();
+    const active = this.train.filter((m) => !this.removed.has(m.id));
+    const curStep = this.evalRes && this.stepIdx >= 0 && this.stepIdx < this.evalRes.results.length
+      ? this.evalRes.results[this.stepIdx] : null;
+
+    withPixels(ctx, (k) => {
+      const gx = Math.round(g.x0 * k), gy = Math.round(g.y0 * k), gs = Math.round(g.s * k);
+      // 1. Live KNN decision-region map (square metric!)
+      const step = 6;
+      for (let py = 0; py < gs; py += step) {
+        for (let px = 0; px < gs; px += step) {
+          const ux = (px + step / 2) / gs, uy = 1 - (py + step / 2) / gs;
+          const pt = { [this.ax]: ux, [this.ay]: uy };
+          const { pred } = knnPredict(active, pt, this.ax, this.ay, this.k);
+          ctx.fillStyle = pred === 'good' ? '#dfcfad' : '#ebc6bc';
+          ctx.fillRect(gx + px, gy + py, step, step);
+        }
+      }
+
+      // Axes
+      ctx.fillStyle = '#3a4850';
+      ctx.fillRect(gx - 2, gy, 2, gs + 2);
+      ctx.fillRect(gx - 2, gy + gs, gs + 2, 2);
+
+      // Active test mushroom's k nearest neighbours + circle
+      if (curStep) {
+        const cx = Math.round((g.x0 + curStep.item.f[this.ax] * g.s) * k);
+        const cy = Math.round((g.y0 + (1 - curStep.item.f[this.ay]) * g.s) * k);
+        for (const n of curStep.nn) {
+          const nx = Math.round((g.x0 + n.m.f[this.ax] * g.s) * k);
+          const ny = Math.round((g.y0 + (1 - n.m.f[this.ay]) * g.s) * k);
+          const len = Math.max(1, Math.round(Math.hypot(nx - cx, ny - cy)));
+          ctx.fillStyle = n.m.c === 'good' ? '#6b4f38' : '#b85a47';
+          for (let t = 0; t <= len; t += 3) {
+            ctx.fillRect(Math.round(cx + (nx - cx) * t / len), Math.round(cy + (ny - cy) * t / len), 2, 2);
+          }
+        }
+        const far = curStep.nn[curStep.nn.length - 1];
+        if (far) {
+          const rad = Math.round(far.d * gs) + 4;
+          const nPts = Math.max(28, Math.round(rad * 1.6));
+          ctx.fillStyle = '#f5ca63';
+          for (let i = 0; i < nPts; i++) {
+            if (i % 3 === 2) continue;
+            const a = (i / nPts) * Math.PI * 2;
+            ctx.fillRect(Math.round(cx + Math.cos(a) * rad), Math.round(cy + Math.sin(a) * rad), 2, 2);
+          }
+        }
+      }
+
+      // Training mushrooms on the guide board
+      for (const m of this.train) {
+        const px = Math.round((g.x0 + m.f[this.ax] * g.s) * k);
+        const py = Math.round((g.y0 + (1 - m.f[this.ay]) * g.s) * k);
+        const name = m.c === 'good' ? 'mdot_good' : 'mdot_bad';
+        const [mw, mh] = size(name);
+        if (this.removed.has(m.id)) {
+          ctx.fillStyle = 'rgba(58,72,80,0.3)';
+          ctx.fillRect(px - 6, py - 6, 12, 12);
+          ctx.fillStyle = '#b85a47';
+          ctx.fillRect(px - 5, py - 1, 10, 2);
+        } else {
+          blit(ctx, name, px - mw, py - mh, false, 2);
+        }
+      }
+
+      // Revealed test mushrooms so far
+      if (this.evalRes && this.stepIdx >= 0) {
+        const shown = this.evalRes.results.slice(0, Math.min(this.stepIdx + 1, this.evalRes.results.length));
+        for (const r of shown) {
+          const px = Math.round((g.x0 + r.item.f[this.ax] * g.s) * k);
+          const py = Math.round((g.y0 + (1 - r.item.f[this.ay]) * g.s) * k);
+          ctx.fillStyle = r.ok ? '#3f7a52' : '#d8604c';
+          ctx.fillRect(px - 5, py - 5, 10, 10);
+          ctx.fillStyle = '#fbf7ef';
+          ctx.fillRect(px - 3, py - 3, 6, 6);
+          ctx.fillStyle = r.item.c === 'good' ? '#8b6849' : '#d8604c';
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+      }
+    });
+
+    const xl = MUSH_FEATS.find((t) => t.id === this.ax)?.label || this.ax;
+    const yl = MUSH_FEATS.find((t) => t.id === this.ay)?.label || this.ay;
+    ctx.font = '700 12px "Chakra Petch", system-ui, sans-serif';
+    ctx.fillStyle = '#3a4850';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    ctx.fillText(`${xl} →`, g.x0 + g.s, g.y0 + g.s + 6);
+    ctx.save(); ctx.translate(g.x0 - 8, g.y0 + g.s); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(`${yl} →`, 0, 0); ctx.restore();
+  }
+
+  renderStatus() {
+    const box = this.mount.querySelector('#fk-status');
+    const nextBtn = this.mount.querySelector('#fk-next');
+    if (!box) return;
+    const lv = this.lv;
+    if (!this.evalRes) {
+      const cNote = lv.cleanBudget > 0 ? `Rimossi ${this.removed.size}/${lv.cleanBudget} · ` : '';
+      box.innerHTML = `<div class="o-hint"><span>${cNote}k = ${this.k}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
+    } else if (this.stepIdx < this.evalRes.results.length) {
+      const cur = this.evalRes.results[this.stepIdx];
+      const txt = cur.ok ? 'Classificato giusto!' : (cur.pred === 'good' ? 'Ahi! Velenoso nel cestino!' : 'Porcino lasciato nel bosco...');
+      box.innerHTML = `<div class="o-hint"><span>Fungo ${this.stepIdx + 1}/${this.evalRes.total}</span><span class="rl-hint-sub">${txt}</span></div>`;
+    } else {
+      const r = this.evalRes;
+      const pct = Math.round(r.acc * 100);
+      const stars = [0, 1, 2].map((s) => `<span class="o-star${s < r.stars ? ' on' : ''}"></span>`).join('');
+      box.innerHTML =
+        `<div class="o-row"><b>Test nel bosco: ${r.right}/${r.total} (${pct}%)</b>` +
+        `${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
+        `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}` +
+        `<span class="o-mark">${spriteImgHTML(r.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>`;
+    }
+    const canNext = (this.st.passed.includes(lv.id) || this.host.unlockAll) && this.li < KNN_LEVELS.length - 1;
+    if (nextBtn) nextBtn.disabled = !canNext;
+    this.host.updateHeader(this.li, KNN_LEVELS.length, `k = ${this.k}`);
+  }
+
+  render() {
+    const lv = this.lv;
+    const kBtns = [1, 3, 5, 7, 9].map((v) =>
+      `<button class="btn rl-pill${this.k === v ? ' on' : ''}" data-k="${v}">k=${v}</button>`,
+    ).join('');
+    const axRow = (which, cur) =>
+      `<div class="rl-row"><span class="rl-lbl">Asse ${which.toUpperCase()}</span><div class="rl-pills">` +
+      MUSH_FEATS.map((f) => `<button class="btn rl-pill${cur === f.id ? ' on' : ''}" data-ax="${which}" data-f="${f.id}">${f.label}</button>`).join('') +
+      '</div></div>';
+
+    this.mount.innerHTML =
+      `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
+      `<span class="fk-leg">${spriteImgHTML('mdot_good', 14, 12)} porcino · ${spriteImgHTML('mdot_bad', 14, 12)} velenoso</span></div>` +
+      `<div class="rl-canvas-wrap fk-canvas-wrap"><canvas id="fk-canvas"></canvas></div>` +
+      `<div class="rl-controls">` +
+      `<div class="rl-row"><span class="rl-lbl">Vicini (k)</span><div class="rl-pills">${kBtns}</div></div>` +
+      `${lv.chooseAxes ? axRow('x', this.ax) + axRow('y', this.ay) : ''}` +
+      `</div></div>` +
+      `<div class="s-bottom"><div class="o-result" id="fk-status"></div>` +
+      `<div class="s-actions">` +
+      `<button class="btn primary big" id="fk-run">Vai nel bosco</button>` +
+      `<button class="btn olive big" id="fk-next" disabled>Avanti</button>` +
+      '</div></div>';
+
+    this.canvas = this.mount.querySelector('#fk-canvas');
+    this.canvas.addEventListener('pointerdown', (e) => this.onTapCanvas(e));
+    this.mount.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
+      clearInterval(this.animTimer);
+      this.k = Number(b.dataset.k);
+      this.evalRes = null; this.stepIdx = -1;
+      this.render();
+    }));
+    this.mount.querySelectorAll('[data-ax]').forEach((b) => b.addEventListener('click', () => this.setAxis(b.dataset.ax, b.dataset.f)));
+    this.mount.querySelector('#fk-run').addEventListener('click', () => this.runTrail());
+    this.mount.querySelector('#fk-next').addEventListener('click', () => this.host.load(this.li + 1));
+    this.draw();
+    this.renderStatus();
+  }
+}

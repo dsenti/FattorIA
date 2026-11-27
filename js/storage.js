@@ -5,9 +5,9 @@ import { LEVELS, LEVELS_VERSION } from './sorting/levels.js';
 import { SENSORS, QUESTION_IDS } from './sorting/questions.js';
 import { compile } from './sorting/tree.js';
 import { ORCHARD_LEVELS, ORCHARD_LEVELS_VERSION } from './orchard/levels.js';
-import { HERD_LEVELS, HERD_LEVELS_VERSION } from './herd/levels.js';
-import { ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz/cards.js';
-import { FOREST_LEVELS, FOREST_VERSION } from './forest/levels.js';
+import { HERD_OPTIONS, HERD_OPTION_IDS, HERD_LEVELS_VERSION } from './herd/levels.js';
+import { CARDS as QUIZ_CARDS, ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz/cards.js';
+import { FOREST_OPTIONS, FOREST_OPTION_IDS, FOREST_VERSION } from './forest/levels.js';
 
 const MAX_HISTORY = 50;
 
@@ -40,51 +40,68 @@ export function defaultState() {
     seenFlip: false,       // "axis reversed" warning shown once
     lineMode: 'drag',      // how the line is moved: 'drag' (default) or 'sliders' (a setting; kept on restart)
     lineModeSet: false,    // true once the player chose in Impostazioni (older saves switch to 'drag' until then)
+    testMode: false,       // temporary play-test switch: unlocks all map places and all levels
     sort: defaultSort(),   // minigame 2 (Lo smistamento)
     lab: defaultLab(),     // minigame 3 (Il frutteto; stored as "lab", the place it replaced)
-    herd: defaultHerd(),   // minigame 4 (Il pascolo)
+    herd: defaultHerd(),   // minigame 4 (Il pascolo — 3 prototype options)
     quiz: defaultQuiz(),   // La piazza (IA o no?), open from the start
-    forest: defaultForest(), // Il bosco (funghi, k vicini)
+    forest: defaultForest(), // Il bosco (3 prototype options)
   };
 }
 
 // Minigame 2 progress. Old saves without it get this.
 export function defaultSort() {
   return {
-    levelsVersion: LEVELS_VERSION,  // saved progress belongs to this version of the levels
-    unlocked: false,       // the place was bought on the map
-    solved: [],            // level ids delivered at least once (first delivery paid in full)
-    current: null,         // level id being played
-    sensors: [],           // bought sensor ids (see sorting/questions.js)
-    hints: 0,              // hints in stock
-    hintsBought: 0,        // hints bought so far (the price rises)
-    lente: false,          // magnifying glass bought
-    fast: false,           // nastro veloce bought
-    boards: {},            // level id -> the question on each gate (null = empty)
-    hinted: {},            // level id -> gate indices revealed by a hint
-    fails: {},             // level id -> failed Provas since it was last solved (3 -> wrong gates marked)
+    levelsVersion: LEVELS_VERSION,
+    unlocked: false,
+    solved: [],
+    current: null,
+    sensors: [],
+    hints: 0,
+    hintsBought: 0,
+    lente: false,
+    fast: false,
+    boards: {},
+    hinted: {},
+    fails: {},
     seenHelp: false,
   };
 }
 
-// Minigames 3 and 4 keep the same kind of progress: the place, the levels passed and their stars.
 function defaultLevels(version) {
   return {
-    levelsVersion: version,  // saved progress belongs to this version of the levels
-    unlocked: false,       // the place was bought on the map
-    passed: [],            // level ids passed at least once
-    stars: {},             // level id -> best stars 1..3
-    current: null,         // level id being played
+    levelsVersion: version,
+    unlocked: false,
+    passed: [],
+    stars: {},
+    current: null,
     seenHelp: false,
   };
 }
-export const defaultLab = () => defaultLevels(ORCHARD_LEVELS_VERSION);
-export const defaultHerd = () => defaultLevels(HERD_LEVELS_VERSION);
-export const defaultQuiz = () => defaultLevels(QUIZ_VERSION);
-export const defaultForest = () => defaultLevels(FOREST_VERSION);
 
-// Cleans saved level progress. From another version of the levels (or the old laboratorio) only
-// the bought place and the seen help stay.
+export function defaultLab() {
+  return { ...defaultLevels(ORCHARD_LEVELS_VERSION), endlessBest: 0 };
+}
+
+export function defaultQuiz() {
+  return { ...defaultLevels(QUIZ_VERSION), seen: [] };
+}
+
+function defaultMultiOption(version, optIds) {
+  const options = {};
+  for (const id of optIds) options[id] = { passed: [], stars: {}, current: null };
+  return {
+    levelsVersion: version,
+    unlocked: false,
+    option: optIds[0],
+    options,
+    seenHelp: false,
+  };
+}
+
+export const defaultHerd = () => defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS);
+export const defaultForest = () => defaultMultiOption(FOREST_VERSION, FOREST_OPTION_IDS);
+
 function sanitizeLevels(raw, version, levels) {
   const d = defaultLevels(version);
   if (!raw || typeof raw !== 'object') return d;
@@ -106,18 +123,59 @@ function sanitizeLevels(raw, version, levels) {
     seenHelp: same && raw.seenHelp === true,
   };
 }
-export const sanitizeLab = (raw) => sanitizeLevels(raw, ORCHARD_LEVELS_VERSION, ORCHARD_LEVELS);
-export const sanitizeHerd = (raw) => sanitizeLevels(raw, HERD_LEVELS_VERSION, HERD_LEVELS);
-export const sanitizeQuiz = (raw) => sanitizeLevels(raw, QUIZ_VERSION, QUIZ_ROUNDS);
-export const sanitizeForest = (raw) => sanitizeLevels(raw, FOREST_VERSION, FOREST_LEVELS);
+
+export function sanitizeLab(raw) {
+  const base = sanitizeLevels(raw, ORCHARD_LEVELS_VERSION, ORCHARD_LEVELS);
+  const same = raw && raw.levelsVersion === ORCHARD_LEVELS_VERSION && !('boards' in raw);
+  const eb = same && Number.isInteger(raw.endlessBest) && raw.endlessBest > 0 ? raw.endlessBest : 0;
+  return { ...base, endlessBest: eb };
+}
+
+const QUIZ_CARD_IDS = new Set(QUIZ_CARDS.map((c) => c.id));
+export function sanitizeQuiz(raw) {
+  const base = sanitizeLevels(raw, QUIZ_VERSION, QUIZ_ROUNDS);
+  const same = raw && raw.levelsVersion === QUIZ_VERSION;
+  const seen = same && Array.isArray(raw.seen) ? [...new Set(raw.seen.filter((id) => QUIZ_CARD_IDS.has(id)))] : [];
+  return { ...base, seen };
+}
+
+function sanitizeMultiOption(raw, version, optMap, optIds) {
+  const d = defaultMultiOption(version, optIds);
+  if (!raw || typeof raw !== 'object') return d;
+  const same = raw.levelsVersion === version;
+  const options = {};
+  for (const id of optIds) {
+    const ids = new Set(optMap[id].levels.map((l) => l.id));
+    const src = same && raw.options && raw.options[id];
+    const stars = {};
+    if (src && src.stars && typeof src.stars === 'object') {
+      for (const lid of ids) {
+        const v = src.stars[lid];
+        if (Number.isInteger(v) && v >= 1) stars[lid] = Math.min(3, v);
+      }
+    }
+    options[id] = {
+      passed: src && Array.isArray(src.passed) ? [...new Set(src.passed.filter((lid) => ids.has(lid)))] : [],
+      stars,
+      current: src && ids.has(src.current) ? src.current : null,
+    };
+  }
+  return {
+    levelsVersion: version,
+    unlocked: raw.unlocked === true,
+    option: same && optIds.includes(raw.option) ? raw.option : optIds[0],
+    options,
+    seenHelp: same && raw.seenHelp === true,
+  };
+}
+
+export const sanitizeHerd = (raw) => sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
+export const sanitizeForest = (raw) => sanitizeMultiOption(raw, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
 
 const LEVEL_GATES = new Map(LEVELS.map((lv) => [lv.id, compile(lv.tree).gates.length]));
 const SENSOR_IDS = new Set(SENSORS.map((x) => x.id));
 const QIDS = new Set(QUESTION_IDS);
 
-// Returns the cleaned minigame 2 progress. If the save is from an older version of the levels,
-// the level progress (solved, boards, hints on gates) starts over, but the place, bought sensors,
-// hints in stock, lente and nastro stay. `refund` gets coins back for removed sensors.
 export function sanitizeSort(raw, refund = () => {}) {
   const d = defaultSort();
   if (!raw || typeof raw !== 'object') return d;
@@ -162,7 +220,7 @@ export function sanitize(raw) {
   const d = defaultState();
   if (!raw || typeof raw !== 'object') return d;
   const num = (v, def) => (Number.isFinite(v) && v >= 0 ? v : def);
-  let refund = 0;   // coins back for removed sensors (the calibro)
+  let refund = 0;
   const sort = sanitizeSort(raw.sort, (c) => { refund += c; });
   return {
     version: 1,
@@ -172,7 +230,6 @@ export function sanitize(raw) {
     totalEarned: num(raw.totalEarned, 0),
     farmersServed: num(raw.farmersServed, 0),
     levels: {
-      // Secret level 100. Old saves that had the "Adattatore automatico" (levels.fitter) get it too.
       scanner: raw.levels?.scanner === CONFIG.SECRET_SCANNER_LEVEL || raw.levels?.fitter === 1 || raw.levels?.fitter === true
         ? CONFIG.SECRET_SCANNER_LEVEL : clampLevel(raw.levels?.scanner),
       belt: clampLevel(raw.levels?.belt),
@@ -186,6 +243,7 @@ export function sanitize(raw) {
     seenFlip: raw.seenFlip === true,
     lineMode: raw.lineModeSet === true && raw.lineMode === 'sliders' ? 'sliders' : 'drag',
     lineModeSet: raw.lineModeSet === true,
+    testMode: raw.testMode === true,
     sort,
     lab: sanitizeLab(raw.lab),
     herd: sanitizeHerd(raw.herd),
@@ -210,7 +268,7 @@ export function saveState(state) {
     localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state));
     return true;
   } catch (e) {
-    return false; // private mode or storage full: the game still works for this session
+    return false;
   }
 }
 
