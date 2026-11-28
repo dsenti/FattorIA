@@ -6,6 +6,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
+import { drawPolicyArrow, drawBogTile, drawDetailedDog } from '../herd/art.js';
 
 export const TRUFFLE_HELP =
   '<h2>Il bosco · Opzione 2: Il cane da tartufi</h2>' +
@@ -272,8 +273,9 @@ export class TruffleGame {
   train(n) {
     clearInterval(this.animTimer);
     this.testRes = null;
-    const path = trainTruffle(this.lv, this.agent, this.params, n, this.scents);
-    this.dogPos = path[path.length - 1];
+    trainTruffle(this.lv, this.agent, this.params, n, this.scents);
+    // Keep dog at start clearing so the prized white truffle & arrows stay fully visible
+    this.dogPos = parseTruffleGrid(this.lv).start;
     this.draw();
     this.renderStatus();
   }
@@ -309,7 +311,7 @@ export class TruffleGame {
     if (this.lv.scents <= 0) return;
     const r = this.canvas.getBoundingClientRect();
     const { W, H } = parseTruffleGrid(this.lv);
-    const cell = Math.min((r.width - 12) / W, (r.height - 12) / H);
+    const cell = Math.min((r.width - 14) / W, (r.height - 14) / H);
     const ox = (r.width - cell * W) / 2, oy = (r.height - cell * H) / 2;
     const gx = Math.floor((e.clientX - r.left - ox) / cell);
     const gy = Math.floor((e.clientY - r.top - oy) / cell);
@@ -326,25 +328,80 @@ export class TruffleGame {
     const { ctx, W: CW, H: CH } = fitPixelCanvas(this.canvas);
     ctx.clearRect(0, 0, CW, CH);
     const { W, H } = parseTruffleGrid(this.lv);
-    const cell = Math.min((CW - 12) / W, (CH - 12) / H);
+    const cell = Math.min((CW - 14) / W, (CH - 14) / H);
     const ox = (CW - cell * W) / 2, oy = (CH - cell * H) / 2;
 
+    const greedy = this.agent.episodes > 0 ? runTrufflePolicy(this.lv, this.agent) : null;
+    const goodPath = new Set(greedy && greedy.outcome === 'white' ? greedy.path.map((p) => `${p.x},${p.y}`) : []);
+
     withPixels(ctx, (k) => {
+      const pw = Math.ceil(CW * k), ph = Math.ceil(CH * k);
+      // Dusk woodland moss & fallen leaves backdrop
+      ctx.fillStyle = '#264033';
+      ctx.fillRect(0, 0, pw, ph);
+      for (let i = 0; i < 42; i++) {
+        const fx = (i * 41 + 9) % Math.max(10, pw - 6);
+        const fy = (i * 29 + 5) % Math.max(10, ph - 6);
+        ctx.fillStyle = i % 2 === 0 ? '#1e3429' : '#355945';
+        ctx.fillRect(fx, fy, 2, 1); ctx.fillRect(fx + 1, fy + 1, 2, 1);
+        if (i % 5 === 0) {
+          ctx.fillStyle = i % 10 === 0 ? '#c87b44' : '#d8a354';
+          ctx.fillRect(fx, fy, 2, 1);
+        }
+      }
+
+      // Dark woodland bark frame + corner log posts
+      const bx0 = Math.round(ox * k) - 4, by0 = Math.round(oy * k) - 4;
+      const bw = Math.ceil(cell * W * k) + 8, bh = Math.ceil(cell * H * k) + 8;
+      ctx.fillStyle = 'rgba(12, 22, 18, 0.45)';
+      ctx.fillRect(bx0 + 2, by0 + 2, bw, bh);
+      ctx.fillStyle = '#221811'; ctx.fillRect(bx0, by0, bw, bh);
+      ctx.fillStyle = '#694932'; ctx.fillRect(bx0 + 1, by0 + 1, bw - 2, bh - 2);
+      ctx.fillStyle = '#8b6446'; ctx.fillRect(bx0 + 2, by0 + 1, bw - 4, 1);
+      for (const [cxp, cyp] of [[bx0 - 1, by0 - 1], [bx0 + bw - 4, by0 - 1], [bx0 - 1, by0 + bh - 4], [bx0 + bw - 4, by0 + bh - 4]]) {
+        ctx.fillStyle = '#1a110b'; ctx.fillRect(cxp, cyp, 5, 5);
+        ctx.fillStyle = '#7d583c'; ctx.fillRect(cxp + 1, cyp + 1, 3, 3);
+        ctx.fillStyle = '#a87d59'; ctx.fillRect(cxp + 1, cyp + 1, 2, 1);
+      }
+
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const ch = this.lv.grid[y][x];
           const px = Math.round((ox + x * cell) * k), py = Math.round((oy + y * cell) * k);
           const cs = Math.ceil(cell * k);
-          // Dusk woodland tiles
-          ctx.fillStyle = (x + y) % 2 === 0 ? '#365543' : '#2f4b3b';
+          const seed = x * 17 + y * 31;
+
+          // Lush dappled dusk woodland floor
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#3b614b' : '#335642';
           ctx.fillRect(px, py, cs, cs);
+          if (ch === '.' || ch === 'S') {
+            ctx.fillStyle = (x + y) % 2 === 0 ? '#4b785d' : '#2b4a38';
+            const gx1 = px + 3 + (seed % Math.max(3, cs - 8));
+            const gy1 = py + 3 + ((seed * 3) % Math.max(3, cs - 8));
+            ctx.fillRect(gx1, gy1, 2, 1); ctx.fillRect(gx1 + 1, gy1 + 1, 1, 1);
+            if (seed % 5 === 0) {
+              // Tiny fallen autumn leaf
+              ctx.fillStyle = seed % 10 === 0 ? '#c87b44' : '#d8a354';
+              ctx.fillRect(px + cs - 5, py + 4, 2, 1); ctx.fillRect(px + cs - 4, py + 5, 1, 1);
+            }
+          }
+
+          // Warm mossy clearing on Start tile
+          if (ch === 'S') {
+            ctx.fillStyle = '#5c4430'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
+            ctx.fillStyle = '#8b6849'; ctx.fillRect(px + 3, py + 3, cs - 6, cs - 6);
+            ctx.fillStyle = '#a6825c'; ctx.fillRect(px + 4, py + 4, cs - 8, cs - 8);
+          }
 
           if (this.showQ && ch !== '#' && this.agent.episodes > 0) {
             const qs = this.agent.Q[y * W + x];
             const visited = Math.max(...qs) !== Math.min(...qs);
             const mq = Math.max(...qs);
-            if (visited && mq > 5.4) {
-              ctx.fillStyle = `rgba(245, 202, 99, ${Math.min(0.45, (mq - 5) / 26)})`;
+            if (goodPath.has(`${x},${y}`)) {
+              ctx.fillStyle = 'rgba(245, 202, 99, 0.34)';
+              ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
+            } else if (visited && mq > 5.4) {
+              ctx.fillStyle = `rgba(245, 202, 99, ${Math.min(0.28, (mq - 5) / 30)})`;
               ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             } else if (visited && mq < 2) {
               ctx.fillStyle = 'rgba(216, 96, 76, 0.28)';
@@ -357,29 +414,48 @@ export class TruffleGame {
             const [pw, ph] = size('fpine');
             blit(ctx, 'fpine', cx - Math.round(pw / 2), cy - Math.round(ph / 2));
           } else if (ch === 'B') {
-            ctx.fillStyle = '#3c4d52'; ctx.fillRect(px + 2, py + 3, cs - 4, cs - 6);
-            ctx.fillStyle = '#5e7e7d'; ctx.fillRect(px + 4, py + 5, cs - 8, 2);
+            drawBogTile(ctx, px, py, cs, seed);
           } else if (ch === 'P') {
+            ctx.fillStyle = 'rgba(184, 74, 58, 0.28)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             const [mw, mh] = size('mush_bad');
             blit(ctx, 'mush_bad', cx - Math.round(mw / 2), cy - Math.round(mh / 2));
           } else if (ch === 't') {
-            // Small black truffle temptation
-            ctx.fillStyle = '#22313a'; ctx.fillRect(cx - 4, cy - 3, 8, 6);
-            ctx.fillStyle = '#5b4636'; ctx.fillRect(cx - 3, cy - 2, 6, 4);
-            ctx.fillStyle = '#8b6849'; ctx.fillRect(cx - 2, cy - 1, 2, 1);
+            // Organic bumpy small black truffle
+            ctx.fillStyle = 'rgba(18, 28, 22, 0.4)'; ctx.fillRect(cx - 6, cy + 4, 12, 2);
+            ctx.fillStyle = '#1a2429';
+            ctx.fillRect(cx - 6, cy - 3, 12, 7); ctx.fillRect(cx - 5, cy - 5, 9, 10); ctx.fillRect(cx - 3, cy - 6, 6, 12);
+            ctx.fillStyle = '#3e2f26';
+            ctx.fillRect(cx - 5, cy - 3, 10, 6); ctx.fillRect(cx - 4, cy - 4, 7, 8);
+            ctx.fillStyle = '#5c4638';
+            ctx.fillRect(cx - 4, cy - 3, 6, 4); ctx.fillRect(cx - 2, cy - 4, 4, 2);
+            ctx.fillStyle = '#8d6e58';
+            ctx.fillRect(cx - 3, cy - 3, 2, 1); ctx.fillRect(cx + 1, cy - 1, 2, 1); ctx.fillRect(cx - 1, cy + 1, 1, 1);
           } else if (ch === 'T') {
-            // Prized golden-white Matese truffle with glow!
-            ctx.fillStyle = 'rgba(245, 202, 99, 0.35)'; ctx.fillRect(cx - 8, cy - 8, 16, 16);
-            ctx.fillStyle = '#22313a'; ctx.fillRect(cx - 6, cy - 5, 12, 10);
-            ctx.fillStyle = '#f5e6c4'; ctx.fillRect(cx - 5, cy - 4, 10, 8);
-            ctx.fillStyle = '#f5ca63'; ctx.fillRect(cx - 3, cy - 3, 5, 3);
-            ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 3, cy - 3, 2, 1);
+            // Prized glowing golden-white Matese truffle with organic silhouette & sparkles
+            ctx.fillStyle = 'rgba(245, 202, 99, 0.28)'; ctx.fillRect(cx - 10, cy - 9, 20, 18);
+            ctx.fillStyle = 'rgba(255, 243, 196, 0.36)'; ctx.fillRect(cx - 8, cy - 7, 16, 14);
+            ctx.fillStyle = '#22313a';
+            ctx.fillRect(cx - 7, cy - 4, 14, 9); ctx.fillRect(cx - 6, cy - 6, 11, 12); ctx.fillRect(cx - 4, cy - 7, 8, 14);
+            ctx.fillStyle = '#d9be86';
+            ctx.fillRect(cx - 6, cy - 4, 12, 8); ctx.fillRect(cx - 5, cy - 5, 9, 10);
+            ctx.fillStyle = '#f8ecd0';
+            ctx.fillRect(cx - 5, cy - 4, 8, 6); ctx.fillRect(cx - 3, cy - 5, 5, 2);
+            ctx.fillStyle = '#f5ca63';
+            ctx.fillRect(cx - 2, cy + 1, 6, 3); ctx.fillRect(cx + 1, cy - 2, 3, 3);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(cx - 4, cy - 4, 3, 2); ctx.fillRect(cx - 2, cy - 5, 2, 1);
+            // Sparkle stars
+            ctx.fillStyle = '#fff5cc';
+            ctx.fillRect(cx - 8, cy - 7, 1, 3); ctx.fillRect(cx - 9, cy - 6, 3, 1);
+            ctx.fillRect(cx + 7, cy - 6, 1, 3); ctx.fillRect(cx + 6, cy - 5, 3, 1);
+            ctx.fillRect(cx + 6, cy + 5, 2, 2);
           }
 
           if (this.scents.some((s) => s.x === x && s.y === y)) {
             ctx.fillStyle = '#8fc0c8';
-            ctx.fillRect(cx - 3, cy - 4, 2, 3); ctx.fillRect(cx + 1, cy - 2, 2, 3);
-            ctx.fillStyle = '#fbf7ef'; ctx.fillRect(cx - 1, cy - 6, 2, 2);
+            ctx.fillRect(cx - 4, cy - 3, 2, 3); ctx.fillRect(cx - 2, cy - 5, 2, 3);
+            ctx.fillRect(cx + 2, cy - 2, 2, 3); ctx.fillRect(cx + 4, cy - 4, 2, 3);
+            ctx.fillStyle = '#fbf7ef'; ctx.fillRect(cx - 1, cy - 7, 2, 2);
           }
 
           if (this.showQ && (ch === '.' || ch === 'S' || ch === 'B') && this.agent.episodes > 0) {
@@ -388,22 +464,20 @@ export class TruffleGame {
               let best = 0;
               for (let a = 1; a < 4; a++) if (qs[a] > qs[best]) best = a;
               const [dx, dy] = DIRS[best];
-              ctx.fillStyle = '#f5ca63';
-              for (let t = -3; t <= 4; t++) ctx.fillRect(cx + dx * t, cy + dy * t, 2, 2);
-              ctx.fillStyle = '#ffffff'; ctx.fillRect(cx + dx * 4, cy + dy * 4, 2, 2);
+              const arrowCol = goodPath.has(`${x},${y}`) ? '#f5ca63' : '#fbf7ef';
+              drawPolicyArrow(ctx, cx, cy, dx, dy, Math.max(10, Math.round(cs * 0.56)), arrowCol);
             }
           }
 
-          ctx.fillStyle = 'rgba(20,35,40,0.35)';
+          ctx.fillStyle = 'rgba(20,35,40,0.22)';
           ctx.fillRect(px, py, cs, 1); ctx.fillRect(px, py, 1, cs);
         }
       }
 
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
-        const py = Math.round((oy + (this.dogPos.y + 0.5) * cell) * k);
-        const [sw, sh] = size('sdog_y_stand');
-        blit(ctx, 'sdog_y_stand', px - Math.round(sw / 2), py - Math.round(sh / 2));
+        const by = Math.round((oy + (this.dogPos.y + 0.85) * cell) * k);
+        drawDetailedDog(ctx, px, by, 'grey', 'R', Math.max(0.58, (cell * k) / 34));
       }
     });
   }
@@ -441,17 +515,17 @@ export class TruffleGame {
 
     this.mount.innerHTML =
       `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
-      `<button class="btn rl-mini" id="ft-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button>` +
-      `<button class="btn rl-mini" id="ft-reset">Azzera IA</button></div>` +
+      `<button class="btn rl-mini" id="ft-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button></div>` +
       `<div class="rl-canvas-wrap ft-canvas-wrap"><canvas id="ft-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       pills('gamma', 'Pazienza', [[0.3, 'Subito'], [0.65, 'Media'], [0.95, 'Futuro']]) +
       pills('eps', 'Curiosità', [[0.15, 'Bassa'], [0.4, 'Media'], [0.75, 'Alta']]) +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="ft-status"></div>` +
-      `<div class="s-actions">` +
+      `<div class="s-actions rl-actions">` +
+      `<button class="btn rl-reset-btn" id="ft-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
       `<button class="btn olive big" id="ft-train">Addestra ×40</button>` +
-      `<button class="btn primary big" id="ft-test">Cerca tartufi</button>` +
+      `<button class="btn primary big" id="ft-test">Cerca</button>` +
       `<button class="btn big" id="ft-next" disabled>Avanti</button>` +
       '</div></div>';
 

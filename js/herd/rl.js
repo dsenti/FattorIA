@@ -5,7 +5,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
-import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog } from './art.js';
+import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog, drawPolicyArrow, drawMudTile, drawRockTile, drawBiscuit } from './art.js';
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Addestra il cane</h2>' +
@@ -274,7 +274,8 @@ export class RLGame {
     this.testRes = null;
     const path = trainEpisodes(this.lv, this.agent, this.params, n, this.treats);
     this.animPath = path;
-    this.dogPos = path[path.length - 1];
+    // Keep dog at the start pen so the goal sheep & all learned arrows remain clearly visible
+    this.dogPos = parseGrid(this.lv).start;
     this.draw();
     this.renderStatus();
   }
@@ -312,7 +313,7 @@ export class RLGame {
     const c = this.canvas;
     const r = c.getBoundingClientRect();
     const { W, H } = parseGrid(this.lv);
-    const cell = Math.min(r.width / W, r.height / H);
+    const cell = Math.min((r.width - 14) / W, (r.height - 14) / H);
     const ox = (r.width - cell * W) / 2, oy = (r.height - cell * H) / 2;
     const gx = Math.floor((e.clientX - r.left - ox) / cell);
     const gy = Math.floor((e.clientY - r.top - oy) / cell);
@@ -330,55 +331,116 @@ export class RLGame {
     const { ctx, W: CW, H: CH } = fitPixelCanvas(this.canvas);
     ctx.clearRect(0, 0, CW, CH);
     const { W, H } = parseGrid(this.lv);
-    const cell = Math.min((CW - 12) / W, (CH - 12) / H);
+    const cell = Math.min((CW - 14) / W, (CH - 14) / H);
     const ox = (CW - cell * W) / 2, oy = (CH - cell * H) / 2;
 
+    // Highlight squares along the current learned greedy path if it reaches the sheep!
+    const greedy = this.agent.episodes > 0 ? runGreedyPolicy(this.lv, this.agent) : null;
+    const goodPath = new Set(greedy && greedy.reached ? greedy.path.map((p) => `${p.x},${p.y}`) : []);
+
     withPixels(ctx, (k) => {
+      const pw = Math.ceil(CW * k), ph = Math.ceil(CH * k);
+      // Lush alpine meadow backdrop surrounding the pasture
+      ctx.fillStyle = '#5e964b';
+      ctx.fillRect(0, 0, pw, ph);
+      for (let i = 0; i < 42; i++) {
+        const fx = (i * 37 + 11) % Math.max(10, pw - 6);
+        const fy = (i * 23 + 7) % Math.max(10, ph - 6);
+        ctx.fillStyle = i % 2 === 0 ? '#4e823e' : '#73ad5b';
+        ctx.fillRect(fx, fy, 1, 2); ctx.fillRect(fx + 2, fy + 1, 1, 2);
+        if (i % 5 === 0) {
+          ctx.fillStyle = i % 10 === 0 ? '#fbf7ef' : '#f5ca63';
+          ctx.fillRect(fx + 1, fy - 1, 2, 2);
+        }
+      }
+
+      // Wooden pasture fence frame around grid + corner posts
+      const bx0 = Math.round(ox * k) - 4, by0 = Math.round(oy * k) - 4;
+      const bw = Math.ceil(cell * W * k) + 8, bh = Math.ceil(cell * H * k) + 8;
+      ctx.fillStyle = 'rgba(20, 35, 28, 0.3)';
+      ctx.fillRect(bx0 + 2, by0 + 2, bw, bh);
+      ctx.fillStyle = '#3b2416'; ctx.fillRect(bx0, by0, bw, bh);
+      ctx.fillStyle = '#8d6644'; ctx.fillRect(bx0 + 1, by0 + 1, bw - 2, bh - 2);
+      ctx.fillStyle = '#b0865c'; ctx.fillRect(bx0 + 2, by0 + 1, bw - 4, 1);
+      // 4 wooden corner fence posts
+      for (const [cxp, cyp] of [[bx0 - 1, by0 - 1], [bx0 + bw - 4, by0 - 1], [bx0 - 1, by0 + bh - 4], [bx0 + bw - 4, by0 + bh - 4]]) {
+        ctx.fillStyle = '#2d1a0f'; ctx.fillRect(cxp, cyp, 5, 5);
+        ctx.fillStyle = '#a67b51'; ctx.fillRect(cxp + 1, cyp + 1, 3, 3);
+        ctx.fillStyle = '#d4ad7d'; ctx.fillRect(cxp + 1, cyp + 1, 2, 1);
+      }
+
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const ch = this.lv.grid[y][x];
           const px = Math.round((ox + x * cell) * k), py = Math.round((oy + y * cell) * k);
           const cs = Math.ceil(cell * k);
-          // Base tile
-          ctx.fillStyle = (x + y) % 2 === 0 ? '#7fb463' : '#74a859';
+          const seed = x * 13 + y * 29;
+
+          // Lush dappled alpine grass
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#81ba63' : '#74ad58';
           ctx.fillRect(px, py, cs, cs);
+          // Subtle grass blades & tiny meadow wildflowers on empty tiles
+          if (ch === '.' || ch === 'G') {
+            ctx.fillStyle = (x + y) % 2 === 0 ? '#6aa04e' : '#5f9446';
+            const gx1 = px + 3 + (seed % Math.max(3, cs - 8));
+            const gy1 = py + 3 + ((seed * 3) % Math.max(3, cs - 8));
+            ctx.fillRect(gx1, gy1, 1, 2); ctx.fillRect(gx1 + 2, gy1 + 1, 1, 2);
+            ctx.fillStyle = '#97cc76';
+            ctx.fillRect(gx1, gy1, 1, 1);
+            if (seed % 4 === 0) {
+              ctx.fillStyle = seed % 8 === 0 ? '#fbf7ef' : '#f5ca63';
+              ctx.fillRect(px + cs - 5, py + 4, 2, 2);
+              ctx.fillStyle = '#528742';
+              ctx.fillRect(px + cs - 5, py + 6, 1, 1);
+            }
+          }
+
+          // Cozy straw pen floor on Start tile
+          if (ch === 'S') {
+            ctx.fillStyle = '#7b5a3c'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
+            ctx.fillStyle = '#d8b56c'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
+            ctx.fillStyle = '#ecd495'; ctx.fillRect(px + 4, py + 4, cs - 8, cs - 8);
+            ctx.fillStyle = '#c49d52';
+            ctx.fillRect(px + 4, py + 5, 3, 1); ctx.fillRect(px + cs - 8, py + cs - 6, 3, 1);
+          }
 
           // Q-value heatmap tint
           if (this.showQ && ch !== '#' && this.agent.episodes > 0) {
             const maxQ = Math.max(...this.agent.Q[y * W + x]);
-            if (maxQ > 0.3) {
-              ctx.fillStyle = `rgba(245, 202, 99, ${Math.min(0.45, maxQ / 25)})`;
+            if (goodPath.has(`${x},${y}`)) {
+              ctx.fillStyle = 'rgba(245, 202, 99, 0.34)';
+              ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
+            } else if (maxQ > 0.3) {
+              ctx.fillStyle = `rgba(245, 202, 99, ${Math.min(0.24, maxQ / 35)})`;
               ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             } else if (maxQ < -0.5) {
-              ctx.fillStyle = 'rgba(216, 96, 76, 0.28)';
+              ctx.fillStyle = 'rgba(216, 96, 76, 0.25)';
               ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             }
           }
 
           if (ch === '#') {
-            ctx.fillStyle = '#4e5d64'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
-            ctx.fillStyle = '#6f7f84'; ctx.fillRect(px + 2, py + 2, cs - 5, Math.max(3, Math.round(cs * 0.4)));
-            ctx.fillStyle = '#22313a'; ctx.fillRect(px + 1, py + cs - 3, cs - 2, 2);
+            drawRockTile(ctx, px, py, cs, seed);
           } else if (ch === 'M') {
-            ctx.fillStyle = '#6b4f38'; ctx.fillRect(px + 2, py + 3, cs - 4, cs - 6);
-            ctx.fillStyle = '#8b6849'; ctx.fillRect(px + 4, py + 5, cs - 8, 2);
+            drawMudTile(ctx, px, py, cs, seed);
           } else if (ch === 'W') {
-            ctx.fillStyle = 'rgba(216, 96, 76, 0.35)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
-            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.84);
-            drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.55, cs / 36));
+            ctx.fillStyle = 'rgba(184, 74, 58, 0.34)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
+            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
+            drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.58, cs / 34));
           } else if (ch === 'G') {
-            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.84);
-            drawDetailedSheep(ctx, cx, by, 'light', 'L', Math.max(0.55, cs / 36), '#d8604c');
+            ctx.fillStyle = 'rgba(255, 248, 224, 0.36)'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
+            ctx.fillStyle = '#fbf7ef'; ctx.fillRect(px + 3, py + 3, 2, 2);
+            ctx.fillStyle = '#f5ca63'; ctx.fillRect(px + cs - 5, py + cs - 5, 2, 2);
+            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
+            drawDetailedSheep(ctx, cx, by, 'light', 'L', Math.max(0.58, cs / 34), '#d8604c');
           }
 
-          // Shaping treat (biscotto)
+          // Shaping treat (golden bone biscuit)
           if (this.treats.some((t) => t.x === x && t.y === y)) {
-            const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
-            ctx.fillStyle = '#22313a'; ctx.fillRect(cx - 4, cy - 2, 8, 5);
-            ctx.fillStyle = '#f5ca63'; ctx.fillRect(cx - 3, cy - 1, 6, 3);
+            drawBiscuit(ctx, px + Math.round(cs / 2), py + Math.round(cs / 2));
           }
 
-          // Learned policy arrow
+          // Explicit, bold learned policy arrow
           if (this.showQ && (ch === '.' || ch === 'S' || ch === 'M') && this.agent.episodes > 0) {
             const qs = this.agent.Q[y * W + x];
             if (Math.max(...qs) !== Math.min(...qs)) {
@@ -386,24 +448,22 @@ export class RLGame {
               for (let a = 1; a < 4; a++) if (qs[a] > qs[best]) best = a;
               const [dx, dy] = DIRS[best];
               const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
-              ctx.fillStyle = '#22313a';
-              for (let t = -3; t <= 4; t++) ctx.fillRect(cx + dx * t, cy + dy * t, 2, 2);
-              ctx.fillStyle = '#fbf7ef';
-              ctx.fillRect(cx + dx * 4, cy + dy * 4, 2, 2);
+              const arrowCol = goodPath.has(`${x},${y}`) ? '#f5ca63' : '#fbf7ef';
+              drawPolicyArrow(ctx, cx, cy, dx, dy, Math.max(10, Math.round(cs * 0.56)), arrowCol);
             }
           }
 
-          // Grid border
-          ctx.fillStyle = 'rgba(34,49,58,0.22)';
+          // Subtle pixel tile seam
+          ctx.fillStyle = 'rgba(34,49,58,0.14)';
           ctx.fillRect(px, py, cs, 1); ctx.fillRect(px, py, 1, cs);
         }
       }
 
-      // Draw sheepdog at current position
+      // Draw detailed sheepdog at current position
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
-        const by = Math.round((oy + (this.dogPos.y + 0.84) * cell) * k);
-        drawDetailedDog(ctx, px, by, 'light', 'R', Math.max(0.55, (cell * k) / 36));
+        const by = Math.round((oy + (this.dogPos.y + 0.85) * cell) * k);
+        drawDetailedDog(ctx, px, by, 'light', 'R', Math.max(0.58, (cell * k) / 34));
       }
     });
   }
@@ -440,9 +500,8 @@ export class RLGame {
 
     this.mount.innerHTML =
       `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
-      `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button>` +
-      `<button class="btn rl-mini" id="rl-reset">Azzera IA</button></div>` +
-      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano alla pecora · 3. Premi <b>Prova finale</b></div>` +
+      `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button></div>` +
+      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano alla pecora · 3. Premi <b>Prova</b></div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       pills('mud', 'Fango', [[0, '0'], [-2, '-2'], [-6, '-6']]) +
@@ -450,9 +509,10 @@ export class RLGame {
       pills('eps', 'Curiosità', [[0.1, 'Bassa'], [0.35, 'Media'], [0.7, 'Alta']]) +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="rl-status"></div>` +
-      `<div class="s-actions">` +
+      `<div class="s-actions rl-actions">` +
+      `<button class="btn rl-reset-btn" id="rl-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
       `<button class="btn olive big" id="rl-train">Addestra ×30</button>` +
-      `<button class="btn primary big" id="rl-test">Prova finale</button>` +
+      `<button class="btn primary big" id="rl-test">Prova</button>` +
       `<button class="btn big" id="rl-next" disabled>Avanti</button>` +
       '</div></div>';
 

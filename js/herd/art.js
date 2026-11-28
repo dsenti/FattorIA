@@ -145,3 +145,179 @@ export function drawDetailedDog(ctx, cx, by, coat, dir = 'R', sc = 1) {
   // Friendly dark eye & nose
   ctx.fillStyle = '#1e282e'; px(10, -15, 1, 1); px(14, -13, 1, 1);
 }
+
+// Explicit, high-contrast pixel-art directional arrow (shaft + crisp arrowhead with dark outline).
+export function drawPolicyArrow(ctx, cx, cy, dx, dy, sz = 11, fill = '#fbf7ef') {
+  const px = -dy, py = dx; // perpendicular vector
+  const put = (u, v, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(cx + dx * u + px * v), Math.round(cy + dy * u + py * v), 1, 1);
+  };
+  const half = Math.max(4, Math.min(8, Math.round(sz * 0.48)));
+  const headStart = 0;
+  const headTip = half + 1;
+  const maxHeadW = Math.max(3, Math.min(5, Math.round(half * 0.72)));
+  const cells = [];
+  // Shaft (width 3: v in -1..1)
+  for (let u = -half; u <= headStart; u++) {
+    for (let v = -1; v <= 1; v++) cells.push([u, v]);
+  }
+  // Crisp triangular arrowhead
+  const headLen = headTip - headStart;
+  for (let u = headStart; u <= headTip; u++) {
+    const w = Math.max(0, Math.round(((headTip - u) / Math.max(1, headLen)) * maxHeadW));
+    for (let v = -w; v <= w; v++) cells.push([u, v]);
+  }
+  // 1px dark outline around all arrow pixels
+  const filled = new Set(cells.map(([u, v]) => `${u},${v}`));
+  for (const [u, v] of cells) {
+    for (const [ou, ov] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!filled.has(`${u + ou},${v + ov}`)) put(u + ou, v + ov, '#1e282e');
+    }
+  }
+  // Crisp bright fill + subtle highlight core
+  for (const [u, v] of cells) put(u, v, fill);
+  const hi = fill === '#f5ca63' ? '#fff3c4' : '#ffffff';
+  for (let u = -half + 1; u <= headTip - 2; u++) put(u, 0, hi);
+}
+
+// Detailed organic pixel-art mud puddle with multi-lobe rim, wet sheen, bubbles, splashes & grass tufts.
+export function drawMudTile(ctx, px, py, cs, seed = 0) {
+  const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
+  const rx = Math.max(6, Math.round(cs * 0.44)), ry = Math.max(5, Math.round(cs * 0.37));
+  const flip = seed % 2 === 0 ? 1 : -1;
+  const ellipse = (ox, oy, a, b, col) => {
+    ctx.fillStyle = col;
+    for (let y = -b; y <= b; y++) {
+      const span = Math.round(Math.sqrt(Math.max(0, 1 - (y / (b + 0.45)) ** 2)) * a);
+      ctx.fillRect(cx + ox - span, cy + oy + y, span * 2 + 1, 1);
+    }
+  };
+  // Damp grass halo around puddle
+  ellipse(0, 1, Math.min(Math.floor(cs * 0.48), rx + 1), Math.min(Math.floor(cs * 0.44), ry + 1), '#5c8c46');
+  // Multi-lobe dark squelchy outer mud bank
+  ellipse(0, 1, rx, ry, '#362013');
+  ellipse(flip * Math.round(rx * 0.34), -Math.round(ry * 0.28), Math.round(rx * 0.62), Math.round(ry * 0.56), '#362013');
+  ellipse(-flip * Math.round(rx * 0.3), Math.round(ry * 0.26), Math.round(rx * 0.54), Math.round(ry * 0.48), '#362013');
+  // Warm wet clay mid-layer
+  ellipse(0, 1, rx - 1, ry - 1, '#6d482d');
+  ellipse(flip * Math.round(rx * 0.32), -Math.round(ry * 0.25), Math.round(rx * 0.54), Math.round(ry * 0.48), '#6d482d');
+  ellipse(-flip * Math.round(rx * 0.28), Math.round(ry * 0.24), Math.round(rx * 0.46), Math.round(ry * 0.4), '#6d482d');
+  // Deeper glossy mud center
+  ellipse(0, 2, Math.max(3, rx - 3), Math.max(2, ry - 3), '#52341f');
+  ellipse(flip * Math.round(rx * 0.22), -Math.round(ry * 0.12), Math.max(2, Math.round(rx * 0.36)), Math.max(2, Math.round(ry * 0.3)), '#5a3a23');
+  // Wet puddle sky-reflection ripples + bright specular glints
+  ctx.fillStyle = '#9e7854';
+  ctx.fillRect(cx - Math.round(rx * 0.48), cy - Math.round(ry * 0.24), Math.max(4, Math.round(rx * 0.5)), 1);
+  ctx.fillRect(cx + 1, cy + Math.round(ry * 0.22), Math.max(3, Math.round(rx * 0.35)), 1);
+  ctx.fillStyle = '#d8bc96';
+  ctx.fillRect(cx - Math.round(rx * 0.42), cy - Math.round(ry * 0.24), 3, 1);
+  ctx.fillRect(cx + 2, cy + Math.round(ry * 0.22), 2, 1);
+  // Cute mud bubble (dark rim + highlight)
+  const bx = cx + flip * Math.round(rx * 0.28), by = cy - Math.round(ry * 0.1);
+  ctx.fillStyle = '#362013'; ctx.fillRect(bx, by, 3, 3);
+  ctx.fillStyle = '#8a6242'; ctx.fillRect(bx + 1, by + 1, 1, 1);
+  ctx.fillStyle = '#e5cfa8'; ctx.fillRect(bx, by, 1, 1);
+  // Mud splash specks & grass tufts at rim
+  ctx.fillStyle = '#4c301c';
+  ctx.fillRect(px + 2, py + 2, 2, 1); ctx.fillRect(px + cs - 4, py + cs - 3, 2, 1);
+  ctx.fillRect(px + cs - 3, py + 2, 1, 1);
+  ctx.fillStyle = '#43783d';
+  ctx.fillRect(px + 2, py + cs - 5, 1, 3); ctx.fillRect(px + 3, py + cs - 4, 1, 2);
+  ctx.fillRect(px + cs - 4, py + 2, 1, 3); ctx.fillRect(px + cs - 3, py + 3, 1, 2);
+  ctx.fillStyle = '#8bc46c';
+  ctx.fillRect(px + 2, py + cs - 5, 1, 1); ctx.fillRect(px + cs - 4, py + 2, 1, 1);
+}
+
+// Sculpted organic alpine boulder cluster with craggy silhouette, shadow, crack, and moss.
+export function drawRockTile(ctx, px, py, cs, seed = 0) {
+  const cx = px + Math.round(cs / 2), cy = py + Math.round(cs * 0.56);
+  const rx = Math.max(5, Math.round(cs * 0.37)), ry = Math.max(4, Math.round(cs * 0.31));
+  const flip = seed % 2 === 0 ? 1 : -1;
+  const dome = (ox, oy, a, b, col) => {
+    ctx.fillStyle = col;
+    for (let y = -b; y <= Math.round(b * 0.65); y++) {
+      const t = y < 0 ? y / (b + 0.3) : (y / (b * 0.85)) * 0.55;
+      const span = Math.max(0, Math.round(Math.sqrt(Math.max(0, 1 - t * t)) * a));
+      ctx.fillRect(cx + ox - span, cy + oy + y, span * 2 + 1, 1);
+    }
+  };
+  // Soft ground shadow beneath boulders
+  ctx.fillStyle = 'rgba(22, 36, 30, 0.34)';
+  ctx.fillRect(cx - rx - 1, cy + Math.round(ry * 0.55), rx * 2 + 3, 3);
+  // Main boulder + companion side stone outline
+  dome(-flip * 1, 0, rx, ry, '#22313a');
+  dome(flip * Math.round(rx * 0.55), Math.round(ry * 0.25), Math.round(rx * 0.52), Math.round(ry * 0.55), '#22313a');
+  // Deep shadow stone
+  dome(-flip * 1, 0, rx - 1, ry - 1, '#4b5c66');
+  dome(flip * Math.round(rx * 0.55), Math.round(ry * 0.25), Math.max(2, Math.round(rx * 0.52) - 1), Math.max(2, Math.round(ry * 0.55) - 1), '#52646e');
+  // Mid sunlit limestone face
+  dome(-flip * 2, -1, Math.max(3, rx - 2), Math.max(3, ry - 2), '#758891');
+  dome(flip * Math.round(rx * 0.52), Math.round(ry * 0.18), Math.max(2, Math.round(rx * 0.38)), Math.max(1, Math.round(ry * 0.35)), '#7f939c');
+  // Bright upper facet & crisp top highlight
+  dome(-flip * 2, -Math.round(ry * 0.35), Math.max(2, Math.round(rx * 0.58)), Math.max(2, Math.round(ry * 0.42)), '#a4b5bc');
+  ctx.fillStyle = '#d3e0e3';
+  ctx.fillRect(cx - flip * 2 - Math.round(rx * 0.3), cy - ry + 2, Math.max(3, Math.round(rx * 0.55)), 1);
+  ctx.fillRect(cx - flip * 2 - Math.round(rx * 0.18), cy - ry + 3, Math.max(2, Math.round(rx * 0.32)), 1);
+  // Stone fissure crack
+  ctx.fillStyle = '#34424a';
+  ctx.fillRect(cx + flip * 1, cy - 2, 1, 4);
+  ctx.fillRect(cx + flip * 2, cy + 1, 2, 1);
+  // Alpine moss cushion & grass tufts hugging base
+  ctx.fillStyle = '#437c42';
+  ctx.fillRect(cx - rx + 1, cy + Math.round(ry * 0.28), Math.max(4, Math.round(rx * 0.65)), 2);
+  ctx.fillStyle = '#76b562';
+  ctx.fillRect(cx - rx + 2, cy + Math.round(ry * 0.28) - 1, Math.max(3, Math.round(rx * 0.42)), 1);
+  ctx.fillStyle = '#4f8c49';
+  ctx.fillRect(cx + rx - 2, cy + Math.round(ry * 0.45), 1, 2);
+  ctx.fillRect(cx + rx, cy + Math.round(ry * 0.52), 1, 2);
+}
+
+// Murky dusk forest bog tile with organic rim, reeds, lily pad, and surface glints.
+export function drawBogTile(ctx, px, py, cs, seed = 0) {
+  const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
+  const rx = Math.max(6, Math.round(cs * 0.43)), ry = Math.max(5, Math.round(cs * 0.36));
+  const flip = seed % 2 === 0 ? 1 : -1;
+  const ellipse = (ox, oy, a, b, col) => {
+    ctx.fillStyle = col;
+    for (let y = -b; y <= b; y++) {
+      const span = Math.round(Math.sqrt(Math.max(0, 1 - (y / (b + 0.45)) ** 2)) * a);
+      ctx.fillRect(cx + ox - span, cy + oy + y, span * 2 + 1, 1);
+    }
+  };
+  ellipse(0, 1, rx, ry, '#182829');
+  ellipse(flip * Math.round(rx * 0.28), -Math.round(ry * 0.22), Math.round(rx * 0.58), Math.round(ry * 0.5), '#182829');
+  ellipse(0, 1, rx - 1, ry - 1, '#2b4f52');
+  ellipse(flip * Math.round(rx * 0.26), -Math.round(ry * 0.2), Math.round(rx * 0.5), Math.round(ry * 0.44), '#2b4f52');
+  ellipse(0, 2, Math.max(3, rx - 3), Math.max(2, ry - 3), '#203c40');
+  // Surface shimmer + lily pad with tiny flower bud
+  ctx.fillStyle = '#6da8a3';
+  ctx.fillRect(cx - Math.round(rx * 0.46), cy - Math.round(ry * 0.22), Math.max(3, Math.round(rx * 0.45)), 1);
+  ctx.fillStyle = '#a8d6cf';
+  ctx.fillRect(cx - Math.round(rx * 0.38), cy - Math.round(ry * 0.22), 2, 1);
+  ctx.fillStyle = '#4e8f5b';
+  const lx = flip > 0 ? cx + 2 : cx - 5, ly = cy + 1;
+  ctx.fillRect(lx, ly, 5, 3); ctx.fillRect(lx + 1, ly - 1, 3, 5);
+  ctx.fillStyle = '#84c27f'; ctx.fillRect(lx + 1, ly, 2, 1);
+  if (seed % 3 === 0) {
+    ctx.fillStyle = '#f2b8c6'; ctx.fillRect(lx + 2, ly - 1, 2, 1);
+  }
+  // Cattail reeds on bank
+  ctx.fillStyle = '#3c7048';
+  ctx.fillRect(px + 3, py + 2, 1, 5); ctx.fillRect(px + 5, py + 3, 1, 4);
+  ctx.fillStyle = '#6b472d';
+  ctx.fillRect(px + 3, py + 2, 1, 2);
+}
+
+// Golden dog-bone treat icon for RL reward shaping.
+export function drawBiscuit(ctx, cx, cy) {
+  ctx.fillStyle = '#22313a';
+  ctx.fillRect(cx - 6, cy - 3, 3, 6); ctx.fillRect(cx + 3, cy - 3, 3, 6);
+  ctx.fillRect(cx - 4, cy - 2, 8, 4);
+  ctx.fillStyle = '#e5b248';
+  ctx.fillRect(cx - 5, cy - 2, 2, 4); ctx.fillRect(cx + 3, cy - 2, 2, 4);
+  ctx.fillRect(cx - 3, cy - 1, 6, 2);
+  ctx.fillStyle = '#fbe3a0';
+  ctx.fillRect(cx - 4, cy - 1, 7, 1);
+}
+

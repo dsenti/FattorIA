@@ -835,6 +835,11 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 .rl-pill { flex: 1; min-width: 0; min-height: 30px; padding: 2px 4px; font-size: 12px; }
 .rl-pill.on { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
 .rl-hint-sub { font-weight: 500; font-size: 12px; opacity: 0.85; }
+.rl-actions .btn.big { font-size: 14.5px; padding: 0 5px; }
+.rl-reset-btn {
+  flex: none; width: 46px; min-width: 46px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
 .o-hint { flex-wrap: wrap; }
 .fk-leg { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--cream); }
 
