@@ -64,6 +64,7 @@ const FILES = [
   'js/orchard/game.js',
   'js/herd/levels.js',
   'js/herd/model.js',
+  'js/herd/art.js',
   'js/herd/bias.js',
   'js/herd/rl.js',
   'js/herd/anomaly.js',

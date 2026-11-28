@@ -689,27 +689,33 @@ test('piazza: 48 cards well formed; 4 rounds (2-way and 3-way); Catalogo saves',
 });
 
 // ------------------------------------------------------------------ Il pascolo (3 options x 9 levels)
-test('pascolo opt 1 (bias): 9 levels, every level solvable by curating clean balanced photos', () => {
+test('pascolo opt 1 (bias): 9 levels, every level solvable by curating clean balanced photos (including zoom/dir)', () => {
   assert.equal(BIAS_LEVELS.length, 9);
   assert.equal(new Set(BIAS_LEVELS.map((l) => l.id)).size, 9);
+  // On b_zoom, picking only close-right wolves and far-left sheep fails due to zoom/dir shortcut!
+  const zoomLv = BIAS_LEVELS.find((l) => l.id === 'b_zoom');
+  const naive = [
+    ...zoomLv.album.filter((p) => p.cls === 'wolf' && p.zoom === 'close' && p.dir === 'R').slice(0, 3),
+    ...zoomLv.album.filter((p) => p.cls === 'safe' && p.zoom === 'far' && p.dir === 'L').slice(0, 3),
+  ];
+  assert.ok(!evaluateBias(zoomLv, naive).pass, 'b_zoom: zoom/direction-biased dataset should fail');
+
   for (const lv of BIAS_LEVELS) {
-    // Check that a balanced, clean subset of size <= budget passes the level!
     const clean = lv.album.filter((p) => !p.badLabel);
     const wolves = clean.filter((p) => p.cls === 'wolf');
     const safes = clean.filter((p) => p.cls === 'safe');
-    // Greedily pick diverse backgrounds/coats/animals up to budget/2 each
     const half = Math.floor(lv.budget / 2);
     const pickDiverse = (arr, k) => {
-      const out = [], seenBg = new Set(), seenAnim = new Set(), seenCoat = new Set();
+      const out = [], seenBg = new Set(), seenAnim = new Set(), seenCoat = new Set(), seenZoom = new Set(), seenDir = new Set();
       const rest = arr.slice();
       while (out.length < k && rest.length) {
         rest.sort((a, b) => {
-          const sa = (seenBg.has(a.bg) ? 0 : 2) + (seenAnim.has(a.animal) ? 0 : 2) + (seenCoat.has(a.coat) ? 0 : 1);
-          const sb = (seenBg.has(b.bg) ? 0 : 2) + (seenAnim.has(b.animal) ? 0 : 2) + (seenCoat.has(b.coat) ? 0 : 1);
-          return sb - sa;
+          const score = (x) => (seenBg.has(x.bg) ? 0 : 3) + (seenAnim.has(x.animal) ? 0 : 3) + (seenCoat.has(x.coat) ? 0 : 2)
+            + (seenZoom.has(x.zoom) ? 0 : 2) + (seenDir.has(x.dir) ? 0 : 1);
+          return score(b) - score(a);
         });
         const x = rest.shift();
-        out.push(x); seenBg.add(x.bg); seenAnim.add(x.animal); seenCoat.add(x.coat);
+        out.push(x); seenBg.add(x.bg); seenAnim.add(x.animal); seenCoat.add(x.coat); seenZoom.add(x.zoom); seenDir.add(x.dir);
       }
       return out;
     };

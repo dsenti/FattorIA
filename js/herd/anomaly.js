@@ -4,7 +4,8 @@
 // so the hidden flocks separate and outliers jump out! Place herd flags and/or mark anomalies.
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
-import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
+import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
+import { drawDetailedSheep, drawDetailedWolf } from './art.js';
 
 export const ANOMALY_HELP =
   '<h2>Il pascolo · Opzione 3: Il gregge misterioso</h2>' +
@@ -318,43 +319,50 @@ export class AnomalyGame {
         }
       }
 
+      // Subtle alpine grass tufts so the pasture feels alive
+      ctx.fillStyle = '#c5dcb5';
+      for (let i = 0; i < 16; i++) {
+        const tx = gx + 8 + ((i * 37) % Math.max(10, gs - 16));
+        const ty = gy + 8 + ((i * 53) % Math.max(10, gs - 16));
+        ctx.fillRect(tx, ty, 3, 1); ctx.fillRect(tx + 1, ty - 1, 1, 1);
+      }
+
       // Axes
       ctx.fillStyle = '#3a4850';
       ctx.fillRect(gx - 2, gy, 2, gs + 2);
       ctx.fillRect(gx - 2, gy + gs, gs + 2, 2);
 
-      // Animals
-      for (const it of this.items) {
+      // Animals (sorted top to bottom for clean overlap)
+      const sorted = this.items.slice().sort((a, b) => b.f[this.ay] - a.f[this.ay]);
+      for (const it of sorted) {
         const px = Math.round((g.x0 + it.f[this.ax] * g.s) * k);
         const py = Math.round((g.y0 + (1 - it.f[this.ay]) * g.s) * k);
+        const dir = it.id % 2 === 0 ? 'R' : 'L';
         const revealed = !!this.evalRes;
         if (revealed && it.anomaly) {
-          // Unmasked wolf!
-          ctx.fillStyle = '#22313a'; ctx.fillRect(px - 5, py - 4, 10, 8);
-          ctx.fillRect(px - 5, py - 7, 3, 3); ctx.fillRect(px + 2, py - 7, 3, 3);
-          ctx.fillStyle = '#6f7f84'; ctx.fillRect(px - 4, py - 3, 8, 6);
-          ctx.fillStyle = '#f5ca63'; ctx.fillRect(px - 3, py - 1, 2, 1); ctx.fillRect(px + 1, py - 1, 2, 1);
+          drawDetailedWolf(ctx, px, py + 5, 'grey', dir, 0.72);
         } else {
-          let tag = 'p';
-          if (revealed && !it.anomaly) tag = TAGS[it.group % 3];
-          else if (this.flags.length > 0) {
+          let ribbon = null;
+          let coat = 'light';
+          if (revealed && !it.anomaly) {
+            ribbon = COL[it.group % 3];
+            coat = it.group === 1 ? 'grey' : it.group === 2 ? 'dark' : 'light';
+          } else if (this.flags.length > 0) {
             let best = 0, bd = Infinity;
             this.flags.forEach((fl, fi) => {
               const d = Math.hypot(it.f[this.ax] - fl.x, it.f[this.ay] - fl.y);
               if (d < bd) { bd = d; best = fi; }
             });
-            tag = TAGS[best % 3];
+            ribbon = COL[best % 3];
           }
-          const name = `sheep_${tag}_0`;
-          const [sw, sh] = size(name);
-          blit(ctx, name, px - Math.round(sw / 2), py - Math.round(sh / 2));
+          drawDetailedSheep(ctx, px, py + 5, coat, dir, 0.72, ribbon);
         }
 
-        // Marked anomaly ring
+        // Marked anomaly frame
         if (this.marked.has(it.id)) {
           ctx.fillStyle = '#d8604c';
-          ctx.fillRect(px - 8, py - 7, 16, 2); ctx.fillRect(px - 8, py + 6, 16, 2);
-          ctx.fillRect(px - 8, py - 7, 2, 15); ctx.fillRect(px + 6, py - 7, 2, 15);
+          ctx.fillRect(px - 10, py - 10, 20, 2); ctx.fillRect(px - 10, py + 7, 20, 2);
+          ctx.fillRect(px - 10, py - 10, 2, 19); ctx.fillRect(px + 8, py - 10, 2, 19);
         }
       }
 

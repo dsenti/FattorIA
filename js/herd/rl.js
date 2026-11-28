@@ -4,7 +4,8 @@
 // training episodes while watching policy arrows emerge on the pasture, then run the final test!
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
-import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
+import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
+import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog } from './art.js';
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Addestra il cane</h2>' +
@@ -363,15 +364,11 @@ export class RLGame {
             ctx.fillStyle = '#8b6849'; ctx.fillRect(px + 4, py + 5, cs - 8, 2);
           } else if (ch === 'W') {
             ctx.fillStyle = 'rgba(216, 96, 76, 0.35)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
-            // Tiny pixel wolf head
-            const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
-            ctx.fillStyle = '#22313a'; ctx.fillRect(cx - 5, cy - 4, 10, 8);
-            ctx.fillRect(cx - 5, cy - 7, 3, 3); ctx.fillRect(cx + 2, cy - 7, 3, 3);
-            ctx.fillStyle = '#6f7f84'; ctx.fillRect(cx - 4, cy - 3, 8, 6);
-            ctx.fillStyle = '#f5ca63'; ctx.fillRect(cx - 3, cy - 1, 2, 1); ctx.fillRect(cx + 1, cy - 1, 2, 1);
+            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.84);
+            drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.55, cs / 36));
           } else if (ch === 'G') {
-            const [sw, sh] = size('sheep_r_0');
-            blit(ctx, 'sheep_r_0', px + Math.round((cs - sw) / 2), py + Math.round((cs - sh) / 2));
+            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.84);
+            drawDetailedSheep(ctx, cx, by, 'light', 'L', Math.max(0.55, cs / 36), '#d8604c');
           }
 
           // Shaping treat (biscotto)
@@ -405,9 +402,8 @@ export class RLGame {
       // Draw sheepdog at current position
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
-        const py = Math.round((oy + (this.dogPos.y + 0.5) * cell) * k);
-        const [sw, sh] = size('sdog_b_stand');
-        blit(ctx, 'sdog_b_stand', px - Math.round(sw / 2), py - Math.round(sh / 2));
+        const by = Math.round((oy + (this.dogPos.y + 0.84) * cell) * k);
+        drawDetailedDog(ctx, px, by, 'light', 'R', Math.max(0.55, (cell * k) / 36));
       }
     });
   }
@@ -446,6 +442,7 @@ export class RLGame {
       `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
       `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button>` +
       `<button class="btn rl-mini" id="rl-reset">Azzera IA</button></div>` +
+      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano alla pecora · 3. Premi <b>Prova finale</b></div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       pills('mud', 'Fango', [[0, '0'], [-2, '-2'], [-6, '-6']]) +
