@@ -670,8 +670,13 @@ $('#w-help').addEventListener('click', showHelp);
 // Canvases drawn before the font arrived: draw them again once it has.
 if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); forestGame.refresh(); });
 
-// Block pinch-zoom gestures on iOS Safari (it ignores user-scalable=no).
-document.addEventListener('gesturestart', (e) => e.preventDefault());
+// Block double-tap and pinch-zoom gestures on iOS Safari / mobile browsers.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener('touchmove', (e) => {
+  if (e.touches && e.touches.length > 1) e.preventDefault();
+}, { passive: false });
 
 if (new URLSearchParams(location.search).has('debug')) {
   state.testMode = true;
