@@ -122,7 +122,7 @@ export class QuizGame {
       `<div class="q-vill">${vImg ? `<img class="px q-vill-img" src="${vImg}" alt="">` : ''}` +
       `<div class="q-vill-say"><div class="q-vill-who">${v.name} <span>· ${v.role}</span></div>` +
       `<div class="q-vill-quote">“${c.quote}”</div></div></div>` +
-      `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 78, 78)}</div>` +
+      `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 96, 96)}</div>` +
       `<div class="q-title">${c.title}</div>` +
       '<div class="q-why" hidden></div></div>';
     this.card = this.el.stage.querySelector('#q-card');
@@ -193,7 +193,7 @@ export class QuizGame {
         missed.map(({ card, said }) => {
           const rightLbl = CHOICES[card.answer].label;
           const saidLbl = said && CHOICES[said] ? CHOICES[said].label : '—';
-          return `<div class="q-rev-item"><div class="q-rev-head">${spriteImgHTML(`qz_${card.icon}`, 32, 32)}<div><b>${card.title}</b>` +
+          return `<div class="q-rev-item"><div class="q-rev-head">${spriteImgHTML(`qz_${card.icon}`, 48, 48)}<div><b>${card.title}</b>` +
             `<div class="q-rev-tags"><span class="q-tag ko">${saidLbl}</span> → <span class="q-tag ok">${rightLbl}</span></div></div></div>` +
             `<div class="q-rev-why">${card.why}</div></div>`;
         }).join('') + '</div>';
@@ -285,7 +285,7 @@ export class QuizGame {
             html += `<div class="q-cat-card locked"><div class="q-cat-ic">${spriteImgHTML('u_lock', 24, 24)}</div><div><b>???</b><div class="q-cat-why">Ancora da scoprire al mercato</div></div></div>`;
           } else {
             const ch = CHOICES[c.answer];
-            html += `<div class="q-cat-card"><div class="q-cat-ic">${spriteImgHTML(`qz_${c.icon}`, 36, 36)}</div>` +
+            html += `<div class="q-cat-card"><div class="q-cat-ic">${spriteImgHTML(`qz_${c.icon}`, 48, 48)}</div>` +
               `<div><div class="q-cat-top"><b>${c.title}</b><span class="q-tag ok">${ch.short}</span></div>` +
               `<div class="q-cat-why">${c.why}</div></div></div>`;
           }

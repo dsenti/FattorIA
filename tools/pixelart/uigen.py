@@ -730,183 +730,369 @@ def farm_backgrounds():
 # ======================================================================== LA PIAZZA (quiz) AND IL BOSCO (mushrooms)
 def fun_sprites():
     from weighgen import SKIN, HAIR, GLASS
-    S = 24
+    S = 48
     def q(name):
         return new('qz_' + name, S, S)
-    def phone(c, x=6, y=2, w=12, h=20, screen=GLASS):
-        box(c, x, y, w, h, DARK, OL, 'v', 0.7, 0.4)
-        box(c, x + 1, y + 2, w - 2, h - 5, screen, None, 'v', 0.9, 0.5)
-        hline(c, x + w // 2 - 1, x + w // 2, y + h - 2, METAL[3])
-    def leaf(c, cx, cy, r, ramp=GRN):
-        c.blob(cx, cy, r, r * 0.7, ramp[1:], OL, dither=False)
-        c.line(cx - r + 1, cy + 1, cx + r - 1, cy - 1, ramp[0])
+    def phone(c, x=11, y=3, w=26, h=42, screen=GLASS):
+        box(c, x, y, w, h, DARK, OL, 'v', 0.78, 0.35)
+        box(c, x + 2, y + 4, w - 4, h - 10, screen, OL, 'v', 0.95, 0.55)
+        hline(c, x + w // 2 - 3, x + w // 2 + 3, y + 2, METAL[2])      # earpiece
+        hline(c, x + w // 2 - 3, x + w // 2 + 3, y + h - 3, METAL[3])  # home bar
+        # subtle screen sheen
+        c.line(x + 4, y + 6, x + 8, y + 6, WHITE)
+        c.line(x + 4, y + 7, x + 6, y + 7, WHITE)
+    def leaf(c, cx, cy, rx, ry=None, ramp=GRN):
+        ry = ry if ry is not None else rx * 0.72
+        c.blob(cx, cy, rx, ry, ramp[1:], OL, dither=False, spec=ramp[-1])
+        c.line(int(cx - rx + 2), int(cy + 1), int(cx + rx - 2), int(cy - 1), ramp[0])
+        c.line(int(cx - rx * 0.3), int(cy), int(cx - rx * 0.1), int(cy - ry * 0.5), ramp[0])
+        c.line(int(cx + rx * 0.1), int(cy), int(cx + rx * 0.3), int(cy + ry * 0.45), ramp[0])
     def bubble(c, x, y, w, h, ramp, tail_left=True):
-        box(c, x, y, w, h, ramp, OL, 'v', 0.95, 0.6)
-        tx = x + 2 if tail_left else x + w - 4
-        for i in range(3):
-            hline(c, tx, tx + 2 - i, y + h + i, ramp[3] if i < 2 else OL)
-    # ---- AI
-    c = q('phone_leaf'); phone(c); leaf(c, 12, 10, 4)
-    c.set(13, 9, RED[1]); c.set(12, 10, RED[2]); c.set(11, 12, RED[1])
-    box(c, 13, 15, 5, 4, GRN[1:], OL, 'v', 0.9, 0.6); c.set(14, 17, WHITE); c.set(15, 18, WHITE); c.set(16, 16, WHITE)
+        box(c, x, y, w, h, ramp, OL, 'v', 0.96, 0.62)
+        tx = x + 5 if tail_left else x + w - 9
+        for i in range(5):
+            w_ = max(1, 5 - i)
+            sx = tx if tail_left else tx + i
+            hline(c, sx, sx + w_ - 1, y + h + i, ramp[2] if i < 4 else OL)
+            c.set(sx - 1, y + h + i, OL); c.set(sx + w_, y + h + i, OL)
+
+    # 1. phone_leaf — smartphone diagnosing vine leaf disease
+    c = q('phone_leaf'); phone(c)
+    leaf(c, 24, 20, 8, 6)
+    c.blob(26, 18, 2.2, 1.8, RED[1:], None, dither=False)
+    c.blob(21, 22, 1.6, 1.4, ORG[1:], None, dither=False)
+    for (bx, by, dx, dy) in ((15, 10, 1, 1), (32, 10, -1, 1), (15, 29, 1, -1), (32, 29, -1, -1)):
+        hline(c, bx, bx + 3 * dx, by, YEL[3]); vline(c, bx, by, by + 3 * dy, YEL[3])
+    box(c, 27, 29, 13, 10, GRN[1:], OL, 'v', 0.95, 0.6)
+    c.line(30, 34, 32, 36, WHITE); c.line(32, 36, 37, 31, WHITE)
+    c.line(30, 35, 32, 37, WHITE); c.line(32, 37, 37, 32, WHITE)
+
+    # 2. drone — red farm drone scanning crop rows
     c = q('drone')
-    for x0 in (1, 15):
-        hline(c, x0, x0 + 7, 3, METAL[3]); hline(c, x0 + 1, x0 + 6, 4, METAL[2])
-    vline(c, 5, 4, 7, DARK[1]); vline(c, 18, 4, 7, DARK[1])
-    box(c, 4, 7, 16, 4, RED, OL, 'v', 0.95, 0.5); box(c, 10, 11, 4, 2, DARK, OL, 'v', 0.8, 0.5)
-    for i in range(8):
-        c.blend(12 - i, 13 + i, (255, 240, 160, 255), 0.5); c.blend(12 + i, 13 + i, (255, 240, 160, 255), 0.5)
-    for x in (4, 9, 14, 19):
-        leaf(c, x, 21, 2)
-    c.set(14, 20, RED[2]); c.set(15, 21, RED[2])
-    c = q('chat'); bubble(c, 2, 3, 20, 12, CREAM)
-    for x in (7, 11, 15):
-        box(c, x, 8, 2, 2, TEAL[1:], None)
-    box(c, 13, 18, 9, 4, GRN, OL, 'v', 0.9, 0.5); c.blob(15, 22, 1.6, 1.6, DARK[1:], None, dither=False); c.blob(20, 22, 1.6, 1.6, DARK[1:], None, dither=False)
+    for x0 in (2, 30):
+        hline(c, x0, x0 + 15, 6, METAL[3]); hline(c, x0 + 2, x0 + 13, 7, METAL[2])
+        hline(c, x0 + 4, x0 + 11, 5, WHITE)
+    for rx in (10, 37):
+        vline(c, rx, 7, 13, DARK[1]); vline(c, rx + 1, 7, 13, METAL[2])
+    box(c, 8, 12, 32, 7, RED, OL, 'v', 0.96, 0.45)
+    box(c, 16, 10, 16, 4, METAL[1:], OL, 'v', 0.95, 0.55)
+    box(c, 19, 19, 10, 5, DARK, OL, 'v', 0.85, 0.4)
+    c.blob(24, 21.5, 2.2, 2.0, GLASS[1:], None, dither=False)
+    c.set(23, 21, WHITE)
+    # scan cone
+    for dy in range(15):
+        span = 3 + dy
+        for xx in range(24 - span, 25 + span):
+            if 0 <= xx < S and 24 + dy < S:
+                c.blend(xx, 24 + dy, (255, 240, 150, 255), 0.28)
+        c.blend(24 - span, 24 + dy, (245, 202, 99, 255), 0.75)
+        c.blend(24 + span, 24 + dy, (245, 202, 99, 255), 0.75)
+    hline(c, 1, 46, 45, BROWN[1]); hline(c, 1, 46, 44, BROWN[2])
+    for lx in (8, 18, 29, 39):
+        leaf(c, lx, 40, 4.5, 3.2, RED if lx == 29 else GRN)
+
+    # 3. chat — chatbot speech bubble + mini tractor
+    c = q('chat')
+    bubble(c, 4, 4, 38, 22, CREAM)
+    for x in (13, 22, 31):
+        c.blob(x, 15, 2.8, 2.8, TEAL[1:], OL, dither=False, spec=WHITE)
+    box(c, 22, 33, 18, 8, GRN, OL, 'v', 0.95, 0.45)
+    box(c, 29, 27, 9, 7, GLASS, OL, 'v', 0.95, 0.55)
+    vline(c, 24, 29, 33, DARK[1])
+    c.blob(26, 42, 4.2, 4.2, DARK[1:], OL, dither=False); c.blob(26, 42, 1.8, 1.8, YEL[1:], None, dither=False)
+    c.blob(38, 43, 3.0, 3.0, DARK[1:], OL, dither=False); c.blob(38, 43, 1.2, 1.2, YEL[1:], None, dither=False)
+    hline(c, 2, 45, 46, BROWN[1])
+
+    # 4. robot — autonomous weeding farm robot
     c = q('robot')
-    box(c, 5, 6, 12, 8, YEL, OL, 'v', 0.95, 0.5); box(c, 7, 8, 3, 2, GLASS, None); box(c, 12, 8, 3, 2, GLASS, None)
-    vline(c, 11, 3, 5, DARK[1]); c.set(11, 2, RED[2])
-    c.line(17, 11, 20, 15, METAL[1]); c.line(20, 15, 19, 18, METAL[1])
-    for x in (6, 15):
-        c.blob(x, 16, 2.4, 2.4, DARK[1:], OL, dither=False)
-    for (x, y) in ((3, 21), (4, 20), (5, 21)):
-        c.set(x, y, GRN[2])
-    for (x, y) in ((19, 20), (18, 21), (20, 21), (19, 22), (21, 19)):
-        c.set(x, y, YEL[1])
-    hline(c, 0, 23, 23, WOOD[1])
-    c = q('bubbles'); bubble(c, 1, 2, 13, 9, ORG); bubble(c, 10, 11, 13, 9, BLUE, False)
-    for (x, y) in ((5, 5), (6, 4), (7, 5), (5, 6), (7, 6), (6, 6), (8, 7), (4, 7)):
-        c.set(x, y, WHITE)
-    for x in range(13, 21, 2):
-        c.set(x, 14, WHITE); c.set(x, 16, WHITE)
-    hline(c, 13, 20, 15, BLUE[4])
+    vline(c, 22, 5, 11, DARK[1]); c.blob(22, 4, 2.4, 2.4, RED[1:], OL, dither=False, spec=WHITE)
+    box(c, 9, 11, 25, 17, YEL, OL, 'v', 0.96, 0.5)
+    box(c, 12, 14, 19, 8, DARK, OL, 'v', 0.7, 0.35)
+    box(c, 14, 16, 6, 4, GLASS[1:], None, 'v', 0.95, 0.6); c.set(15, 17, WHITE)
+    box(c, 23, 16, 6, 4, GLASS[1:], None, 'v', 0.95, 0.6); c.set(24, 17, WHITE)
+    # articulated weeding arm
+    c.line(34, 19, 41, 26, METAL[1]); c.line(34, 20, 41, 27, OL)
+    c.line(41, 26, 39, 36, METAL[2]); c.line(42, 26, 40, 36, OL)
+    c.blob(41, 26, 2.2, 2.2, METAL[2:], OL, dither=False)
+    # wheels
+    for wx in (13, 30):
+        c.blob(wx, 33, 5.2, 5.2, DARK[1:], OL, dither=False)
+        c.blob(wx, 33, 2.2, 2.2, METAL[2:], None, dither=False)
+    # ground, crop seedling vs weed
+    box(c, 1, 41, 46, 6, BROWN, OL, 'v', 0.85, 0.45)
+    leaf(c, 8, 38, 4, 2.6, GRN)
+    c.line(39, 41, 39, 36, GRN[1]); c.blob(39, 35, 3, 2.4, YEL[1:], OL, dither=False)
+
+    # 5. bubbles — language translator
+    c = q('bubbles')
+    bubble(c, 3, 4, 26, 18, ORG, True)
+    # bold pixel "A" inside orange bubble
+    c.line(12, 18, 16, 8, WHITE); c.line(13, 18, 17, 8, WHITE)
+    c.line(20, 18, 16, 8, WHITE); c.line(19, 18, 15, 8, WHITE)
+    hline(c, 13, 19, 14, WHITE); hline(c, 13, 19, 15, WHITE)
+    bubble(c, 19, 22, 26, 18, BLUE, False)
+    for y in (27, 31, 35):
+        hline(c, 24, 40 - (y == 35) * 5, y, WHITE)
+        hline(c, 24, 40 - (y == 35) * 5, y + 1, GLASS[2])
+    # swap arrows
+    c.line(34, 12, 41, 12, TEAL[2]); c.line(39, 10, 41, 12, TEAL[2]); c.line(39, 14, 41, 12, TEAL[2])
+    c.line(6, 35, 13, 35, TEAL[2]); c.line(8, 33, 6, 35, TEAL[2]); c.line(8, 37, 6, 35, TEAL[2])
+
+    # 6. camera_cow — barn camera watching cow walk
     c = q('camera_cow')
-    vline(c, 3, 2, 22, METAL[1]); box(c, 3, 3, 9, 5, METAL, OL, 'v', 0.95, 0.5); c.set(11, 5, GLASS[2]); c.set(4, 2, RED[2])
-    c.blob(16, 15, 6, 4, CREAM[1:], OL, dither=False); c.blob(21, 12, 2.6, 2.2, CREAM[1:], OL, dither=False)
-    for (x, y) in ((14, 14), (15, 14), (17, 16), (18, 15)):
-        c.set(x, y, DARK[1])
-    for x in (12, 14, 18):
-        vline(c, x, 19, 22, DARK[1])
-    c.line(20, 19, 22, 22, DARK[1])                                     # the sore leg
-    c.set(23, 17, RED[2]); c.set(23, 19, RED[2])
+    box(c, 4, 5, 3, 40, METAL[1:], OL, 'h', 0.9, 0.5)
+    box(c, 6, 6, 16, 9, METAL, OL, 'v', 0.96, 0.45)
+    box(c, 21, 8, 4, 5, DARK, OL, 'v', 0.8, 0.4); c.set(23, 9, WHITE); c.set(23, 10, GLASS[2])
+    c.blob(9, 8, 1.5, 1.5, RED[2:], None, dither=False)
+    # detailed spotted cow
+    c.blob(30, 30, 11, 7.5, CREAM[1:], OL, dither=False)
+    c.blob(41, 25, 4.8, 4.2, CREAM[1:], OL, dither=False)
+    c.blob(43, 27, 2.2, 1.8, PINK[2:], None, dither=False)
+    c.set(41, 24, INK); c.set(38, 21, WOOD[2]); c.set(42, 21, WOOD[2])
+    # black spots
+    c.blob(26, 28, 3.2, 2.5, DARK[1:], None, dither=False)
+    c.blob(33, 32, 2.6, 2.0, DARK[1:], None, dither=False)
+    for lx in (22, 26, 34):
+        box(c, lx, 36, 3, 9, CREAM[1:], OL, 'h', 0.9, 0.6)
+        hline(c, lx, lx + 2, 44, DARK[0])
+    # lifted sore leg + red alert marker
+    c.line(38, 36, 43, 42, OL); c.line(39, 36, 44, 42, CREAM[2])
+    c.blob(44, 36, 2.5, 2.5, RED[1:], OL, dither=False); c.set(44, 35, WHITE); c.set(44, 37, WHITE)
+
+    # 7. trap — smart insect camera trap
     c = q('trap')
-    vline(c, 11, 14, 23, WOOD[1]); box(c, 4, 3, 15, 12, YEL, OL, 'v', 0.95, 0.75)
-    for (x, y) in ((7, 6), (12, 9), (15, 5), (8, 11), (16, 12)):
-        c.set(x, y, DARK[0]); c.set(x + 1, y, DARK[1]); c.set(x, y + 1, DARK[1])
-    c.blob(19, 17, 3.2, 3.2, DARK[1:], OL, dither=False); c.blob(19, 17, 1.6, 1.6, GLASS, None, dither=False)
+    box(c, 21, 28, 5, 18, WOOD, OL, 'h', 0.95, 0.45)
+    box(c, 7, 5, 31, 24, YEL, OL, 'v', 0.96, 0.72)
+    box(c, 10, 8, 25, 18, CREAM[1:], YEL[0], 'v', 0.98, 0.85)
+    # tiny insects stuck on trap
+    for (ix, iy) in ((14, 12), (24, 15), (30, 11), (17, 21), (27, 22), (21, 10)):
+        c.blob(ix, iy, 1.8, 1.3, DARK[1:], None, dither=False)
+        c.set(ix - 2, iy - 1, DARK[0]); c.set(ix + 2, iy - 1, DARK[0])
+    # attached smart camera lens
+    box(c, 31, 27, 14, 12, DARK, OL, 'v', 0.85, 0.4)
+    c.blob(38, 33, 4.5, 4.5, METAL[1:], OL, dither=False)
+    c.blob(38, 33, 2.8, 2.8, GLASS[1:], OL, dither=False, spec=WHITE)
+    c.set(33, 29, RED[2])
+
+    # 8. satellite — crop yield forecast from space
     c = q('satellite')
-    box(c, 1, 4, 7, 4, BLUE, OL, 'v', 0.9, 0.5); box(c, 14, 4, 7, 4, BLUE, OL, 'v', 0.9, 0.5)
-    box(c, 9, 3, 4, 6, METAL, OL, 'v', 0.95, 0.5); vline(c, 11, 9, 10, DARK[1])
-    for i in range(6):
-        c.blend(11 - i, 11 + i, (255, 240, 160, 255), 0.5); c.blend(11 + i, 11 + i, (255, 240, 160, 255), 0.5)
-    for y in range(18, 24):
-        for x in range(24):
-            c.set(x, y, pick(GRN if (x // 6 + (y > 20)) % 2 else YEL, 0.6, x, y, True))
+    # deep space sky band
+    box(c, 1, 1, 46, 30, R('#18243a', '#243552', '#31476b'), OL, 'v', 0.8, 0.3)
+    for (sx, sy) in ((6, 5), (41, 6), (12, 23), (38, 21), (26, 4)):
+        c.set(sx, sy, CREAM[3])
+    # solar panels with grid
+    for px0 in (3, 30):
+        box(c, px0, 9, 15, 9, BLUE, OL, 'v', 0.92, 0.5)
+        for gx in range(px0 + 4, px0 + 14, 4):
+            vline(c, gx, 10, 17, BLUE[0])
+        hline(c, px0 + 1, px0 + 13, 13, BLUE[0])
+    box(c, 19, 7, 10, 13, METAL, OL, 'v', 0.96, 0.45)
+    c.blob(24, 13, 2.4, 2.4, YEL[1:], OL, dither=False)
+    # scan beam down to farm patchwork
+    for dy in range(13):
+        span = 2 + dy
+        for xx in range(24 - span, 25 + span):
+            c.blend(xx, 21 + dy, (255, 240, 160, 255), 0.3)
+    for y in range(33, 47):
+        for x in range(1, 47):
+            ramp = GRN if ((x // 12) + (y > 39)) % 2 == 0 else YEL
+            c.set(x, y, pick(ramp[1:], 0.65 - (y - 33) * 0.02, x, y, True))
+    hline(c, 1, 46, 33, OL); hline(c, 1, 46, 46, OL)
+
+    # 9. phone_face — facial recognition unlock
     c = q('phone_face'); phone(c)
-    c.blob(12, 10, 3.4, 4, SKIN[1:], None, dither=False); hline(c, 9, 15, 6, HAIR[1]); hline(c, 9, 14, 7, HAIR[1])
-    c.set(11, 10, INK); c.set(13, 10, INK); hline(c, 11, 13, 12, SKIN[0])
-    for (x, y) in ((7, 4), (8, 4), (7, 5), (16, 4), (17, 4), (17, 5), (7, 15), (7, 16), (8, 16), (17, 15), (17, 16), (16, 16)):
-        c.set(x, y, YEL[3])
-    c = q('keyboard'); phone(c, 5, 1, 14, 22)
-    box(c, 7, 4, 10, 3, CREAM, None, 'v', 1, 1)
-    for x in (8, 10, 12):
-        c.set(x, 5, DARK[1])
-    box(c, 7, 9, 10, 3, YEL, None, 'v', 0.9, 0.9); hline(c, 9, 14, 10, YEL[0])
-    for y in (14, 16, 18):
-        for x in range(7, 17, 2):
-            c.set(x, y, METAL[3])
+    c.blob(24, 21, 7.2, 8.2, SKIN[1:], OL, dither=False)
+    c.blob(24, 14, 7.2, 3.6, HAIR[1:], OL, dither=False)
+    c.set(21, 20, INK); c.set(21, 21, INK); c.set(27, 20, INK); c.set(27, 21, INK)
+    c.line(21, 25, 24, 26, RED[1]); c.line(24, 26, 27, 25, RED[1])
+    for (bx, by, dx, dy) in ((15, 10, 1, 1), (32, 10, -1, 1), (15, 31, 1, -1), (32, 31, -1, -1)):
+        hline(c, bx, bx + 4 * dx, by, YEL[3]); vline(c, bx, by, by + 4 * dy, YEL[3])
+    # tiny landmark dots
+    for (lx, ly) in ((20, 22), (28, 22), (24, 23)):
+        c.set(lx, ly, TEAL[3])
+
+    # 10. keyboard — predictive smartphone keyboard
+    c = q('keyboard'); phone(c, 9, 2, 30, 44)
+    box(c, 13, 8, 22, 8, CREAM, OL, 'v', 1, 0.85)
+    hline(c, 15, 24, 11, DARK[1]); hline(c, 15, 20, 13, DARK[2])
+    # golden suggestion bar
+    box(c, 13, 18, 22, 6, YEL, OL, 'v', 0.96, 0.7)
+    hline(c, 15, 20, 21, INK); hline(c, 23, 28, 21, INK); hline(c, 30, 33, 21, INK)
+    # 3 rows of crisp keys + spacebar
+    for ry in (26, 30, 34):
+        for rx in range(13, 34, 4):
+            box(c, rx, ry, 3, 3, CREAM, DARK[1], 'v', 0.95, 0.75)
+    box(c, 18, 38, 12, 2, METAL[2:], None)
+
+    # 11. music — music recommender app
     c = q('music'); phone(c)
-    vline(c, 13, 6, 13, WHITE); vline(c, 14, 6, 7, WHITE); c.set(15, 7, WHITE); c.set(15, 8, WHITE)
-    c.blob(11.5, 13.5, 1.8, 1.4, PURP[2:], None, dither=False)
-    hline(c, 8, 16, 16, PURP[2]); hline(c, 8, 12, 16, PURP[3])
+    box(c, 15, 9, 18, 18, PURP, OL, 'v', 0.92, 0.45)
+    # crisp beamed musical note
+    vline(c, 21, 13, 23, WHITE); vline(c, 22, 13, 23, WHITE)
+    vline(c, 29, 11, 21, WHITE); vline(c, 30, 11, 21, WHITE)
+    c.line(21, 13, 30, 11, WHITE); c.line(21, 14, 30, 12, WHITE)
+    c.blob(19.5, 23.5, 2.6, 2.0, WHITE, None, dither=False)
+    c.blob(27.5, 21.5, 2.6, 2.0, WHITE, None, dither=False)
+    # progress bar + equalizer bars
+    hline(c, 15, 32, 31, DARK[2]); hline(c, 15, 25, 31, YEL[3]); c.blob(25, 31, 1.8, 1.8, WHITE, None, dither=False)
+    for i, bh in enumerate((4, 7, 5, 8, 4)):
+        box(c, 16 + i * 3, 38 - bh, 2, bh, TEAL[2:], None)
+
+    # 12. mail — email spam filter
     c = q('mail')
-    box(c, 2, 6, 20, 13, CREAM, OL, 'v', 1, 0.75)
-    c.line(2, 6, 12, 13, CREAM[0]); c.line(21, 6, 12, 13, CREAM[0])
-    c.blob(18, 17, 4, 4, RED[1:], OL, dither=False)
-    for i in range(5):
-        c.set(16 + i, 15 + i, WHITE); c.set(20 - i, 15 + i, WHITE)
-    # ---- not AI
+    box(c, 3, 10, 38, 26, CREAM, OL, 'v', 1, 0.75)
+    c.line(4, 11, 22, 25, OL); c.line(40, 11, 22, 25, OL)
+    c.line(4, 35, 16, 23, CREAM[0]); c.line(40, 35, 28, 23, CREAM[0])
+    # red spam block badge
+    c.blob(36, 34, 9, 9, RED[1:], OL, dither=False, spec=RED[3])
+    for d in range(-4, 5):
+        c.set(36 + d, 34 + d, WHITE); c.set(36 + d, 35 + d, WHITE)
+        c.set(36 - d, 34 + d, WHITE); c.set(36 - d, 35 + d, WHITE)
+
+    # 13. sprinkler — timed 6 AM sprinkler
     c = q('sprinkler')
-    vline(c, 7, 12, 22, METAL[1]); box(c, 5, 10, 5, 3, METAL, OL, 'v', 0.9, 0.5)
-    for (dx, dy) in ((-4, -4), (-2, -6), (0, -7), (2, -6), (4, -4), (-5, -1), (5, -1)):
-        c.set(7 + dx, 9 + dy, BLUE[3]); c.set(7 + dx, 10 + dy, BLUE[2])
-    c.blob(17, 15, 6, 6, CREAM[2:], OL, dither=False)
-    vline(c, 17, 11, 15, INK); hline(c, 17, 20, 15, INK)
-    hline(c, 0, 23, 23, GRN[1])
+    box(c, 12, 24, 4, 21, METAL[1:], OL, 'h', 0.92, 0.45)
+    box(c, 8, 19, 12, 6, METAL, OL, 'v', 0.95, 0.45)
+    # sparkling water arcs
+    for (dx, dy) in ((-8, -8), (-5, -12), (0, -14), (5, -12), (8, -8), (-11, -3), (11, -3), (-3, -8), (3, -8)):
+        c.blob(14 + dx, 18 + dy, 1.8, 2.2, BLUE[2:], OL, dither=False, spec=WHITE)
+    # alarm clock face showing 6:00
+    c.blob(34, 30, 11, 11, CREAM[2:], OL, dither=False)
+    c.blob(27, 20, 3, 2.4, RED[1:], OL, dither=False); c.blob(41, 20, 3, 2.4, RED[1:], OL, dither=False)
+    vline(c, 34, 23, 30, INK); vline(c, 34, 30, 37, RED[1])
+    c.blob(34, 30, 1.4, 1.4, INK, None, dither=False)
+    box(c, 1, 43, 46, 4, GRN, OL, 'v', 0.9, 0.5)
+
+    # 14. calc — pocket calculator
     c = q('calc')
-    box(c, 5, 2, 14, 20, METAL[1:], OL, 'v', 0.7, 0.4); box(c, 7, 4, 10, 4, GRN[3:], None, 'v', 1, 1)
-    for (x, y) in ((14, 5), (15, 5), (15, 6), (14, 7), (15, 7)):
-        c.set(x, y, GRN[0])
-    for y in (10, 13, 16, 19):
-        for x in (7, 10, 13, 16):
-            box(c, x, y, 2, 2, ORG if (x == 16) else CREAM, None, 'v', 0.9, 0.7)
+    box(c, 9, 3, 30, 42, METAL[1:], OL, 'v', 0.85, 0.45)
+    box(c, 12, 6, 24, 9, GRN[2:], OL, 'v', 0.98, 0.78)
+    # crisp LCD digits "12"
+    vline(c, 25, 8, 13, GRN[0]); hline(c, 29, 33, 8, GRN[0]); vline(c, 33, 8, 10, GRN[0])
+    hline(c, 29, 33, 10, GRN[0]); vline(c, 29, 10, 13, GRN[0]); hline(c, 29, 33, 13, GRN[0])
+    for ry in (18, 24, 30, 36):
+        for rx in (12, 18, 24, 30):
+            ramp = ORG if rx == 30 else (RED if (rx == 12 and ry == 18) else CREAM)
+            box(c, rx, ry, 5, 5, ramp, OL, 'v', 0.95, 0.7)
+
+    # 15. scale — electronic cheese scale
     c = q('scale')
-    box(c, 3, 18, 18, 4, METAL, OL, 'v', 0.95, 0.5); box(c, 9, 19, 6, 2, GRN[3:], None, 'v', 1, 1)
-    hline(c, 2, 21, 16, METAL[3]); hline(c, 2, 21, 17, METAL[1])
-    c.blob(12, 11, 6, 4.4, YEL[1:], OL, dither=False)
-    for (x, y) in ((10, 10), (14, 12), (9, 13)):
-        c.set(x, y, YEL[1])
+    box(c, 5, 34, 38, 10, METAL, OL, 'v', 0.95, 0.45)
+    box(c, 17, 36, 14, 6, GRN[2:], OL, 'v', 0.98, 0.78)
+    hline(c, 20, 28, 39, GRN[0])
+    box(c, 4, 29, 40, 4, METAL[2:], OL, 'v', 0.95, 0.55)
+    # golden wheel of cheese with holes
+    c.blob(24, 20, 14, 9.5, YEL[1:], OL, dither=False, spec=YEL[-1])
+    for (hx, hy, hr) in ((18, 18, 2.0), (27, 22, 2.4), (22, 24, 1.5), (30, 17, 1.6)):
+        c.blob(hx, hy, hr, hr * 0.8, ORG[1:], None, dither=False)
+
+    # 16. fence_bolt — electric pasture fence
     c = q('fence_bolt')
-    for x in (3, 12, 21):
-        vline(c, x, 8, 22, WOOD[1]); vline(c, x + 1, 8, 22, WOOD[2])
-    for y in (11, 16):
-        hline(c, 3, 22, y, YEL[2])
-    for (x, y) in ((14, 1), (13, 2), (12, 3), (11, 4), (12, 5), (13, 5), (12, 6), (11, 7), (10, 8)):
-        c.set(x, y, YEL[3]); c.set(x + 1, y, YEL[2])
-    outline(c)
+    for x in (6, 22, 38):
+        box(c, x, 16, 5, 29, WOOD, OL, 'h', 0.95, 0.45)
+    for y in (22, 32):
+        hline(c, 6, 42, y, YEL[3]); hline(c, 6, 42, y + 1, ORG[2])
+    # crisp lightning bolt
+    bolt = [(28, 3), (20, 15), (25, 15), (20, 27), (32, 12), (26, 12)]
+    fill_poly(c, bolt, YEL[3])
+    for i in range(len(bolt)):
+        a, b = bolt[i], bolt[(i + 1) % len(bolt)]
+        c.line(a[0], a[1], b[0], b[1], OL)
+    box(c, 1, 43, 46, 4, GRN, OL, 'v', 0.9, 0.5)
+
+    # 17. bell — barn door alarm bell
     c = q('bell')
-    c.blob(12, 11, 7, 8, YEL[1:], OL, dither=False)
-    for x in range(4, 21):
-        for y in range(15, 20):
-            if c.get(x, y)[3] == 0 and abs(x - 12) <= 3 + (y - 14):
-                c.set(x, y, YEL[2])
-    hline(c, 3, 21, 19, YEL[0]); c.blob(12, 21, 2, 1.6, DARK[1:], None, dither=False)
-    for (x, y) in ((1, 8), (1, 10), (2, 12), (22, 8), (22, 10), (21, 12)):
-        c.set(x, y, RED[2])
-    outline(c)
+    box(c, 21, 5, 6, 5, METAL[1:], OL, 'v', 0.9, 0.5)
+    c.blob(24, 22, 13, 14, YEL[1:], OL, dither=False, spec=WHITE)
+    box(c, 9, 28, 30, 10, YEL, OL, 'v', 0.92, 0.45)
+    c.blob(24, 41, 4.2, 3.2, DARK[1:], OL, dither=False)
+    # ringing waves
+    for side in (-1, 1):
+        cx = 24 + side * 19
+        c.line(cx, 16, cx + side * 3, 21, RED[2]); c.line(cx + side * 3, 21, cx, 26, RED[2])
+        c.line(cx - side * 1, 16, cx + side * 2, 21, RED[1]); c.line(cx + side * 2, 21, cx - side * 1, 26, RED[1])
+
+    # 18. thermo — greenhouse + thermometer
     c = q('thermo')
-    box(c, 1, 12, 14, 10, GLASS, OL, 'v', 0.95, 0.6)
-    c.line(1, 11, 8, 5, OL); c.line(8, 5, 15, 11, OL)
-    for y in range(6, 12):
-        hline(c, 8 - (y - 5) + 1, 8 + (y - 5) - 1, y, GLASS[2])
-    vline(c, 8, 12, 21, OL)
-    for (x, y) in ((4, 18), (5, 17), (11, 18), (12, 17)):
-        c.set(x, y, GRN[2])
-    box(c, 18, 2, 3, 16, CREAM, OL, 'v', 1, 0.8); vline(c, 19, 7, 18, RED[2]); c.blob(19.5, 19.5, 2.6, 2.6, RED[1:], OL, dither=False)
+    # pitched glass greenhouse
+    box(c, 3, 22, 28, 22, GLASS, OL, 'v', 0.95, 0.6)
+    fill_poly(c, [(3, 22), (17, 9), (31, 22)], GLASS[2])
+    c.line(3, 22, 17, 9, OL); c.line(17, 9, 31, 22, OL)
+    vline(c, 17, 9, 43, OL); hline(c, 3, 31, 22, OL); hline(c, 3, 31, 33, GLASS[0])
+    for px in (10, 24):
+        leaf(c, px, 38, 4.2, 3.0, GRN)
+    # thermometer with ticks
+    box(c, 36, 5, 7, 31, CREAM, OL, 'h', 0.98, 0.78)
+    box(c, 38, 15, 3, 21, RED[1:], None, 'h', 0.95, 0.6)
+    c.blob(39.5, 39.5, 5.5, 5.5, RED[1:], OL, dither=False, spec=WHITE)
+    for ty in (9, 14, 19, 24, 29):
+        hline(c, 34, 36, ty, OL)
+
+    # 19. weather — weather station mast + rain gauge
     c = q('weather')
-    vline(c, 12, 6, 23, METAL[1])
-    hline(c, 6, 18, 6, METAL[2])
-    for x in (6, 18):
-        c.blob(x, 7, 1.8, 1.4, RED[1:], OL, dither=False)
-    c.blob(12, 4, 1.6, 1.6, METAL[2:], OL, dither=False)
-    box(c, 15, 14, 5, 8, GLASS, OL, 'v', 0.95, 0.6); box(c, 15, 18, 5, 4, BLUE[2:], None, 'v', 0.9, 0.6)
-    for (x, y) in ((3, 12), (4, 15), (2, 18), (6, 19)):
-        c.set(x, y, BLUE[3]); c.set(x, y + 1, BLUE[2])
+    box(c, 22, 11, 4, 35, METAL[1:], OL, 'h', 0.9, 0.45)
+    hline(c, 10, 38, 12, METAL[2]); hline(c, 10, 38, 13, OL)
+    for ax in (10, 38):
+        c.blob(ax, 13, 3.8, 3.0, RED[1:], OL, dither=False, spec=WHITE)
+    c.blob(24, 8, 3.4, 3.4, METAL[2:], OL, dither=False)
+    # graduated rain gauge
+    box(c, 30, 26, 12, 18, GLASS, OL, 'v', 0.96, 0.65)
+    box(c, 32, 34, 8, 8, BLUE[1:], None, 'v', 0.92, 0.55)
+    for ry in (29, 33, 37):
+        hline(c, 31, 34, ry, OL)
+    # raindrops
+    for (rx, ry) in ((7, 22), (14, 27), (6, 34), (13, 38)):
+        c.blob(rx, ry, 1.8, 2.5, BLUE[2:], OL, dither=False, spec=WHITE)
+
+    # 20. traffic — village timed traffic light
     c = q('traffic')
-    vline(c, 12, 18, 23, METAL[1]); box(c, 8, 1, 8, 18, DARK, OL, 'v', 0.6, 0.4)
-    for (y, col) in ((4, RED), (9, YEL), (14, GRN)):
-        c.blob(12, y, 2.2, 2.2, col[1:] if y == 14 else DARK[2:], None, dither=False)
-    c.blob(12, 14, 2.2, 2.2, GRN[2:], None, dither=False)
+    box(c, 22, 36, 4, 11, METAL[1:], OL, 'h', 0.9, 0.45)
+    box(c, 15, 3, 18, 35, DARK, OL, 'v', 0.72, 0.35)
+    for (ly, ramp, lit) in ((10, RED, False), (20, YEL, False), (30, GRN, True)):
+        c.blob(24, ly, 4.5, 4.5, ramp[1:] if lit else DARK[1:], OL, dither=False, spec=WHITE if lit else None)
+        hline(c, 18, 30, ly - 5, OL)
+
+    # 21. tractor_gps — GPS guided red tractor
     c = q('tractor_gps')
-    for x in range(0, 24, 3):
-        c.set(x, 20, CREAM[3]); c.set(x + 1, 20, CREAM[3])
-    box(c, 6, 11, 11, 5, RED, OL, 'v', 0.95, 0.5); box(c, 12, 7, 5, 4, GLASS, OL, 'v', 0.95, 0.6)
-    c.blob(9, 17, 3.6, 3.6, DARK[1:], OL, dither=False); c.blob(17, 18, 2.4, 2.4, DARK[1:], OL, dither=False)
-    vline(c, 14, 3, 6, METAL[1]); c.blob(14, 2.5, 2, 1.2, METAL[2:], OL, dither=False)
-    for (x, y) in ((18, 1), (20, 2), (21, 4)):
-        c.set(x, y, TEAL[3])
+    box(c, 1, 39, 46, 7, BROWN, OL, 'v', 0.85, 0.45)
+    for fx in range(3, 45, 6):
+        hline(c, fx, fx + 3, 42, CREAM[3])
+    box(c, 10, 22, 24, 11, RED, OL, 'v', 0.96, 0.45)
+    box(c, 22, 13, 12, 10, GLASS, OL, 'v', 0.95, 0.55)
+    vline(c, 14, 15, 22, DARK[1]); vline(c, 15, 15, 22, DARK[0])
+    c.blob(16, 35, 7.2, 7.2, DARK[1:], OL, dither=False); c.blob(16, 35, 3.2, 3.2, YEL[1:], OL, dither=False)
+    c.blob(34, 37, 4.8, 4.8, DARK[1:], OL, dither=False); c.blob(34, 37, 2.0, 2.0, YEL[1:], OL, dither=False)
+    # roof GPS dome + signal waves
+    vline(c, 28, 7, 13, METAL[1]); c.blob(28, 6, 4.2, 2.6, METAL[2:], OL, dither=False, spec=WHITE)
+    for r in (4, 8):
+        c.line(33 + r // 2, 4, 36 + r // 2, 7, TEAL[3]); c.line(36 + r // 2, 7, 34 + r // 2, 11, TEAL[3])
+
+    # 22. milk — stainless milking unit with flow sensor
     c = q('milk')
-    box(c, 5, 8, 14, 14, METAL[1:], OL, 'h', 0.95, 0.45); box(c, 7, 5, 10, 3, METAL[2:], OL, 'v', 0.9, 0.6)
-    box(c, 7, 12, 10, 7, CREAM[2:], None, 'v', 1, 0.8)
-    for (x, y) in ((11, 13), (12, 14), (13, 13)):
-        c.set(x, y, BLUE[2])
-    c.line(18, 4, 22, 1, DARK[1]); c.line(18, 5, 22, 2, DARK[2])
+    box(c, 9, 15, 28, 29, METAL[1:], OL, 'h', 0.95, 0.42)
+    box(c, 13, 9, 20, 7, METAL[2:], OL, 'v', 0.95, 0.55)
+    box(c, 14, 22, 18, 16, CREAM[2:], OL, 'v', 1, 0.8)
+    for (dx, dy) in ((21, 26), (25, 29), (23, 33)):
+        c.blob(dx, dy, 1.8, 2.2, BLUE[2:], OL, dither=False, spec=WHITE)
+    # milking hose
+    c.line(33, 11, 43, 5, OL); c.line(33, 12, 43, 6, DARK[2]); c.line(33, 13, 43, 7, OL)
+
+    # 23. collar — cow portrait wearing blue step-counter collar
     c = q('collar')
-    c.blob(12, 12, 9, 8, CREAM[1:], OL, dither=False)
-    for (x, y) in ((8, 9), (15, 9)):
-        c.set(x, y, INK); c.set(x, y - 1, INK)
-    c.blob(12, 15, 4, 2.4, SKIN[2:], OL, dither=False); c.set(10, 15, SKIN[0]); c.set(14, 15, SKIN[0])
-    hline(c, 3, 21, 20, BLUE[2]); hline(c, 3, 21, 21, BLUE[1]); box(c, 10, 19, 5, 4, METAL[2:], OL, 'v', 0.9, 0.6)
+    # cow ears & horns
+    c.blob(8, 17, 5, 3, CREAM[1:], OL, dither=False); c.blob(40, 17, 5, 3, CREAM[1:], OL, dither=False)
+    c.blob(14, 8, 3, 5, WOOD[2:], OL, dither=False); c.blob(34, 8, 3, 5, WOOD[2:], OL, dither=False)
+    # cow face
+    c.blob(24, 22, 15, 13, CREAM[1:], OL, dither=False)
+    c.blob(16, 17, 4, 3.5, DARK[1:], None, dither=False)
+    c.blob(17, 19, 2, 2.2, INK, None, dither=False); c.set(17, 18, WHITE)
+    c.blob(31, 19, 2, 2.2, INK, None, dither=False); c.set(31, 18, WHITE)
+    c.blob(24, 28, 8.5, 4.8, PINK[2:], OL, dither=False)
+    c.blob(20, 28, 1.5, 1.2, PINK[0:], None, dither=False); c.blob(28, 28, 1.5, 1.2, PINK[0:], None, dither=False)
+    # bright blue pedometer collar + digital counter box
+    box(c, 6, 36, 36, 5, BLUE, OL, 'v', 0.92, 0.5)
+    box(c, 19, 34, 10, 9, METAL[1:], OL, 'v', 0.95, 0.5)
+    box(c, 21, 36, 6, 4, GRN[2:], None, 'v', 1, 0.8); hline(c, 22, 25, 38, GRN[0])
     # ---- the forest: mushrooms (scene and board), the forager, a pine, basket and hearts
     BRN = R('#4a2c1c', '#6e4128', '#94603a', '#b8844e')
     STEM = R('#b8a88a', '#dcd0b4', '#f2ead8', '#ffffff')
