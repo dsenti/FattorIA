@@ -232,7 +232,7 @@ export function runTrufflePolicy(lv, ag) {
     seen.add(key);
   }
   const pass = outcome === 'white' && bogHits === 0;
-  const stars = !pass ? 0 : ag.episodes <= 80 ? 3 : ag.episodes <= 160 ? 2 : 1;
+  const stars = !pass ? 0 : ag.episodes <= 40 ? 3 : ag.episodes <= 80 ? 2 : 1;
   return { path, outcome, bogHits, pass, stars, steps: path.length - 1 };
 }
 
@@ -244,13 +244,22 @@ export class TruffleGame {
     this.li = 0;
     this.showQ = true;
     this.animTimer = null;
+    this.trainQueue = 0;
+    this.trainTrail = null;
   }
 
   get levels() { return TRUFFLE_LEVELS; }
   get st() { return this.host.optState('truffle'); }
 
-  load(i) {
+  stopAnim() {
     clearInterval(this.animTimer);
+    this.animTimer = null;
+    this.trainQueue = 0;
+    this.trainTrail = null;
+  }
+
+  load(i) {
+    this.stopAnim();
     this.li = i;
     this.lv = TRUFFLE_LEVELS[i];
     this.params = { ...this.lv.defaults };
@@ -262,7 +271,7 @@ export class TruffleGame {
   }
 
   resetBrain() {
-    clearInterval(this.animTimer);
+    this.stopAnim();
     this.agent = createTruffleAgent(this.lv);
     this.dogPos = parseTruffleGrid(this.lv).start;
     this.testRes = null;
@@ -271,17 +280,37 @@ export class TruffleGame {
   }
 
   train(n) {
-    clearInterval(this.animTimer);
     this.testRes = null;
-    trainTruffle(this.lv, this.agent, this.params, n, this.scents);
-    // Keep dog at start clearing so the prized white truffle & arrows stay fully visible
-    this.dogPos = parseTruffleGrid(this.lv).start;
-    this.draw();
-    this.renderStatus();
+    if (this.trainQueue > 0 && this.animTimer) {
+      this.trainQueue += n;
+      return;
+    }
+    this.stopAnim();
+    this.trainQueue = n;
+    const stepOne = () => {
+      if (this.trainQueue <= 0) {
+        this.stopAnim();
+        this.dogPos = parseTruffleGrid(this.lv).start;
+        this.draw();
+        this.renderStatus();
+        return;
+      }
+      this.trainQueue -= 1;
+      const path = trainTruffle(this.lv, this.agent, this.params, 1, this.scents);
+      const last = path[path.length - 1];
+      const ch = this.lv.grid[last.y][last.x];
+      const col = ch === 'T' ? '#f5ca63' : ch === 'P' ? '#e05344' : ch === 't' ? '#c88d55' : '#a8d6cf';
+      this.trainTrail = { path, col };
+      this.dogPos = last;
+      this.draw();
+      this.renderStatus();
+    };
+    stepOne();
+    this.animTimer = setInterval(stepOne, 115);
   }
 
   runFinal() {
-    clearInterval(this.animTimer);
+    this.stopAnim();
     const res = runTrufflePolicy(this.lv, this.agent);
     this.testRes = null;
     let step = 0;
@@ -290,7 +319,7 @@ export class TruffleGame {
     this.animTimer = setInterval(() => {
       step += 1;
       if (step >= res.path.length) {
-        clearInterval(this.animTimer);
+        this.stopAnim();
         this.testRes = res;
         if (res.pass) {
           const replay = this.st.passed.includes(this.lv.id);
@@ -474,6 +503,24 @@ export class TruffleGame {
         }
       }
 
+      if (this.trainTrail && this.trainTrail.path.length > 1) {
+        const tail = this.trainTrail.path.slice(-11);
+        const col = this.trainTrail.col;
+        for (let i = 1; i < tail.length; i++) {
+          const a = tail[i - 1], b = tail[i];
+          const ax = Math.round((ox + (a.x + 0.5) * cell) * k), ay = Math.round((oy + (a.y + 0.5) * cell) * k);
+          const bx = Math.round((ox + (b.x + 0.5) * cell) * k), by = Math.round((oy + (b.y + 0.5) * cell) * k);
+          const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+          ctx.globalAlpha = 0.25 + 0.7 * (i / tail.length);
+          for (let s = 0; s <= steps; s += 4) {
+            const tx = Math.round(ax + ((bx - ax) * s) / steps);
+            const ty = Math.round(ay + ((by - ay) * s) / steps);
+            ctx.fillStyle = col; ctx.fillRect(tx, ty, 2, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
         const by = Math.round((oy + (this.dogPos.y + 0.85) * cell) * k);
@@ -524,7 +571,7 @@ export class TruffleGame {
       `<div class="s-bottom"><div class="o-result" id="ft-status"></div>` +
       `<div class="s-actions rl-actions">` +
       `<button class="btn rl-reset-btn" id="ft-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
-      `<button class="btn olive big" id="ft-train">Addestra ×40</button>` +
+      `<button class="btn olive big" id="ft-train">Addestra ×8</button>` +
       `<button class="btn primary big" id="ft-test">Cerca</button>` +
       `<button class="btn big" id="ft-next" disabled>Avanti</button>` +
       '</div></div>';
@@ -532,12 +579,14 @@ export class TruffleGame {
     this.canvas = this.mount.querySelector('#ft-canvas');
     this.canvas.addEventListener('pointerdown', (e) => this.onTapCanvas(e));
     this.mount.querySelectorAll('.rl-pill').forEach((b) => b.addEventListener('click', () => {
+      this.stopAnim();
+      this.dogPos = parseTruffleGrid(this.lv).start;
       this.params[b.dataset.k] = Number(b.dataset.v);
       this.render();
     }));
     this.mount.querySelector('#ft-qtoggle').addEventListener('click', () => { this.showQ = !this.showQ; this.render(); });
     this.mount.querySelector('#ft-reset').addEventListener('click', () => this.resetBrain());
-    this.mount.querySelector('#ft-train').addEventListener('click', () => this.train(40));
+    this.mount.querySelector('#ft-train').addEventListener('click', () => this.train(8));
     this.mount.querySelector('#ft-test').addEventListener('click', () => this.runFinal());
     this.mount.querySelector('#ft-next').addEventListener('click', () => this.host.load(this.li + 1));
     this.draw();

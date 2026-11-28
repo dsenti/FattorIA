@@ -229,7 +229,7 @@ export function runGreedyPolicy(lv, agent) {
     visited.add(key);
   }
   const pass = reached && !wolfHit && mudHits === 0;
-  const stars = !pass ? 0 : agent.episodes <= 75 ? 3 : agent.episodes <= 150 ? 2 : 1;
+  const stars = !pass ? 0 : agent.episodes <= 25 ? 3 : agent.episodes <= 50 ? 2 : 1;
   return { path, reached, mudHits, wolfHit, stuck, pass, stars, steps: path.length - 1 };
 }
 
@@ -241,13 +241,22 @@ export class RLGame {
     this.li = 0;
     this.showQ = true;
     this.animTimer = null;
+    this.trainQueue = 0;
+    this.trainTrail = null;
   }
 
   get levels() { return RL_LEVELS; }
   get st() { return this.host.optState('rl'); }
 
-  load(i) {
+  stopAnim() {
     clearInterval(this.animTimer);
+    this.animTimer = null;
+    this.trainQueue = 0;
+    this.trainTrail = null;
+  }
+
+  load(i) {
+    this.stopAnim();
     this.li = i;
     this.lv = RL_LEVELS[i];
     this.params = { ...this.lv.defaults };
@@ -260,7 +269,7 @@ export class RLGame {
   }
 
   resetBrain() {
-    clearInterval(this.animTimer);
+    this.stopAnim();
     this.agent = createAgent(this.lv);
     this.dogPos = parseGrid(this.lv).start;
     this.testRes = null;
@@ -270,18 +279,39 @@ export class RLGame {
   }
 
   train(n) {
-    clearInterval(this.animTimer);
     this.testRes = null;
-    const path = trainEpisodes(this.lv, this.agent, this.params, n, this.treats);
-    this.animPath = path;
-    // Keep dog at the start pen so the goal sheep & all learned arrows remain clearly visible
-    this.dogPos = parseGrid(this.lv).start;
-    this.draw();
-    this.renderStatus();
+    // Queue additional episodes if a training animation is already running
+    if (this.trainQueue > 0 && this.animTimer) {
+      this.trainQueue += n;
+      return;
+    }
+    this.stopAnim();
+    this.trainQueue = n;
+    const stepOne = () => {
+      if (this.trainQueue <= 0) {
+        this.stopAnim();
+        this.dogPos = parseGrid(this.lv).start;
+        this.draw();
+        this.renderStatus();
+        return;
+      }
+      this.trainQueue -= 1;
+      const path = trainEpisodes(this.lv, this.agent, this.params, 1, this.treats);
+      this.animPath = path;
+      const last = path[path.length - 1];
+      const ch = this.lv.grid[last.y][last.x];
+      const col = ch === 'G' ? '#f5ca63' : ch === 'W' ? '#e05344' : '#fbf7ef';
+      this.trainTrail = { path, col };
+      this.dogPos = last;
+      this.draw();
+      this.renderStatus();
+    };
+    stepOne();
+    this.animTimer = setInterval(stepOne, 130);
   }
 
   runFinalTest() {
-    clearInterval(this.animTimer);
+    this.stopAnim();
     const res = runGreedyPolicy(this.lv, this.agent);
     this.testRes = null;
     this.animPath = res.path;
@@ -291,7 +321,7 @@ export class RLGame {
     this.animTimer = setInterval(() => {
       step += 1;
       if (step >= res.path.length) {
-        clearInterval(this.animTimer);
+        this.stopAnim();
         this.testRes = res;
         if (res.pass) {
           const replay = this.st.passed.includes(this.lv.id);
@@ -459,6 +489,25 @@ export class RLGame {
         }
       }
 
+      // Live exploration trail (last ~10 steps) during animated training episodes
+      if (this.trainTrail && this.trainTrail.path.length > 1) {
+        const tail = this.trainTrail.path.slice(-11);
+        const col = this.trainTrail.col;
+        for (let i = 1; i < tail.length; i++) {
+          const a = tail[i - 1], b = tail[i];
+          const ax = Math.round((ox + (a.x + 0.5) * cell) * k), ay = Math.round((oy + (a.y + 0.5) * cell) * k);
+          const bx = Math.round((ox + (b.x + 0.5) * cell) * k), by = Math.round((oy + (b.y + 0.5) * cell) * k);
+          const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+          ctx.globalAlpha = 0.25 + 0.7 * (i / tail.length);
+          for (let s = 0; s <= steps; s += 4) {
+            const tx = Math.round(ax + ((bx - ax) * s) / steps);
+            const ty = Math.round(ay + ((by - ay) * s) / steps);
+            ctx.fillStyle = col; ctx.fillRect(tx, ty, 2, 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
       // Draw detailed sheepdog at current position
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
@@ -511,7 +560,7 @@ export class RLGame {
       `<div class="s-bottom"><div class="o-result" id="rl-status"></div>` +
       `<div class="s-actions rl-actions">` +
       `<button class="btn rl-reset-btn" id="rl-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
-      `<button class="btn olive big" id="rl-train">Addestra ×30</button>` +
+      `<button class="btn olive big" id="rl-train">Addestra ×5</button>` +
       `<button class="btn primary big" id="rl-test">Prova</button>` +
       `<button class="btn big" id="rl-next" disabled>Avanti</button>` +
       '</div></div>';
@@ -519,12 +568,14 @@ export class RLGame {
     this.canvas = this.mount.querySelector('#rl-canvas');
     this.canvas.addEventListener('pointerdown', (e) => this.onTapCanvas(e));
     this.mount.querySelectorAll('.rl-pill').forEach((b) => b.addEventListener('click', () => {
+      this.stopAnim();
+      this.dogPos = parseGrid(this.lv).start;
       this.params[b.dataset.k] = Number(b.dataset.v);
       this.render();
     }));
     this.mount.querySelector('#rl-qtoggle').addEventListener('click', () => { this.showQ = !this.showQ; this.render(); });
     this.mount.querySelector('#rl-reset').addEventListener('click', () => this.resetBrain());
-    this.mount.querySelector('#rl-train').addEventListener('click', () => this.train(30));
+    this.mount.querySelector('#rl-train').addEventListener('click', () => this.train(5));
     this.mount.querySelector('#rl-test').addEventListener('click', () => this.runFinalTest());
     this.mount.querySelector('#rl-next').addEventListener('click', () => this.host.load(this.li + 1));
     this.draw();
