@@ -1,15 +1,12 @@
-// Minigame 4: Il pascolo — host screen with a clean switcher bar between 3 full 9-level
-// playable options so Dominik can play-test and pick the best game:
+// Minigame 4: Il pascolo — host screen for its playable options:
 //   1. Lupo o pecora? (Dataset Bias & Shortcut Learning)
-//   2. Addestra il cane (Reinforcement Learning / Q-learning)
-//   3. Il gregge misterioso (Feature Selection & Anomaly Detection)
+//   2. Robot pastore (Reinforcement Learning / Q-learning)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './levels.js';
 import { BiasGame, BIAS_HELP } from './bias.js';
 import { RLGame, RL_HELP } from './rl.js';
-import { AnomalyGame, ANOMALY_HELP } from './anomaly.js';
 
-const HELPS = { bias: BIAS_HELP, rl: RL_HELP, anomaly: ANOMALY_HELP };
+const HELPS = { bias: BIAS_HELP, rl: RL_HELP };
 
 export function helpHTML(opt = 'bias') {
   return HELPS[opt] || BIAS_HELP;
@@ -27,7 +24,6 @@ export class HerdGame {
     this.sub = {
       bias: new BiasGame(this.el.mount, this),
       rl: new RLGame(this.el.mount, this),
-      anomaly: new AnomalyGame(this.el.mount, this),
     };
     this.el.levels.addEventListener('click', () => this.openLevels());
     this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));

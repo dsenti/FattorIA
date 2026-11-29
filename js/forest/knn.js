@@ -1,17 +1,17 @@
-// Il bosco — Opzione 1: "La guida dei funghi" (Interactive KNN Trainer & Overfitting, 9 levels).
-// Untimed! Fixes the old non-square distance bug with a true square guide board and a live
-// KNN decision-region map. The player chooses k (1, 3, 5, 7, 9), cleans mislabeled mushrooms
-// from the guide (within a budget), and on later levels chooses the right 2 features — then sends
-// the forager into the dusk woods to test their KNN guide on unseen mushrooms!
+// Il bosco — "La guida dei funghi" (Part 2 of the Forest duo: Interactive k-NN & Feature Axes, 12 levels).
+// Builds directly on La radura (Il gregge misterioso):
+//   Act 1 (1-4): Understand k-NN (overfitting at k=1, underfitting at k=9, cleaning bad labels)
+//   Act 2 (5-7): Separate mushrooms by choosing the right 2 feature axes
+//   Act 3 (8-12): First find the good axes, THEN define the right number of neighbors k (+ clean outliers!)
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
 
 export const KNN_HELP =
-  '<h2>Il bosco · Opzione 1: La guida dei funghi</h2>' +
-  '<p>Prepara la <b>guida IA</b> della cercatrice con i <b>k vicini più prossimi</b> <em>(k-nearest neighbours)</em>: ogni fungo nuovo viene classificato guardando i <b>k</b> funghi più vicini sulla mappa.</p>' +
-  '<p>Scegli <b>k</b> (1, 3, 5, 7 o 9) e guarda come cambiano le zone colorate: k = 1 insegue ogni singolo errore (<em>overfitting</em>), k troppo grande cancella le piccole radure!</p>' +
-  '<p>Tocca un fungo sospetto sulla guida per toglierlo se è etichettato male, poi premi <b>Vai nel bosco</b> per il test!</p>';
+  '<h2>Il bosco · La guida dei funghi</h2>' +
+  '<p>Seconda tappa dopo <b>La radura</b>! Prepara la <b>guida IA</b> della cercatrice con i <b>k vicini più prossimi</b> <em>(k-nearest neighbours)</em>: ogni fungo nuovo viene classificato guardando i <b>k</b> funghi più vicini sulla mappa.</p>' +
+  '<p>Prima impari come funziona <b>k</b> (k = 1 insegue gli errori, k = 9 cancella le piccole radure), poi usi ciò che hai imparato nella Radura per <b>scegliere gli assi giusti</b> e infine combini <b>assi + numero di vicini k</b>!</p>' +
+  '<p>Quando serve, tocca un fungo sospetto per rimuoverlo dalla guida, poi premi <b>Vai nel bosco</b>!</p>';
 
 export const MUSH_FEATS = [
   { id: 'cap', label: 'Cappello' },
@@ -27,72 +27,55 @@ const P = (c, cap, stem, scap, sstem = scap, extra = {}) => ({
 });
 
 export const KNN_LEVELS = [
+  // ---- Act 1: Understand k-NN (fixed axes Cappello x Gambo) ----
   {
     id: 'k_intro', title: 'Prima guida', known: 7, testN: 8, cleanBudget: 0, startK: 1,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.85,
-    hint: 'Guarda le zone colorate sulla guida e manda la cercatrice nel bosco!',
+    chooseAxes: false, startAxes: ['cap', 'stem'], signal: ['cap', 'stem'], pass: 0.85,
+    hint: 'Guarda le zone colorate dei vicini e manda la cercatrice nel bosco!',
     patches: [P('good', 0.72, 0.68, 0.08), P('bad', 0.28, 0.3, 0.08)],
     mislabeled: [],
   },
   {
-    id: 'k_overfit', title: 'Scegli il k giusto', known: 8, testN: 10, cleanBudget: 0, startK: 1,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
-    hint: 'Con k = 1 i due errori nella guida creano isole sbagliate: prova k = 3 o k = 5!',
-    patches: [P('good', 0.72, 0.68, 0.09), P('bad', 0.28, 0.32, 0.09)],
+    id: 'k_overfit', title: 'Scegli il k giusto', known: 7, testN: 10, cleanBudget: 0, startK: 1,
+    chooseAxes: false, startAxes: ['cap', 'stem'], signal: ['cap', 'stem'], pass: 0.85,
+    hint: 'Con k = 1 gli errori nella guida creano isole sbagliate: prova k = 3 o k = 5!',
+    patches: [P('good', 0.72, 0.68, 0.085), P('bad', 0.28, 0.32, 0.085)],
     mislabeled: [
-      { c: 'bad', f: { cap: 0.72, stem: 0.7, gill: 0.5, smell: 0.5 } },
-      { c: 'good', f: { cap: 0.26, stem: 0.3, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.72, stem: 0.68, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.66, stem: 0.73, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.77, stem: 0.63, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.28, stem: 0.32, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.23, stem: 0.27, gill: 0.5, smell: 0.5 } },
+      { c: 'good', f: { cap: 0.34, stem: 0.36, gill: 0.5, smell: 0.5 } },
     ],
   },
   {
-    id: 'k_pulisci', title: 'Errori nella guida', known: 7, testN: 10, cleanBudget: 2, startK: 3,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.85,
-    hint: 'Tocca i 2 funghi con etichetta sbagliata sulla guida per rimuoverli!',
-    patches: [P('good', 0.7, 0.65, 0.08), P('bad', 0.3, 0.35, 0.08)],
-    mislabeled: [
-      { c: 'bad', f: { cap: 0.68, stem: 0.64, gill: 0.5, smell: 0.5 } },
-      { c: 'bad', f: { cap: 0.74, stem: 0.68, gill: 0.5, smell: 0.5 } },
-    ],
-  },
-  {
-    id: 'k_isole', title: 'Piccole radure', known: 5, testN: 10, cleanBudget: 0, startK: 9,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
+    id: 'k_isole', title: 'Piccole radure', known: 4, testN: 10, cleanBudget: 0, startK: 9,
+    chooseAxes: false, startAxes: ['cap', 'stem'], signal: ['cap', 'stem'], pass: 0.85,
     hint: 'Con k = 9 le piccole macchie di porcini spariscono! Abbassa k.',
     patches: [
-      P('good', 0.22, 0.76, 0.06), P('good', 0.78, 0.24, 0.06),
+      P('good', 0.22, 0.76, 0.055), P('good', 0.78, 0.24, 0.055),
       P('bad', 0.5, 0.5, 0.08), P('bad', 0.78, 0.78, 0.07), P('bad', 0.22, 0.24, 0.07),
     ],
     mislabeled: [],
   },
   {
-    id: 'k_sporca', title: 'Guida disordinata', known: 7, testN: 10, cleanBudget: 3, startK: 1,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
-    hint: 'Pulisci fino a 3 etichette sospette E scegli un buon valore di k!',
-    patches: [P('good', 0.68, 0.34, 0.09), P('bad', 0.32, 0.66, 0.09)],
+    id: 'k_pulisci', title: 'Errori nella guida', known: 5, testN: 10, cleanBudget: 3, startK: 3,
+    chooseAxes: false, startAxes: ['cap', 'stem'], signal: ['cap', 'stem'], pass: 0.85,
+    hint: 'Come nella Radura, trova gli intrusi: tocca fino a 3 funghi etichettati male!',
+    patches: [P('good', 0.72, 0.66, 0.07), P('bad', 0.28, 0.34, 0.07)],
     mislabeled: [
-      { c: 'bad', f: { cap: 0.66, stem: 0.35, gill: 0.5, smell: 0.5 } },
-      { c: 'bad', f: { cap: 0.72, stem: 0.32, gill: 0.5, smell: 0.5 } },
-      { c: 'good', f: { cap: 0.31, stem: 0.67, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.70, stem: 0.66, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.74, stem: 0.65, gill: 0.5, smell: 0.5 } },
+      { c: 'bad', f: { cap: 0.72, stem: 0.69, gill: 0.5, smell: 0.5 } },
     ],
   },
-  {
-    id: 'k_fascia', title: 'Sentiero stretto', known: 7, testN: 10, cleanBudget: 2, startK: 9,
-    chooseAxes: false, startAxes: ['cap', 'stem'], pass: 0.8,
-    hint: 'I porcini crescono in una fascia in mezzo: regola k e pulisci gli intrusi.',
-    patches: [
-      P('good', 0.5, 0.5, 0.22, 0.06),
-      P('bad', 0.5, 0.82, 0.22, 0.06),
-      P('bad', 0.5, 0.18, 0.22, 0.06),
-    ],
-    mislabeled: [
-      { c: 'bad', f: { cap: 0.48, stem: 0.5, gill: 0.5, smell: 0.5 } },
-      { c: 'good', f: { cap: 0.52, stem: 0.82, gill: 0.5, smell: 0.5 } },
-    ],
-  },
+
+  // ---- Act 2: Separate mushrooms by axis (building on La radura!) ----
   {
     id: 'k_misure', title: 'Scegli le misure', known: 8, testN: 10, cleanBudget: 0, startK: 3,
-    chooseAxes: true, startAxes: ['cap', 'stem'], pass: 0.85,
-    hint: 'Cappello e Gambo qui non bastano: cambia gli assi X e Y per separare i funghi!',
+    chooseAxes: true, startAxes: ['cap', 'stem'], signal: ['gill', 'smell'], pass: 0.85,
+    hint: 'Cappello e Gambo qui non separano i funghi: cambia gli assi X e Y!',
     patches: [
       P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.24, smell: 0.76, sgill: 0.06, ssmell: 0.06 }),
       P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.76, smell: 0.24, sgill: 0.06, ssmell: 0.06 }),
@@ -100,31 +83,106 @@ export const KNN_LEVELS = [
     mislabeled: [],
   },
   {
-    id: 'k_nebbia', title: 'Nebbia nel bosco', known: 8, testN: 10, cleanBudget: 2, startK: 1,
-    chooseAxes: true, startAxes: ['cap', 'gill'], pass: 0.8,
-    hint: 'Trova le 2 misure giuste, pulisci gli errori e imposta k!',
+    id: 'k_gambo_odore', title: 'Profumo di sottobosco', known: 6, testN: 10, cleanBudget: 0, startK: 3,
+    chooseAxes: true, startAxes: ['cap', 'gill'], signal: ['stem', 'smell'], pass: 0.85,
+    hint: 'Qui i funghi formano 4 gruppi: trova le 2 misure che li separano!',
     patches: [
-      P('good', 0.5, 0.26, 0.22, 0.06, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.06 }),
-      P('bad', 0.5, 0.74, 0.22, 0.06, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.06 }),
+      P('good', 0.5, 0.24, 0.22, 0.055, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.055 }),
+      P('good', 0.5, 0.76, 0.22, 0.055, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.055 }),
+      P('bad', 0.5, 0.24, 0.22, 0.055, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.055 }),
+      P('bad', 0.5, 0.76, 0.22, 0.055, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.055 }),
+    ],
+    mislabeled: [],
+  },
+  {
+    id: 'k_cappello_lamelle', title: 'Sotto il cappello', known: 7, testN: 10, cleanBudget: 0, startK: 3,
+    chooseAxes: true, startAxes: ['stem', 'smell'], signal: ['cap', 'gill'], pass: 0.85,
+    hint: 'Gambo e Odore confondono tutto: cerca i 2 assi dove i porcini si separano!',
+    patches: [
+      P('good', 0.24, 0.5, 0.06, 0.22, { gill: 0.24, smell: 0.5, sgill: 0.06, ssmell: 0.22 }),
+      P('good', 0.76, 0.5, 0.06, 0.22, { gill: 0.76, smell: 0.5, sgill: 0.06, ssmell: 0.22 }),
+      P('bad', 0.5, 0.5, 0.09, 0.22, { gill: 0.5, smell: 0.5, sgill: 0.09, ssmell: 0.22 }),
+    ],
+    mislabeled: [],
+  },
+
+  // ---- Act 3: First find the good axes, THEN define the right number of neighbors k (+ clean outliers!) ----
+  {
+    id: 'k_assi_overfit', title: 'Assi e falsi amici', known: 8, testN: 12, cleanBudget: 0, startK: 1,
+    chooseAxes: true, startAxes: ['cap', 'stem'], signal: ['gill', 'smell'], pass: 0.85,
+    hint: '1. Trova gli assi giusti · 2. Con k = 1 gli errori ingannano la guida: alza k!',
+    patches: [
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.72, smell: 0.72, sgill: 0.085, ssmell: 0.085 }),
+      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.28, smell: 0.28, sgill: 0.085, ssmell: 0.085 }),
     ],
     mislabeled: [
-      { c: 'bad', f: { cap: 0.5, stem: 0.25, gill: 0.5, smell: 0.75 } },
-      { c: 'good', f: { cap: 0.5, stem: 0.75, gill: 0.5, smell: 0.25 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.72, smell: 0.72 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.66, smell: 0.77 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.5, gill: 0.28, smell: 0.28 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.5, gill: 0.23, smell: 0.34 } },
     ],
   },
   {
-    id: 'k_matese', title: 'Gran raccolta', known: 6, testN: 12, cleanBudget: 3, startK: 9,
-    chooseAxes: true, startAxes: ['cap', 'stem'], pass: 0.8,
-    hint: 'Sfida finale: 4 misure, più radure e 3 errori nella guida!',
+    id: 'k_assi_radure', title: 'Radure nascoste', known: 4, testN: 12, cleanBudget: 0, startK: 9,
+    chooseAxes: true, startAxes: ['gill', 'stem'], signal: ['cap', 'smell'], pass: 0.85,
+    hint: '1. Trova gli assi che mostrano le 2 piccole radure · 2. Abbassa k per non cancellarle!',
     patches: [
-      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.24, smell: 0.76, sgill: 0.055, ssmell: 0.055 }),
-      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.78, smell: 0.76, sgill: 0.055, ssmell: 0.055 }),
-      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.5, smell: 0.26, sgill: 0.09, ssmell: 0.065 }),
+      P('good', 0.22, 0.5, 0.055, 0.22, { gill: 0.5, smell: 0.78, sgill: 0.22, ssmell: 0.055 }),
+      P('good', 0.78, 0.5, 0.055, 0.22, { gill: 0.5, smell: 0.22, sgill: 0.22, ssmell: 0.055 }),
+      P('bad', 0.5, 0.5, 0.08, 0.22, { gill: 0.5, smell: 0.5, sgill: 0.22, ssmell: 0.08 }),
+      P('bad', 0.22, 0.5, 0.065, 0.22, { gill: 0.5, smell: 0.22, sgill: 0.22, ssmell: 0.065 }),
+      P('bad', 0.78, 0.5, 0.065, 0.22, { gill: 0.5, smell: 0.78, sgill: 0.22, ssmell: 0.065 }),
+    ],
+    mislabeled: [],
+  },
+  {
+    id: 'k_assi_fascia', title: 'Equilibrio dei vicini', known: 4, testN: 12, cleanBudget: 0, startK: 9,
+    chooseAxes: true, startAxes: ['cap', 'gill'], signal: ['stem', 'smell'], pass: 0.85,
+    hint: '1. Scegli gli assi giusti · 2. k = 1 insegue gli errori e k = 9 è troppo largo: trova la via di mezzo!',
+    patches: [
+      P('good', 0.5, 0.24, 0.22, 0.055, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.055 }),
+      P('good', 0.5, 0.76, 0.22, 0.055, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.055 }),
+      P('bad', 0.5, 0.5, 0.22, 0.07, { gill: 0.5, smell: 0.5, sgill: 0.22, ssmell: 0.07 }),
+      P('bad', 0.5, 0.24, 0.22, 0.06, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.06 }),
+      P('bad', 0.5, 0.76, 0.22, 0.06, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.06 }),
+      P('bad', 0.5, 0.5, 0.22, 0.07, { gill: 0.5, smell: 0.5, sgill: 0.22, ssmell: 0.07 }),
     ],
     mislabeled: [
-      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.24, smell: 0.76 } },
-      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.78, smell: 0.75 } },
-      { c: 'good', f: { cap: 0.5, stem: 0.5, gill: 0.5, smell: 0.25 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.24, gill: 0.5, smell: 0.76 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.76, gill: 0.5, smell: 0.24 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.50, gill: 0.5, smell: 0.50 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.24, gill: 0.5, smell: 0.24 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.76, gill: 0.5, smell: 0.76 } },
+    ],
+  },
+  {
+    id: 'k_nebbia', title: 'Nebbia nel bosco', known: 6, testN: 12, cleanBudget: 3, startK: 1,
+    chooseAxes: true, startAxes: ['cap', 'gill'], signal: ['stem', 'smell'], pass: 0.85,
+    hint: '1. Trova le 2 misure giuste · 2. Pulisci gli errori · 3. Scegli k!',
+    patches: [
+      P('good', 0.5, 0.26, 0.22, 0.065, { gill: 0.5, smell: 0.76, sgill: 0.22, ssmell: 0.065 }),
+      P('bad', 0.5, 0.74, 0.22, 0.065, { gill: 0.5, smell: 0.24, sgill: 0.22, ssmell: 0.065 }),
+    ],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.5, stem: 0.25, gill: 0.5, smell: 0.75 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.28, gill: 0.5, smell: 0.78 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.74, gill: 0.5, smell: 0.24 } },
+    ],
+  },
+  {
+    id: 'k_matese', title: 'Gran raccolta', known: 4, testN: 12, cleanBudget: 3, startK: 9,
+    chooseAxes: true, startAxes: ['cap', 'stem'], signal: ['gill', 'smell'], pass: 0.83,
+    hint: 'Sfida finale: trova gli assi giusti, pulisci i 3 errori e imposta il k perfetto!',
+    patches: [
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.22, smell: 0.78, sgill: 0.055, ssmell: 0.055 }),
+      P('good', 0.5, 0.5, 0.22, 0.22, { gill: 0.78, smell: 0.78, sgill: 0.055, ssmell: 0.055 }),
+      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.5, smell: 0.42, sgill: 0.14, ssmell: 0.08 }),
+      P('bad', 0.5, 0.5, 0.22, 0.22, { gill: 0.5, smell: 0.78, sgill: 0.06, ssmell: 0.06 }),
+    ],
+    mislabeled: [
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.22, smell: 0.78 } },
+      { c: 'bad', f: { cap: 0.5, stem: 0.5, gill: 0.78, smell: 0.77 } },
+      { c: 'good', f: { cap: 0.5, stem: 0.5, gill: 0.5, smell: 0.42 } },
     ],
   },
 ];
@@ -272,8 +330,8 @@ export class KnnGame {
         if (res.pass) {
           const replay = this.st.passed.includes(this.lv.id);
           const coins = Math.round((res.stars === 3 ? 10 : res.stars === 2 ? 7 : 5) * (replay ? CONFIG.FOREST.REPLAY_FACTOR : 1));
-          this.host.recordPass('knn', this.lv.id, res.stars, coins);
-          res.coins = coins;
+          const earned = this.host.recordPass('knn', this.lv.id, res.stars, coins);
+          res.coins = earned ?? coins;
         }
         this.draw();
         this.renderStatus();
@@ -422,8 +480,8 @@ export class KnnGame {
       `<span class="fk-leg">${spriteImgHTML('mdot_good', 14, 12)} porcino · ${spriteImgHTML('mdot_bad', 14, 12)} velenoso</span></div>` +
       `<div class="rl-canvas-wrap fk-canvas-wrap"><canvas id="fk-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
-      `<div class="rl-row"><span class="rl-lbl">Vicini (k)</span><div class="rl-pills">${kBtns}</div></div>` +
       `${lv.chooseAxes ? axRow('x', this.ax) + axRow('y', this.ay) : ''}` +
+      `<div class="rl-row"><span class="rl-lbl">Vicini (k)</span><div class="rl-pills">${kBtns}</div></div>` +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="fk-status"></div>` +
       `<div class="s-actions">` +

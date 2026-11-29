@@ -207,8 +207,11 @@ export const CONFIG = {
   // La piazza: IA o no? (lesson 1), open from the start. Untimed, 4 rounds of 10 cards;
   // PASS right answers pass; coins = right answers on first completion (replays can improve stars without extra coins).
   QUIZ: { CARDS: 10, PASS: 6, REPLAY_FACTOR: 0 },
-  // Il bosco: 3 playable options (Interactive KNN Trainer, Truffle-Dog RL, Visual Neural Net).
-  FOREST: { UNLOCK_COST: 400, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0 },
+  // La radura: Part 1 of the Forest duo (Feature Axes, Groups & Sheep Outliers).
+  // Completing La radura unlocks Il bosco (Part 2: KNN Mushrooms) right next door!
+  FLOCK: { UNLOCK_COST: 400, REPLAY_FACTOR: 0 },
+  // Il bosco: Part 2 of the Forest duo (La guida dei funghi: Interactive k-NN & Feature Axes).
+  FOREST: { UNLOCK_COST: 0, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0 },
 
   // ---------------------------------------------------------------- leaderboard
   // Leave empty to use the local stub. See SUPABASE_SETUP.md.

@@ -8,10 +8,10 @@ import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
 import { drawDetailedSheep, drawDetailedWolf } from './art.js';
 
 export const ANOMALY_HELP =
-  '<h2>Il pascolo · Opzione 3: Il gregge misterioso</h2>' +
-  '<p>Le pecore sul prato non hanno etichette, ma puoi misurare 4 caratteristiche: <b>Lana</b>, <b>Taglia</b>, <b>Campana</b> e <b>Passo</b>.</p>' +
+  '<h2>La radura · Il gregge misterioso</h2>' +
+  '<p>Prima tappa vicino al bosco! Le pecore nella radura non hanno etichette, ma puoi misurare 4 caratteristiche: <b>Lana</b>, <b>Taglia</b>, <b>Campana</b> e <b>Passo</b>.</p>' +
   '<p>Scegli quali 2 misure mettere sugli assi X e Y: con gli assi giusti i gruppi nascosti si separano e gli <b>intrusi (anomalie)</b> saltano subito all\'occhio!</p>' +
-  '<p>A seconda del livello, posa le bandierine dei <b>gruppi</b> (<em>clustering</em>) o tocca le pecore anomale per smascherare i lupi travestiti.</p>';
+  '<p>Posa le bandierine dei <b>gruppi</b> (<em>clustering</em>) o tocca gli intrusi per smascherarli: completando La radura sblocchi <b>Il bosco</b> qui accanto!</p>';
 
 export const TRAITS = [
   { id: 'lana', label: 'Lana' },
@@ -284,9 +284,10 @@ export class AnomalyGame {
     this.evalRes = res;
     if (res.pass) {
       const replay = this.st.passed.includes(this.lv.id);
-      const coins = Math.round((res.stars === 3 ? 10 : 7) * (replay ? CONFIG.HERD.REPLAY_FACTOR : 1));
-      this.host.recordPass('anomaly', this.lv.id, res.stars, coins);
-      this.evalRes.coins = coins;
+      const base = res.stars === 3 ? 10 : 7;
+      const coins = Math.round(base * (replay ? CONFIG.FLOCK.REPLAY_FACTOR : 1));
+      const earned = this.host.recordPass('anomaly', this.lv.id, res.stars, coins);
+      this.evalRes.coins = earned ?? coins;
     }
     this.draw();
     this.renderStatus();
@@ -393,6 +394,7 @@ export class AnomalyGame {
     const verifyBtn = this.mount.querySelector('#an-verify');
     if (!box) return;
     const lv = this.lv;
+    const isLast = this.li === ANOMALY_LEVELS.length - 1;
     const ready = (lv.k === 0 || this.flags.length === lv.k) && (lv.anomaliesCount === 0 || this.marked.size === lv.anomaliesCount);
     if (verifyBtn) verifyBtn.disabled = !ready;
 
@@ -403,15 +405,24 @@ export class AnomalyGame {
       box.innerHTML = `<div class="o-hint"><span>${parts.join(' · ')}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
     } else {
       const r = this.evalRes;
-      const msg = r.pass ? 'Perfetto! Hai trovato le misure giuste!'
+      const msg = r.pass
+        ? (isLast ? 'Radura completata! Ora porta questa abilità nel Bosco!' : 'Perfetto! Hai trovato le misure giuste!')
         : !r.anomOk ? `Intrusi trovati: ${r.anomFound}/${lv.anomaliesCount}. Prova altri assi!`
           : `Gruppi separati al ${Math.round(r.clusterAcc * 100)}%: prova a cambiare gli assi X/Y!`;
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
     }
-    const canNext = (this.st.passed.includes(lv.id) || this.host.unlockAll) && this.li < ANOMALY_LEVELS.length - 1;
-    if (nextBtn) nextBtn.disabled = !canNext;
+    const passed = this.st.passed.includes(lv.id) || this.host.unlockAll;
+    if (nextBtn) {
+      if (isLast && this.host.openForest) {
+        nextBtn.textContent = 'Vai nel bosco';
+        nextBtn.disabled = !passed;
+      } else {
+        nextBtn.textContent = 'Avanti';
+        nextBtn.disabled = !passed || isLast;
+      }
+    }
     this.host.updateHeader(this.li, ANOMALY_LEVELS.length, lv.title);
   }
 
@@ -446,7 +457,10 @@ export class AnomalyGame {
     this.mount.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => { this.tool = b.dataset.tool; this.render(); }));
     this.mount.querySelector('#an-clear').addEventListener('click', () => { this.flags = []; this.marked.clear(); this.evalRes = null; this.draw(); this.renderStatus(); });
     this.mount.querySelector('#an-verify').addEventListener('click', () => this.verify());
-    this.mount.querySelector('#an-next').addEventListener('click', () => this.host.load(this.li + 1));
+    this.mount.querySelector('#an-next').addEventListener('click', () => {
+      if (this.li === ANOMALY_LEVELS.length - 1 && this.host.openForest) this.host.openForest();
+      else this.host.load(this.li + 1);
+    });
     this.draw();
     this.renderStatus();
   }

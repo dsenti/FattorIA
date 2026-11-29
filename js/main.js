@@ -23,6 +23,7 @@ function shopIcon(it) {
 import { OrchardGame, helpHTML as labHelpHTML } from './orchard/game.js';
 import { HerdGame, helpHTML as herdHelpHTML } from './herd/game.js';
 import { QuizGame, helpHTML as quizHelpHTML } from './quiz/game.js';
+import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/flock.js';
 import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
 import { installDebugButton } from './debug.js'; // TODO(Dominik): remove before the course
 
@@ -211,6 +212,7 @@ const sheetApp = {
   unlockAllLevels: () => !!state.testMode && !CONFIG.ENFORCE_LOCK_IN_DEBUG,
   save,
   earn,
+  openForest: () => onForestPlace(),
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
   overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,   // the games pause their clocks
@@ -220,8 +222,9 @@ const sheetApp = {
 const labGame = new OrchardGame($('#screen-lab'), sheetApp);
 // Minigame 4: Il pascolo
 const herdGame = new HerdGame($('#screen-herd'), sheetApp);
-// La piazza (IA o no?) and Il bosco (funghi)
+// La piazza (IA o no?), La radura (Part 1: sheep outliers & axes) and Il bosco (Part 2: KNN mushrooms)
 const quizGame = new QuizGame($('#screen-quiz'), sheetApp);
+const flockGame = new FlockGame($('#screen-flock'), sheetApp);
 const forestGame = new ForestGame($('#screen-forest'), sheetApp);
 
 async function daySummary() {
@@ -231,7 +234,7 @@ async function daySummary() {
   const nextPlace = !state.sort.unlocked ? ['lo smistamento', CONFIG.SORT.UNLOCK_COST]
     : !state.lab.unlocked ? ['il frutteto', CONFIG.ORCHARD.UNLOCK_COST]
       : !state.herd.unlocked ? ['il pascolo', CONFIG.HERD.UNLOCK_COST]
-        : !state.forest.unlocked ? ['il bosco', CONFIG.FOREST.UNLOCK_COST] : null;
+        : !state.flock.unlocked ? ['la radura', CONFIG.FLOCK.UNLOCK_COST] : null;
   const tip = state.levels.scanner + state.levels.belt + state.levels.truck === 0
     ? 'Consiglio: nel negozio 🛒 puoi migliorare scanner, scarico e camion.'
     : nextPlace && state.coins >= nextPlace[1] * 0.6
@@ -264,6 +267,7 @@ function showScreen(id) {
   if (id === 'screen-lab') labGame.show(); else labGame.hide();
   if (id === 'screen-herd') herdGame.show(); else herdGame.hide();
   if (id === 'screen-quiz') quizGame.show(); else quizGame.hide();
+  if (id === 'screen-flock') flockGame.show(); else flockGame.hide();
   if (id === 'screen-forest') forestGame.show(); else forestGame.hide();
   if (id === 'screen-map') renderMap();
 }
@@ -294,12 +298,18 @@ function renderMap() {
   barn.classList.toggle('buyable', !herdOpen);
   $('#place-barn-lock').innerHTML = herdOpen ? '' : `Sblocca · ${CONFIG.HERD.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
   barn.setAttribute('aria-label', herdOpen ? 'Il pascolo' : `Il pascolo, si sblocca con ${CONFIG.HERD.UNLOCK_COST} monete`);
-  const forestOpen = state.forest.unlocked || tm;
+  const flockOpen = state.flock.unlocked || tm;
+  const flock = $('#place-flock');
+  flock.classList.toggle('locked', !flockOpen);
+  flock.classList.toggle('buyable', !flockOpen);
+  $('#place-flock-lock').innerHTML = flockOpen ? '' : `Sblocca · ${CONFIG.FLOCK.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
+  flock.setAttribute('aria-label', flockOpen ? 'La radura' : `La radura, si sblocca con ${CONFIG.FLOCK.UNLOCK_COST} monete`);
+  const forestOpen = state.forest.unlocked || flockComplete(state.flock) || sheetApp.unlockAllLevels();
   const forest = $('#place-forest');
   forest.classList.toggle('locked', !forestOpen);
   forest.classList.toggle('buyable', !forestOpen);
-  $('#place-forest-lock').innerHTML = forestOpen ? '' : `Sblocca · ${CONFIG.FOREST.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
-  forest.setAttribute('aria-label', forestOpen ? 'Il bosco' : `Il bosco, si sblocca con ${CONFIG.FOREST.UNLOCK_COST} monete`);
+  $('#place-forest-lock').innerHTML = forestOpen ? '' : 'Dopo: La radura';
+  forest.setAttribute('aria-label', forestOpen ? 'Il bosco' : 'Il bosco, si sblocca completando La radura');
   // the valley picture: day or dusk, with the places that are open
   const night = isNight();
   $('#map-img').src = `assets/map/map-${night ? 'night' : 'day'}-s${open ? 1 : 0}l${labOpen ? 1 : 0}.png?v=${VERSION}`;
@@ -370,9 +380,22 @@ async function openPlace(key, screen, cost, title, pitch, help) {
 const onLabPlace = () => openPlace('lab', 'screen-lab', CONFIG.ORCHARD.UNLOCK_COST, 'Il frutteto',
   'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.', showLabHelp);
 const onHerdPlace = () => openPlace('herd', 'screen-herd', CONFIG.HERD.UNLOCK_COST, 'Il pascolo',
-  'Tre opzioni giocabili per il pascolo: provale tutte e scegli la tua preferita!', showHerdHelp);
-const onForestPlace = () => openPlace('forest', 'screen-forest', CONFIG.FOREST.UNLOCK_COST, 'Il bosco',
-  'Tre opzioni giocabili per il bosco: provale tutte e scegli la tua preferita!', showForestHelp);
+  'Due sfide al pascolo: scegli i dati giusti e addestra il robot pastore!', showHerdHelp);
+const onFlockPlace = () => openPlace('flock', 'screen-flock', CONFIG.FLOCK.UNLOCK_COST, 'La radura',
+  'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi e sbloccare Il bosco!', showFlockHelp);
+async function onForestPlace() {
+  const unlocked = state.forest.unlocked || flockComplete(state.flock) || sheetApp.unlockAllLevels();
+  if (!unlocked) {
+    toast('Completa prima La radura (qui accanto!) per sbloccare Il bosco!', 3200);
+    return;
+  }
+  if (!state.forest.unlocked && flockComplete(state.flock)) {
+    state.forest.unlocked = true;
+    save();
+  }
+  showScreen('screen-forest');
+  if (!state.forest.seenHelp) { await showForestHelp(); state.forest.seenHelp = true; save(); }
+}
 async function onQuizPlace() {   // open from the start
   showScreen('screen-quiz');
   if (!state.quiz.seenHelp) { await showQuizHelp(); state.quiz.seenHelp = true; save(); }
@@ -381,6 +404,7 @@ const gotIt = [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }];
 function showLabHelp() { return modal(labHelpHTML(), gotIt); }
 function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt); }
 function showQuizHelp() { return modal(quizHelpHTML(), gotIt); }
+function showFlockHelp() { return modal(flockGame.helpHTML ? flockGame.helpHTML() : flockHelpHTML(), gotIt); }
 function showForestHelp() { return modal(forestGame.helpHTML ? forestGame.helpHTML() : forestHelpHTML(), gotIt); }
 
 // ------------------------------------------------------------ help
@@ -583,6 +607,7 @@ function openSettings() {
       labGame.refresh();
       herdGame.refresh();
       quizGame.refresh();
+      flockGame.refresh();
       forestGame.refresh();
       closeSheet();
       openSettings();
@@ -608,6 +633,7 @@ function openSettings() {
       labGame.reset();
       herdGame.reset();
       quizGame.reset();
+      flockGame.reset();
       forestGame.reset();
       closeSheet();
       renderMap();
@@ -633,14 +659,15 @@ $('#screen-sort .s-levels-ic').innerHTML = svg40(ICON.levels, 20);
 $('#place-lab').addEventListener('click', onLabPlace);
 $('#place-barn').addEventListener('click', onHerdPlace);
 $('#place-quiz').addEventListener('click', onQuizPlace);
+$('#place-flock').addEventListener('click', onFlockPlace);
 $('#place-forest').addEventListener('click', onForestPlace);
-for (const [k, help] of [['l', showLabHelp], ['h', showHerdHelp], ['q', showQuizHelp], ['f', showForestHelp]]) {
+for (const [k, help] of [['l', showLabHelp], ['h', showHerdHelp], ['q', showQuizHelp], ['fl', showFlockHelp], ['f', showForestHelp]]) {
   $(`#${k}-back`).addEventListener('click', () => showScreen('screen-map'));
   $(`#${k}-help`).addEventListener('click', help);
   $(`#${k}-back`).innerHTML = svg40(ICON.map, 26);
   $(`#${k}-help`).innerHTML = svg40(ICON.help, 26);
 }
-for (const id of ['#screen-lab', '#screen-herd', '#screen-quiz', '#screen-forest']) {
+for (const id of ['#screen-lab', '#screen-herd', '#screen-quiz', '#screen-flock', '#screen-forest']) {
   $(`${id} .coin-ic-slot`).innerHTML = svg40(ICON.coin, 18, 'coin-ic');
   $(`${id} .g-levels-ic`).innerHTML = svg40(ICON.levels, 20);
   const r = $(`${id} .g-restart`);
@@ -653,7 +680,7 @@ $('#map-time').addEventListener('click', () => {
 });
 $('#btn-shop').innerHTML = svg40(ICON.shop, 26);
 $('#btn-board').innerHTML = svg40(ICON.trophy, 26);
-for (const id of ['#btn-settings', '#w-settings', '#s-settings', '#l-settings', '#h-settings', '#q-settings', '#f-settings']) {
+for (const id of ['#btn-settings', '#w-settings', '#s-settings', '#l-settings', '#h-settings', '#q-settings', '#fl-settings', '#f-settings']) {
   $(id).innerHTML = svg40(ICON.cog, 26);
   if (id !== '#btn-settings') $(id).addEventListener('click', openSettings);
 }
@@ -669,7 +696,7 @@ $('#w-shop').addEventListener('click', () => openShop());
 $('#w-help').addEventListener('click', showHelp);
 
 // Canvases drawn before the font arrived: draw them again once it has.
-if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); forestGame.refresh(); });
+if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); });
 
 // Block double-tap and pinch-zoom gestures on iOS Safari / mobile browsers.
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
@@ -681,7 +708,7 @@ document.addEventListener('touchmove', (e) => {
 
 if (new URLSearchParams(location.search).has('debug')) {
   state.testMode = true;
-  window.fattoriaDebug = { game, sortGame, labGame, herdGame, quizGame, forestGame, getState: () => state, save, renderMap };
+  window.fattoriaDebug = { game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame, getState: () => state, save, renderMap };
 }
 
 async function boot() {
@@ -694,7 +721,7 @@ async function boot() {
   pushScore();
 }
 boot();
-installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); forestGame.refresh(); } }); // TODO(Dominik): remove before the course
+installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } }); // TODO(Dominik): remove before the course
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // When a new version takes over (after a push), reload once so the whole new set of files runs.

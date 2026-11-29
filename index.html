@@ -44,7 +44,10 @@
           <button class="place" id="place-quiz" style="left:39.74%;top:40.71%;width:28.21%;height:10%">
             <span class="place-tag"><span class="place-name">La piazza</span></span>
           </button>
-          <button class="place locked buyable" id="place-forest" style="left:80.77%;top:33.71%;width:33.33%;height:5.43%">
+          <button class="place locked buyable" id="place-flock" style="left:64.5%;top:43.2%;width:21.5%;height:7%">
+            <span class="place-tag"><span class="place-name">La radura</span><span class="place-lock" id="place-flock-lock"></span></span>
+          </button>
+          <button class="place locked buyable" id="place-forest" style="left:77.5%;top:34.2%;width:25.5%;height:6%">
             <span class="place-tag"><span class="place-name">Il bosco</span><span class="place-lock" id="place-forest-lock"></span></span>
           </button>
         </div>
@@ -221,7 +224,24 @@
     </div>
   </section>
 
-  <!-- ============================================================ IL BOSCO (3 options) -->
+  <!-- ============================================================ LA RADURA (Part 1: sheep outliers & axes) -->
+  <section id="screen-flock" class="screen" hidden>
+    <header class="topbar">
+      <button class="btn icon" id="fl-back" aria-label="Torna alla mappa"></button>
+      <div class="title small">Radura</div>
+      <div class="coins" aria-label="Monete"><span class="coin-ic-slot"></span> <span class="coin-value">0</span></div>
+      <button class="btn icon" id="fl-help" aria-label="Come si gioca"></button>
+      <button class="btn icon" id="fl-settings" aria-label="Impostazioni"></button>
+    </header>
+    <div class="s-levelbar">
+      <button class="btn s-levels" id="fl-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="fl-level-no">1/9</span></button>
+      <div class="h-count" id="fl-count"></div>
+      <button class="btn icon g-restart" id="fl-restart" aria-label="Ricomincia il livello"></button>
+    </div>
+    <div class="opt-mount" id="fl-mount"></div>
+  </section>
+
+  <!-- ============================================================ IL BOSCO (Part 2: KNN mushrooms) -->
   <section id="screen-forest" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="f-back" aria-label="Torna alla mappa"></button>
@@ -230,9 +250,8 @@
       <button class="btn icon" id="f-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="f-settings" aria-label="Impostazioni"></button>
     </header>
-    <div class="opt-tabs" id="f-opt-tabs" role="tablist" aria-label="Opzioni Bosco"></div>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="f-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="f-level-no">1/9</span></button>
+      <button class="btn s-levels" id="f-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="f-level-no">1/12</span></button>
       <div class="h-count" id="f-count"></div>
       <button class="btn icon g-restart" id="f-restart" aria-label="Ricomincia il livello"></button>
     </div>

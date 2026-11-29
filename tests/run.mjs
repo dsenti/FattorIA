@@ -12,7 +12,7 @@ import { QUESTIONS, QUESTION_IDS, SENSORS, parseItem, itemKey, questionUnlocked 
 import { compile, solutionOf, trainingBatch, testBatch, runBatch, countSolutions, bruteForce, layoutTree, treeDepth, rng, route, wrongGates } from '../js/sorting/tree.js';
 import { levelStatus, requiredSensors, startLevel } from '../js/sorting/progress.js';
 import { truckSpec, PIPE_COLOUR } from '../js/sorting/trucks.js';
-import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, sanitizeQuiz, defaultForest, sanitizeForest } from '../js/storage.js';
+import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, sanitizeQuiz, defaultFlock, sanitizeFlock, defaultForest, sanitizeForest } from '../js/storage.js';
 import { ORCHARD_LEVELS, makeEndlessLevel } from '../js/orchard/levels.js';
 import * as O from '../js/orchard/model.js';
 import { BIAS_LEVELS, evaluateBias } from '../js/herd/bias.js';
@@ -20,9 +20,8 @@ import { RL_LEVELS, createAgent, trainEpisodes, runGreedyPolicy } from '../js/he
 import { ANOMALY_LEVELS, makeFlock, evaluateAnomaly } from '../js/herd/anomaly.js';
 import { CARDS, ROUNDS, CHOICES, VILLAGERS } from '../js/quiz/cards.js';
 import * as Q from '../js/quiz/model.js';
+import { flockComplete } from '../js/forest/flock.js';
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
-import { TRUFFLE_LEVELS, createTruffleAgent, trainTruffle, runTrufflePolicy } from '../js/forest/truffle.js';
-import { NET_LEVELS, evaluateNet, makeNetState, perceptronStep } from '../js/forest/net.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok  ', name); };
@@ -757,9 +756,12 @@ test('pascolo opt 2 (RL robot pastore): 9 levels with battery, cleanliness penal
   }
 });
 
-test('pascolo opt 3 (anomaly/features): 9 levels, signal axes + flags + anomalies pass 100%', () => {
+// ------------------------------------------------------------------ Forest duo: La radura (Part 1) -> Il bosco (Part 2)
+test('la radura (Part 1 — sheep outliers & axes): 9 levels pass 100% and unlock Il bosco on completion', () => {
   assert.equal(ANOMALY_LEVELS.length, 9);
   assert.equal(new Set(ANOMALY_LEVELS.map((l) => l.id)).size, 9);
+  const st = defaultFlock();
+  assert.equal(flockComplete(st), false, 'incomplete flock does not unlock forest');
   for (let i = 0; i < ANOMALY_LEVELS.length; i++) {
     const lv = ANOMALY_LEVELS[i];
     const items = makeFlock(lv, i + 1);
@@ -768,61 +770,47 @@ test('pascolo opt 3 (anomaly/features): 9 levels, signal axes + flags + anomalie
     const marked = new Set(items.filter((it) => it.anomaly).map((it) => it.id));
     const res = evaluateAnomaly(lv, items, ax, ay, flags, marked);
     assert.ok(res.pass, `${lv.id}: acc=${res.clusterAcc}, anom=${res.anomFound}/${lv.anomaliesCount}`);
+    st.passed.push(lv.id);
   }
+  assert.equal(flockComplete(st), true, 'completing all 9 La radura levels unlocks Il bosco');
 });
 
-// ------------------------------------------------------------------ Il bosco (3 options x 9 levels)
-test('bosco opt 1 (KNN trainer): 9 levels, right k + cleaning noisy labels + right axes pass every level', () => {
-  assert.equal(KNN_LEVELS.length, 9);
-  assert.equal(new Set(KNN_LEVELS.map((l) => l.id)).size, 9);
-  const bestAxes = { k_misure: ['gill', 'smell'], k_nebbia: ['stem', 'smell'], k_matese: ['gill', 'smell'] };
+test('il bosco (Part 2 — KNN mushrooms): 12 levels across 3 acts (k-NN -> axes -> axes + k)', () => {
+  assert.equal(KNN_LEVELS.length, 12);
+  assert.equal(new Set(KNN_LEVELS.map((l) => l.id)).size, 12);
   for (let i = 0; i < KNN_LEVELS.length; i++) {
     const lv = KNN_LEVELS[i];
     const { train, test: te } = makeKnnData(lv, i + 1);
     const removed = new Set(train.filter((m) => m.noisy).slice(0, lv.cleanBudget).map((m) => m.id));
-    const [ax, ay] = bestAxes[lv.id] || lv.startAxes;
-    const res = evaluateKnn(lv, train, te, removed, ax, ay, 3);
+    const [gx, gy] = lv.signal;
+    const bestK = lv.id === 'k_assi_overfit' ? 5 : 3;
+    const res = evaluateKnn(lv, train, te, removed, gx, gy, bestK);
     assert.ok(res.pass, `${lv.id}: knn acc ${res.acc} < ${lv.pass}`);
+    // Every level after intro must fail with its starting settings (must change k, clean, or switch axes!)
+    if (lv.id !== 'k_intro') {
+      const [sx, sy] = lv.startAxes;
+      const startRes = evaluateKnn(lv, train, te, new Set(), sx, sy, lv.startK);
+      assert.ok(!startRes.pass, `${lv.id}: starting config (${sx},${sy},k=${lv.startK}) should fail, got ${startRes.acc}`);
+    }
+  }
+  // Act 3 combined axis + k levels must ALSO fail with startK even AFTER finding the right axes!
+  for (const id of ['k_assi_overfit', 'k_assi_radure', 'k_assi_fascia', 'k_matese']) {
+    const idx = KNN_LEVELS.findIndex((l) => l.id === id);
+    const lv = KNN_LEVELS[idx];
+    const { train, test: te } = makeKnnData(lv, idx + 1);
+    const removed = new Set(train.filter((m) => m.noisy).slice(0, lv.cleanBudget).map((m) => m.id));
+    const [gx, gy] = lv.signal;
+    const badKRes = evaluateKnn(lv, train, te, removed, gx, gy, lv.startK);
+    assert.ok(!badKRes.pass, `${lv.id}: good axes with startK=${lv.startK} must still fail (got ${badKRes.acc})`);
   }
 });
 
-test('bosco opt 2 (truffle RL): 9 levels, high patience reaches white truffle on every level (low patience tempted on lvl 2)', () => {
-  assert.equal(TRUFFLE_LEVELS.length, 9);
-  assert.equal(new Set(TRUFFLE_LEVELS.map((l) => l.id)).size, 9);
-  // Level 2: low patience grabs small black truffle; high patience gets prized white truffle!
-  const lv2 = TRUFFLE_LEVELS[1];
-  const lowAg = createTruffleAgent(lv2);
-  trainTruffle(lv2, lowAg, { gamma: 0.3, eps: 0.45 }, 160, []);
-  assert.equal(runTrufflePolicy(lv2, lowAg).outcome, 'black', 'low patience stops at small black truffle');
-
-  for (const lv of TRUFFLE_LEVELS) {
-    const ag = createTruffleAgent(lv);
-    trainTruffle(lv, ag, { gamma: 0.95, eps: 0.5 }, 420, []);
-    const res = runTrufflePolicy(lv, ag);
-    assert.ok(res.pass, `${lv.id}: truffle RL outcome=${res.outcome}, bog=${res.bogHits}, steps=${res.steps}`);
-  }
-});
-
-test('bosco opt 3 (neural net): 9 levels, every reference solution scores 100% and perceptronStep learns', () => {
-  assert.equal(NET_LEVELS.length, 9);
-  assert.equal(new Set(NET_LEVELS.map((l) => l.id)).size, 9);
-  for (const lv of NET_LEVELS) {
-    const net = { hidden: lv.hidden, ...lv.sol };
-    const res = evaluateNet(lv, net);
-    assert.equal(res.acc, 1, `${lv.id}: solution got ${res.right}/${res.total}`);
-  }
-  // Verify perceptronStep converges on single-neuron level 2 (AND)
-  const lvAnd = NET_LEVELS[1];
-  const n = makeNetState(lvAnd);
-  for (let step = 0; step < 30; step++) if (!perceptronStep(lvAnd, n).changed) break;
-  assert.equal(evaluateNet(lvAnd, n).acc, 1, 'perceptronStep learns AND');
-});
-
-test('saves: multi-option Herd & Forest + testMode sanitize cleanly', () => {
+test('saves: Herd, Flock, Forest + legacy migrations & testMode sanitize cleanly', () => {
   const base = { playerId: 'x'.repeat(36), coins: 10, testMode: true };
   const s = sanitize(base);
   assert.equal(s.testMode, true);
   assert.deepEqual(s.herd, defaultHerd());
+  assert.deepEqual(s.flock, defaultFlock());
   assert.deepEqual(s.forest, defaultForest());
   const h = sanitizeHerd({
     levelsVersion: 2, unlocked: true, option: 'rl',
@@ -831,12 +819,22 @@ test('saves: multi-option Herd & Forest + testMode sanitize cleanly', () => {
   assert.equal(h.option, 'rl');
   assert.deepEqual(h.options.rl.passed, ['r_prato']);
   assert.equal(h.options.rl.stars.r_prato, 3);
-  const f = sanitizeForest({
-    levelsVersion: 2, unlocked: true, option: 'net',
-    options: { net: { passed: ['n_xor'], stars: { n_xor: 3 }, current: 'n_xor' } },
+  // Legacy herd.options.anomaly migrates cleanly into flock
+  const fl = sanitizeFlock(undefined, {
+    levelsVersion: 2, unlocked: true,
+    options: { anomaly: { passed: ['a_due', 'nope'], stars: { a_due: 3 }, current: 'a_assi' } },
   });
-  assert.equal(f.option, 'net');
-  assert.deepEqual(f.options.net.passed, ['n_xor']);
+  assert.equal(fl.unlocked, true);
+  assert.deepEqual(fl.passed, ['a_due']);
+  assert.equal(fl.current, 'a_assi');
+  // Legacy forest.options.knn migrates cleanly into flat forest
+  const f = sanitizeForest({
+    levelsVersion: 2, unlocked: true, option: 'knn',
+    options: { knn: { passed: ['k_intro', 'nope'], stars: { k_intro: 3 }, current: 'k_overfit' } },
+  });
+  assert.equal(f.unlocked, true);
+  assert.deepEqual(f.passed, ['k_intro']);
+  assert.equal(f.current, 'k_overfit');
 });
 
 test('progression: levels require passing every previous level (unless unlocked in debug)', () => {
@@ -865,6 +863,7 @@ test('replays: passing an already-completed level awards 0 coins (no coin farmin
   assert.equal(CONFIG.ORCHARD.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.HERD.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.QUIZ.REPLAY_FACTOR, 0);
+  assert.equal(CONFIG.FLOCK.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.FOREST.REPLAY_FACTOR, 0);
   assert.ok(O.payFor(ORCHARD_LEVELS[0], 1, 1, false) > 0, 'orchard first pass pays');
   assert.equal(O.payFor(ORCHARD_LEVELS[0], 1, 1, true), 0, 'orchard replay pays 0');
@@ -894,7 +893,7 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
     }
   }
   const html = read('index.html');
-  for (const [id, end] of [['screen-lab', 'PASTURE'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'IL BOSCO'], ['screen-forest', 'SHEETS AND MODALS']]) {
+  for (const [id, end] of [['screen-lab', 'PASTURE'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'LA RADURA'], ['screen-flock', 'IL BOSCO'], ['screen-forest', 'SHEETS AND MODALS']]) {
     const part = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf(end)).replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g, '');
     assert.ok(part.length > 100 && !emoji.test(part), `${id} HTML has no emoji`);
   }

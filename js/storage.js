@@ -7,7 +7,8 @@ import { compile } from './sorting/tree.js';
 import { ORCHARD_LEVELS, ORCHARD_LEVELS_VERSION } from './orchard/levels.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS, HERD_LEVELS_VERSION } from './herd/levels.js';
 import { CARDS as QUIZ_CARDS, ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz/cards.js';
-import { FOREST_OPTIONS, FOREST_OPTION_IDS, FOREST_VERSION } from './forest/levels.js';
+import { FLOCK_LEVELS, FLOCK_VERSION } from './forest/flock.js';
+import { FOREST_LEVELS, FOREST_VERSION } from './forest/levels.js';
 
 const MAX_HISTORY = 50;
 
@@ -43,9 +44,10 @@ export function defaultState() {
     testMode: false,       // temporary play-test switch: unlocks all map places and all levels
     sort: defaultSort(),   // minigame 2 (Lo smistamento)
     lab: defaultLab(),     // minigame 3 (Il frutteto; stored as "lab", the place it replaced)
-    herd: defaultHerd(),   // minigame 4 (Il pascolo — 3 prototype options)
+    herd: defaultHerd(),   // minigame 4 (Il pascolo — 2 options: bias, rl)
     quiz: defaultQuiz(),   // La piazza (IA o no?), open from the start
-    forest: defaultForest(), // Il bosco (3 prototype options)
+    flock: defaultFlock(), // La radura (Il gregge misterioso — Part 1 of Forest duo)
+    forest: defaultForest(), // Il bosco (La guida dei funghi KNN — Part 2 of Forest duo)
   };
 }
 
@@ -100,7 +102,8 @@ function defaultMultiOption(version, optIds) {
 }
 
 export const defaultHerd = () => defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS);
-export const defaultForest = () => defaultMultiOption(FOREST_VERSION, FOREST_OPTION_IDS);
+export const defaultFlock = () => defaultLevels(FLOCK_VERSION);
+export const defaultForest = () => defaultLevels(FOREST_VERSION);
 
 function sanitizeLevels(raw, version, levels) {
   const d = defaultLevels(version);
@@ -170,7 +173,34 @@ function sanitizeMultiOption(raw, version, optMap, optIds) {
 }
 
 export const sanitizeHerd = (raw) => sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
-export const sanitizeForest = (raw) => sanitizeMultiOption(raw, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
+
+export function sanitizeFlock(raw, legacyHerd) {
+  if (raw && typeof raw === 'object') return sanitizeLevels(raw, FLOCK_VERSION, FLOCK_LEVELS);
+  const legacy = legacyHerd && legacyHerd.options && legacyHerd.options.anomaly;
+  if (!legacy) return defaultFlock();
+  return sanitizeLevels({
+    levelsVersion: FLOCK_VERSION,
+    unlocked: legacyHerd.unlocked === true,
+    passed: legacy.passed,
+    stars: legacy.stars,
+    current: legacy.current,
+    seenHelp: false,
+  }, FLOCK_VERSION, FLOCK_LEVELS);
+}
+
+export function sanitizeForest(raw) {
+  if (raw && typeof raw === 'object' && raw.options && raw.options.knn) {
+    return sanitizeLevels({
+      levelsVersion: FOREST_VERSION,
+      unlocked: raw.unlocked === true,
+      passed: raw.options.knn.passed,
+      stars: raw.options.knn.stars,
+      current: raw.options.knn.current,
+      seenHelp: false,
+    }, FOREST_VERSION, FOREST_LEVELS);
+  }
+  return sanitizeLevels(raw, FOREST_VERSION, FOREST_LEVELS);
+}
 
 const LEVEL_GATES = new Map(LEVELS.map((lv) => [lv.id, compile(lv.tree).gates.length]));
 const SENSOR_IDS = new Set(SENSORS.map((x) => x.id));
@@ -248,6 +278,7 @@ export function sanitize(raw) {
     lab: sanitizeLab(raw.lab),
     herd: sanitizeHerd(raw.herd),
     quiz: sanitizeQuiz(raw.quiz),
+    flock: sanitizeFlock(raw.flock, raw.herd),
     forest: sanitizeForest(raw.forest),
   };
 }
