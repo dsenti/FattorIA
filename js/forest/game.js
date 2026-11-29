@@ -55,14 +55,14 @@ export class ForestGame {
   hide() {
     this.active = false;
     clearInterval(this.sub.knn.animTimer);
-    clearInterval(this.sub.truffle.animTimer);
+    this.sub.truffle.stopAnim(true);
   }
   refresh() {
     if (this.active) this.currentSub().render();
   }
   reset() {
     clearInterval(this.sub.knn.animTimer);
-    clearInterval(this.sub.truffle.animTimer);
+    this.sub.truffle.stopAnim(true);
   }
 
   renderTabs() {
@@ -79,7 +79,7 @@ export class ForestGame {
 
   openOption(id) {
     clearInterval(this.sub.knn.animTimer);
-    clearInterval(this.sub.truffle.animTimer);
+    this.sub.truffle.stopAnim(true);
     this.st.option = id;
     this.app.save();
     this.renderTabs();

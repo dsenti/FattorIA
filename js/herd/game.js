@@ -54,13 +54,13 @@ export class HerdGame {
   }
   hide() {
     this.active = false;
-    clearInterval(this.sub.rl.animTimer);
+    this.sub.rl.stopAnim(true);
   }
   refresh() {
     if (this.active) this.currentSub().render();
   }
   reset() {
-    clearInterval(this.sub.rl.animTimer);
+    this.sub.rl.stopAnim(true);
   }
 
   renderTabs() {
@@ -76,7 +76,7 @@ export class HerdGame {
   }
 
   openOption(id) {
-    clearInterval(this.sub.rl.animTimer);
+    this.sub.rl.stopAnim(true);
     this.herd.option = id;
     this.app.save();
     this.renderTabs();

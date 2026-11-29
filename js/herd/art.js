@@ -321,3 +321,181 @@ export function drawBiscuit(ctx, cx, cy) {
   ctx.fillRect(cx - 4, cy - 1, 7, 1);
 }
 
+// Seamless connected pixel-art mud puddles ('mud') or woodland bogs ('bog').
+// Orthogonally adjacent tiles merge into one continuous organic lake with no internal seams.
+export function drawConnectedPuddles(ctx, grid, chTarget, variant, ox, oy, cell, k) {
+  const H = grid.length, W = grid[0].length;
+  const isT = (x, y) => x >= 0 && x < W && y >= 0 && y < H && grid[y][x] === chTarget;
+  const cells = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!isT(x, y)) continue;
+      const px = Math.round((ox + x * cell) * k);
+      const py = Math.round((oy + y * cell) * k);
+      const cs = Math.ceil(cell * k);
+      cells.push({
+        x, y, px, py, cs,
+        cx: px + Math.round(cs / 2), cy: py + Math.round(cs / 2),
+        n: isT(x, y - 1), e: isT(x + 1, y), s: isT(x, y + 1), w: isT(x - 1, y),
+        se: isT(x + 1, y + 1),
+        seed: x * 13 + y * 29,
+      });
+    }
+  }
+  if (!cells.length) return;
+
+  const pal = variant === 'bog'
+    ? { halo: '#244538', rim: '#162628', mid: '#2b5054', deep: '#1f3b40', sheen: '#6da8a3', glint: '#b2dfd8' }
+    : { halo: '#5b8c45', rim: '#362013', mid: '#6d482d', deep: '#52341f', sheen: '#9e7854', glint: '#dfc49f' };
+
+  const ellipse = (cx, cy, a, b, col) => {
+    if (a <= 0 || b <= 0) return;
+    ctx.fillStyle = col;
+    for (let dy = -b; dy <= b; dy++) {
+      const span = Math.round(Math.sqrt(Math.max(0, 1 - (dy / (b + 0.45)) ** 2)) * a);
+      ctx.fillRect(cx - span, cy + dy, span * 2 + 1, 1);
+    }
+  };
+
+  // Helper to paint one connected layer with inset `ins` from exposed edges
+  const paintLayer = (ins, col) => {
+    ctx.fillStyle = col;
+    for (const c of cells) {
+      const rx = Math.max(2, Math.round(c.cs * 0.44) - ins);
+      const ry = Math.max(2, Math.round(c.cs * 0.40) - ins);
+      const flip = c.seed % 2 === 0 ? 1 : -1;
+      // Organic base blob + subtle secondary lobe for natural shoreline
+      ellipse(c.cx, c.cy, rx, ry, col);
+      ellipse(c.cx + flip * Math.round(rx * 0.22), c.cy - Math.round(ry * 0.16), Math.max(2, Math.round(rx * 0.65)), Math.max(2, Math.round(ry * 0.58)), col);
+      // Horizontal bridge to East neighbor
+      if (c.e) {
+        const halfH = Math.max(2, ry - 1);
+        ctx.fillRect(c.cx, c.cy - halfH, c.cs + 1, halfH * 2 + 1);
+      }
+      // Vertical bridge to South neighbor
+      if (c.s) {
+        const halfW = Math.max(2, rx - 1);
+        ctx.fillRect(c.cx - halfW, c.cy, halfW * 2 + 1, c.cs + 1);
+      }
+      // Solid center fill for 2x2 connected blocks
+      if (c.e && c.s && c.se) {
+        ctx.fillRect(c.cx, c.cy, c.cs + 1, c.cs + 1);
+      }
+    }
+  };
+
+  // Layered passes: halo -> dark bank -> wet clay/water -> deep glossy center
+  paintLayer(-1, pal.halo);
+  paintLayer(0, pal.rim);
+  paintLayer(1, pal.mid);
+  paintLayer(3, pal.deep);
+
+  // Pass 5: Ripples, bubbles/lily-pads, and exposed-bank grass/reeds
+  for (const c of cells) {
+    const rx = Math.max(4, Math.round(c.cs * 0.42)), ry = Math.max(4, Math.round(c.cs * 0.36));
+    const flip = c.seed % 2 === 0 ? 1 : -1;
+    // Wet reflection ripple
+    ctx.fillStyle = pal.sheen;
+    ctx.fillRect(c.cx - Math.round(rx * 0.46), c.cy - Math.round(ry * 0.24), Math.max(3, Math.round(rx * 0.48)), 1);
+    if ((c.x + c.y) % 2 === 0) {
+      ctx.fillRect(c.cx + 1, c.cy + Math.round(ry * 0.24), Math.max(2, Math.round(rx * 0.32)), 1);
+    }
+    ctx.fillStyle = pal.glint;
+    ctx.fillRect(c.cx - Math.round(rx * 0.4), c.cy - Math.round(ry * 0.24), 2, 1);
+
+    if (variant === 'bog') {
+      if (c.seed % 2 === 0) {
+        const lx = flip > 0 ? c.cx + 2 : c.cx - 5, ly = c.cy + 1;
+        ctx.fillStyle = '#4e8f5b';
+        ctx.fillRect(lx, ly, 5, 3); ctx.fillRect(lx + 1, ly - 1, 3, 5);
+        ctx.fillStyle = '#84c27f'; ctx.fillRect(lx + 1, ly, 2, 1);
+        if (c.seed % 3 === 0) { ctx.fillStyle = '#f2b8c6'; ctx.fillRect(lx + 2, ly - 1, 2, 1); }
+      }
+      if (!c.n && !c.w) {
+        ctx.fillStyle = '#3c7048'; ctx.fillRect(c.px + 2, c.py + 1, 1, 5); ctx.fillRect(c.px + 4, c.py + 2, 1, 4);
+        ctx.fillStyle = '#6b472d'; ctx.fillRect(c.px + 2, c.py + 1, 1, 2);
+      }
+    } else {
+      // Cute mud bubble on alternating tiles
+      if ((c.x + c.y) % 2 === 0) {
+        const bx = c.cx + flip * Math.round(rx * 0.24), by = c.cy - Math.round(ry * 0.08);
+        ctx.fillStyle = '#362013'; ctx.fillRect(bx, by, 3, 3);
+        ctx.fillStyle = '#8a6242'; ctx.fillRect(bx + 1, by + 1, 1, 1);
+        ctx.fillStyle = '#e8d2ac'; ctx.fillRect(bx, by, 1, 1);
+      }
+      // Edge grass tufts & splashes ONLY on exposed outer banks
+      if (!c.s && !c.w) {
+        ctx.fillStyle = '#43783d'; ctx.fillRect(c.px + 2, c.py + c.cs - 4, 1, 3); ctx.fillRect(c.px + 3, c.py + c.cs - 3, 1, 2);
+        ctx.fillStyle = '#8bc46c'; ctx.fillRect(c.px + 2, c.py + c.cs - 4, 1, 1);
+      }
+      if (!c.n && !c.e) {
+        ctx.fillStyle = '#43783d'; ctx.fillRect(c.px + c.cs - 3, c.py + 2, 1, 3);
+        ctx.fillStyle = '#8bc46c'; ctx.fillRect(c.px + c.cs - 3, c.py + 2, 1, 1);
+      }
+      if (!c.n && !c.w) {
+        ctx.fillStyle = '#4c301c'; ctx.fillRect(c.px + 2, c.py + 2, 2, 1);
+      }
+    }
+  }
+}
+
+// Draw a visual curiosity / exploration radius ring around a tile (in CSS pixel space).
+export function drawCuriosityAura(ctx, cx, cy, radiusPx, strength = 0.35, color = '#49a6c8', label = '') {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+  ctx.fillStyle = color === '#f5ca63'
+    ? `rgba(245, 202, 99, ${0.14 * strength})`
+    : `rgba(116, 204, 232, ${0.16 * strength})`;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = color === '#f5ca63'
+    ? `rgba(245, 202, 99, ${Math.min(1, 0.95 * strength)})`
+    : `rgba(251, 247, 239, ${Math.min(1, 0.92 * strength)})`;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (label && strength > 0.35) {
+    ctx.font = '700 12px "Chakra Petch", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const cw = ctx.canvas.clientWidth || 320;
+    const lx = Math.max(58, Math.min(cw - 58, cx));
+    const ly = Math.max(18, cy - radiusPx - 4);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = `rgba(30, 40, 46, ${Math.min(1, strength)})`;
+    ctx.strokeText(label, lx, ly);
+    ctx.fillStyle = `rgba(251, 247, 239, ${Math.min(1, strength)})`;
+    ctx.fillText(label, lx, ly);
+  }
+  ctx.restore();
+}
+
+// Draw rising visual reward/punishment popups ('-2', '-6', '-18', '+20', '+3') in CSS pixel space.
+export function drawFloatingPopups(ctx, popups, now, ox, oy, cell) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const p of popups) {
+    const t = Math.min(1, (now - p.t0) / p.dur);
+    if (t >= 1) continue;
+    const ease = 1 - (1 - t) * (1 - t);
+    const alpha = t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3);
+    const x = ox + (p.gx + 0.5) * cell;
+    const y = oy + (p.gy + 0.32) * cell - ease * 26;
+    const big = p.big ? 16 : 13.5;
+    ctx.globalAlpha = alpha;
+    ctx.font = `700 ${big}px "Chakra Petch", system-ui, sans-serif`;
+    const fill = p.kind === 'bad' ? '#ff6454'
+      : p.kind === 'good' ? '#6be07d'
+        : p.kind === 'amber' ? '#f5ca63'
+          : '#d6dde0';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#1e282e';
+    ctx.strokeText(p.text, x, y);
+    ctx.fillStyle = fill;
+    ctx.fillText(p.text, x, y);
+  }
+  ctx.restore();
+}
+

@@ -6,7 +6,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
-import { drawPolicyArrow, drawBogTile, drawDetailedDog } from '../herd/art.js';
+import { drawPolicyArrow, drawDetailedDog, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups } from '../herd/art.js';
 
 export const TRUFFLE_HELP =
   '<h2>Il bosco · Opzione 2: Il cane da tartufi</h2>' +
@@ -206,6 +206,25 @@ export function trainTruffle(lv, ag, params, count = 40, scents = []) {
   return lastPath;
 }
 
+export function shortestTruffleSteps(lv) {
+  const { W, H, start, goal } = parseTruffleGrid(lv);
+  const q = [[start.x, start.y, 0]];
+  const seen = new Set([`${start.x},${start.y}`]);
+  while (q.length) {
+    const [x, y, d] = q.shift();
+    if (x === goal.x && y === goal.y) return d;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, key = `${nx},${ny}`;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H || seen.has(key)) continue;
+      const ch = lv.grid[ny][nx];
+      if (ch === '#' || ch === 'P' || ch === 'B' || ch === 't') continue;
+      seen.add(key);
+      q.push([nx, ny, d + 1]);
+    }
+  }
+  return lv.maxSteps;
+}
+
 export function runTrufflePolicy(lv, ag) {
   const { W, H, start } = parseTruffleGrid(lv);
   let x = start.x, y = start.y;
@@ -232,8 +251,10 @@ export function runTrufflePolicy(lv, ag) {
     seen.add(key);
   }
   const pass = outcome === 'white' && bogHits === 0;
-  const stars = !pass ? 0 : ag.episodes <= 40 ? 3 : ag.episodes <= 80 ? 2 : 1;
-  return { path, outcome, bogHits, pass, stars, steps: path.length - 1 };
+  const opt = shortestTruffleSteps(lv);
+  const steps = path.length - 1;
+  const stars = !pass ? 0 : steps <= opt ? 3 : steps <= opt + 2 ? 2 : 1;
+  return { path, outcome, bogHits, pass, stars, steps, opt };
 }
 
 // ------------------------------------------------------------------ Interactive Controller
@@ -244,22 +265,76 @@ export class TruffleGame {
     this.li = 0;
     this.showQ = true;
     this.animTimer = null;
+    this.fxRaf = null;
     this.trainQueue = 0;
     this.trainTrail = null;
+    this.popups = [];
+    this.auraPulse = null;
   }
 
   get levels() { return TRUFFLE_LEVELS; }
   get st() { return this.host.optState('truffle'); }
 
-  stopAnim() {
+  curiosityRadius(eps = this.params.eps) {
+    return eps <= 0.2 ? 0.85 : eps <= 0.5 ? 1.75 : 2.85;
+  }
+
+  stopAnim(clearFx = false) {
     clearInterval(this.animTimer);
     this.animTimer = null;
     this.trainQueue = 0;
     this.trainTrail = null;
+    if (clearFx) {
+      cancelAnimationFrame(this.fxRaf);
+      this.fxRaf = null;
+      this.popups = [];
+      this.auraPulse = null;
+    }
+  }
+
+  ensureFxLoop() {
+    if (this.fxRaf) return;
+    const tick = () => {
+      const now = performance.now();
+      this.popups = this.popups.filter((p) => now - p.t0 < p.dur);
+      if (this.auraPulse && now - this.auraPulse.t0 >= this.auraPulse.dur) this.auraPulse = null;
+      this.draw();
+      if (this.popups.length || this.auraPulse) {
+        this.fxRaf = requestAnimationFrame(tick);
+      } else {
+        this.fxRaf = null;
+      }
+    };
+    this.fxRaf = requestAnimationFrame(tick);
+  }
+
+  spawnPopup(gx, gy, text, kind = 'bad', big = false) {
+    this.popups.push({ gx, gy, text, kind, big, t0: performance.now(), dur: 1150 });
+    this.ensureFxLoop();
+  }
+
+  previewParam(key, val) {
+    const { W, H, goal } = parseTruffleGrid(this.lv);
+    if (key === 'eps') {
+      const lbl = val <= 0.2 ? 'Curiosità bassa' : val <= 0.5 ? 'Curiosità media' : 'Curiosità alta';
+      this.auraPulse = { target: 'dog', radius: this.curiosityRadius(val), color: '#49a6c8', label: lbl, t0: performance.now(), dur: 1350 };
+      this.ensureFxLoop();
+    } else if (key === 'gamma') {
+      const rad = val <= 0.4 ? 0.75 : val <= 0.75 ? 1.55 : 2.55;
+      const lbl = val <= 0.4 ? 'Premio subito' : val <= 0.75 ? 'Pazienza media' : 'Premio futuro!';
+      this.auraPulse = { target: 'goal', radius: rad, color: '#f5ca63', label: lbl, t0: performance.now(), dur: 1350 };
+      this.spawnPopup(goal.x, goal.y, val >= 0.8 ? '+32' : val >= 0.5 ? '+16' : '+4', 'good', val >= 0.8);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (this.lv.grid[y][x] === 't') this.spawnPopup(x, y, '+4', 'amber', val <= 0.4);
+        }
+      }
+      this.ensureFxLoop();
+    }
   }
 
   load(i) {
-    this.stopAnim();
+    this.stopAnim(true);
     this.li = i;
     this.lv = TRUFFLE_LEVELS[i];
     this.params = { ...this.lv.defaults };
@@ -271,7 +346,7 @@ export class TruffleGame {
   }
 
   resetBrain() {
-    this.stopAnim();
+    this.stopAnim(true);
     this.agent = createTruffleAgent(this.lv);
     this.dogPos = parseTruffleGrid(this.lv).start;
     this.testRes = null;
@@ -302,17 +377,28 @@ export class TruffleGame {
       const col = ch === 'T' ? '#f5ca63' : ch === 'P' ? '#e05344' : ch === 't' ? '#c88d55' : '#a8d6cf';
       this.trainTrail = { path, col };
       this.dogPos = last;
+
+      const bogStep = path.find((p) => this.lv.grid[p.y][p.x] === 'B');
+      if (bogStep) this.spawnPopup(bogStep.x, bogStep.y, '-3', 'bad', false);
+      const scentStep = this.scents.find((s) => path.some((p) => p.x === s.x && p.y === s.y));
+      if (scentStep) this.spawnPopup(scentStep.x, scentStep.y, '+3', 'good', false);
+      if (ch === 'P') this.spawnPopup(last.x, last.y, '-16', 'bad', true);
+      else if (ch === 't') this.spawnPopup(last.x, last.y, '+4', 'amber', false);
+      else if (ch === 'T') this.spawnPopup(last.x, last.y, '+32', 'good', true);
+
       this.draw();
       this.renderStatus();
     };
     stepOne();
-    this.animTimer = setInterval(stepOne, 115);
+    // ~430ms per episode -> ~2.6s per 6-episode training burst
+    this.animTimer = setInterval(stepOne, 430);
   }
 
   runFinal() {
     this.stopAnim();
     const res = runTrufflePolicy(this.lv, this.agent);
     this.testRes = null;
+    const usedScents = new Set();
     let step = 0;
     this.dogPos = res.path[0];
     this.draw();
@@ -331,9 +417,20 @@ export class TruffleGame {
         this.draw();
         return;
       }
-      this.dogPos = res.path[step];
+      const pos = res.path[step];
+      this.dogPos = pos;
+      const ch = this.lv.grid[pos.y][pos.x];
+      if (ch === 'B') this.spawnPopup(pos.x, pos.y, '-3', 'bad', false);
+      if (ch === 'P') this.spawnPopup(pos.x, pos.y, '-16', 'bad', true);
+      if (ch === 't') this.spawnPopup(pos.x, pos.y, '+4', 'amber', false);
+      if (ch === 'T') this.spawnPopup(pos.x, pos.y, '+32', 'good', true);
+      const sk = `${pos.x},${pos.y}`;
+      if (!usedScents.has(sk) && this.scents.some((s) => s.x === pos.x && s.y === pos.y)) {
+        usedScents.add(sk);
+        this.spawnPopup(pos.x, pos.y, '+3', 'good', false);
+      }
       this.draw();
-    }, 170);
+    }, 240);
   }
 
   onTapCanvas(e) {
@@ -347,7 +444,10 @@ export class TruffleGame {
     if (gx < 0 || gx >= W || gy < 0 || gy >= H || this.lv.grid[gy][gx] !== '.') return;
     const idx = this.scents.findIndex((s) => s.x === gx && s.y === gy);
     if (idx >= 0) this.scents.splice(idx, 1);
-    else if (this.scents.length < this.lv.scents) this.scents.push({ x: gx, y: gy });
+    else if (this.scents.length < this.lv.scents) {
+      this.scents.push({ x: gx, y: gy });
+      this.spawnPopup(gx, gy, '+3', 'good', false);
+    }
     this.draw();
     this.renderStatus();
   }
@@ -356,7 +456,7 @@ export class TruffleGame {
     if (!this.canvas || !this.lv) return;
     const { ctx, W: CW, H: CH } = fitPixelCanvas(this.canvas);
     ctx.clearRect(0, 0, CW, CH);
-    const { W, H } = parseTruffleGrid(this.lv);
+    const { W, H, goal } = parseTruffleGrid(this.lv);
     const cell = Math.min((CW - 14) / W, (CH - 14) / H);
     const ox = (CW - cell * W) / 2, oy = (CH - cell * H) / 2;
 
@@ -365,7 +465,6 @@ export class TruffleGame {
 
     withPixels(ctx, (k) => {
       const pw = Math.ceil(CW * k), ph = Math.ceil(CH * k);
-      // Dusk woodland moss & fallen leaves backdrop
       ctx.fillStyle = '#264033';
       ctx.fillRect(0, 0, pw, ph);
       for (let i = 0; i < 42; i++) {
@@ -379,7 +478,6 @@ export class TruffleGame {
         }
       }
 
-      // Dark woodland bark frame + corner log posts
       const bx0 = Math.round(ox * k) - 4, by0 = Math.round(oy * k) - 4;
       const bw = Math.ceil(cell * W * k) + 8, bh = Math.ceil(cell * H * k) + 8;
       ctx.fillStyle = 'rgba(12, 22, 18, 0.45)';
@@ -393,6 +491,7 @@ export class TruffleGame {
         ctx.fillStyle = '#a87d59'; ctx.fillRect(cxp + 1, cyp + 1, 2, 1);
       }
 
+      // Pass 1: Woodland floor tiles, clearing, and Q tints
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const ch = this.lv.grid[y][x];
@@ -400,7 +499,6 @@ export class TruffleGame {
           const cs = Math.ceil(cell * k);
           const seed = x * 17 + y * 31;
 
-          // Lush dappled dusk woodland floor
           ctx.fillStyle = (x + y) % 2 === 0 ? '#3b614b' : '#335642';
           ctx.fillRect(px, py, cs, cs);
           if (ch === '.' || ch === 'S') {
@@ -409,20 +507,16 @@ export class TruffleGame {
             const gy1 = py + 3 + ((seed * 3) % Math.max(3, cs - 8));
             ctx.fillRect(gx1, gy1, 2, 1); ctx.fillRect(gx1 + 1, gy1 + 1, 1, 1);
             if (seed % 5 === 0) {
-              // Tiny fallen autumn leaf
               ctx.fillStyle = seed % 10 === 0 ? '#c87b44' : '#d8a354';
               ctx.fillRect(px + cs - 5, py + 4, 2, 1); ctx.fillRect(px + cs - 4, py + 5, 1, 1);
             }
           }
-
-          // Warm mossy clearing on Start tile
           if (ch === 'S') {
             ctx.fillStyle = '#5c4430'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
             ctx.fillStyle = '#8b6849'; ctx.fillRect(px + 3, py + 3, cs - 6, cs - 6);
             ctx.fillStyle = '#a6825c'; ctx.fillRect(px + 4, py + 4, cs - 8, cs - 8);
           }
-
-          if (this.showQ && ch !== '#' && this.agent.episodes > 0) {
+          if (this.showQ && ch !== '#' && ch !== 'B' && this.agent.episodes > 0) {
             const qs = this.agent.Q[y * W + x];
             const visited = Math.max(...qs) !== Math.min(...qs);
             const mq = Math.max(...qs);
@@ -437,19 +531,28 @@ export class TruffleGame {
               ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             }
           }
+        }
+      }
 
+      // Pass 2: Seamless connected woodland bogs
+      drawConnectedPuddles(ctx, this.lv.grid, 'B', 'bog', ox, oy, cell, k);
+
+      // Pass 3: Pines, poison mushrooms, truffles, scents, arrows, and tile seams
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const ch = this.lv.grid[y][x];
+          const px = Math.round((ox + x * cell) * k), py = Math.round((oy + y * cell) * k);
+          const cs = Math.ceil(cell * k);
           const cx = px + Math.round(cs / 2), cy = py + Math.round(cs / 2);
+
           if (ch === '#') {
             const [pw, ph] = size('fpine');
             blit(ctx, 'fpine', cx - Math.round(pw / 2), cy - Math.round(ph / 2));
-          } else if (ch === 'B') {
-            drawBogTile(ctx, px, py, cs, seed);
           } else if (ch === 'P') {
             ctx.fillStyle = 'rgba(184, 74, 58, 0.28)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             const [mw, mh] = size('mush_bad');
             blit(ctx, 'mush_bad', cx - Math.round(mw / 2), cy - Math.round(mh / 2));
           } else if (ch === 't') {
-            // Organic bumpy small black truffle
             ctx.fillStyle = 'rgba(18, 28, 22, 0.4)'; ctx.fillRect(cx - 6, cy + 4, 12, 2);
             ctx.fillStyle = '#1a2429';
             ctx.fillRect(cx - 6, cy - 3, 12, 7); ctx.fillRect(cx - 5, cy - 5, 9, 10); ctx.fillRect(cx - 3, cy - 6, 6, 12);
@@ -460,7 +563,6 @@ export class TruffleGame {
             ctx.fillStyle = '#8d6e58';
             ctx.fillRect(cx - 3, cy - 3, 2, 1); ctx.fillRect(cx + 1, cy - 1, 2, 1); ctx.fillRect(cx - 1, cy + 1, 1, 1);
           } else if (ch === 'T') {
-            // Prized glowing golden-white Matese truffle with organic silhouette & sparkles
             ctx.fillStyle = 'rgba(245, 202, 99, 0.28)'; ctx.fillRect(cx - 10, cy - 9, 20, 18);
             ctx.fillStyle = 'rgba(255, 243, 196, 0.36)'; ctx.fillRect(cx - 8, cy - 7, 16, 14);
             ctx.fillStyle = '#22313a';
@@ -473,7 +575,6 @@ export class TruffleGame {
             ctx.fillRect(cx - 2, cy + 1, 6, 3); ctx.fillRect(cx + 1, cy - 2, 3, 3);
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(cx - 4, cy - 4, 3, 2); ctx.fillRect(cx - 2, cy - 5, 2, 1);
-            // Sparkle stars
             ctx.fillStyle = '#fff5cc';
             ctx.fillRect(cx - 8, cy - 7, 1, 3); ctx.fillRect(cx - 9, cy - 6, 3, 1);
             ctx.fillRect(cx + 7, cy - 6, 1, 3); ctx.fillRect(cx + 6, cy - 5, 3, 1);
@@ -499,7 +600,8 @@ export class TruffleGame {
           }
 
           ctx.fillStyle = 'rgba(20,35,40,0.22)';
-          ctx.fillRect(px, py, cs, 1); ctx.fillRect(px, py, 1, cs);
+          if (!(ch === 'B' && y > 0 && this.lv.grid[y - 1][x] === 'B')) ctx.fillRect(px, py, cs, 1);
+          if (!(ch === 'B' && x > 0 && this.lv.grid[y][x - 1] === 'B')) ctx.fillRect(px, py, 1, cs);
         }
       }
 
@@ -527,6 +629,22 @@ export class TruffleGame {
         drawDetailedDog(ctx, px, by, 'grey', 'R', Math.max(0.58, (cell * k) / 34));
       }
     });
+
+    const now = performance.now();
+    if (this.auraPulse && now - this.auraPulse.t0 < this.auraPulse.dur) {
+      const t = (now - this.auraPulse.t0) / this.auraPulse.dur;
+      const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
+      const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
+      const anchor = this.auraPulse.target === 'goal' ? goal : this.dogPos;
+      if (anchor) {
+        drawCuriosityAura(ctx, ox + (anchor.x + 0.5) * cell, oy + (anchor.y + 0.5) * cell, this.auraPulse.radius * cell * grow, strength, this.auraPulse.color, this.auraPulse.label);
+      }
+    } else if (this.dogPos && !this.animTimer) {
+      drawCuriosityAura(ctx, ox + (this.dogPos.x + 0.5) * cell, oy + (this.dogPos.y + 0.5) * cell, this.curiosityRadius() * cell, 0.32, '#49a6c8');
+    }
+    if (this.popups.length) {
+      drawFloatingPopups(ctx, this.popups, now, ox, oy, cell);
+    }
   }
 
   renderStatus() {
@@ -539,7 +657,8 @@ export class TruffleGame {
       box.innerHTML = `<div class="o-hint"><span>Episodi: ${this.agent.episodes}${sInfo}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
     } else {
       const r = this.testRes;
-      const msg = r.pass ? `Tartufo bianco trovato in ${r.steps} passi!`
+      const msg = r.pass
+        ? (r.stars === 3 ? `Percorso ottimo in ${r.steps} passi!` : `Tartufo trovato in ${r.steps} passi (minimo: ${r.opt})!`)
         : r.outcome === 'black' ? 'Si è fermato al tartufino nero! Alza la Pazienza e riaddestra.'
           : r.outcome === 'poison' ? 'Ha morso un fungo velenoso! Addestra ancora.'
             : r.bogHits > 0 ? 'È passato nella palude: fai ancora qualche episodio.'
@@ -571,7 +690,7 @@ export class TruffleGame {
       `<div class="s-bottom"><div class="o-result" id="ft-status"></div>` +
       `<div class="s-actions rl-actions">` +
       `<button class="btn rl-reset-btn" id="ft-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
-      `<button class="btn olive big" id="ft-train">Addestra ×8</button>` +
+      `<button class="btn olive big" id="ft-train">Addestra ×6</button>` +
       `<button class="btn primary big" id="ft-test">Cerca</button>` +
       `<button class="btn big" id="ft-next" disabled>Avanti</button>` +
       '</div></div>';
@@ -579,14 +698,21 @@ export class TruffleGame {
     this.canvas = this.mount.querySelector('#ft-canvas');
     this.canvas.addEventListener('pointerdown', (e) => this.onTapCanvas(e));
     this.mount.querySelectorAll('.rl-pill').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.k, val = Number(b.dataset.v);
       this.stopAnim();
       this.dogPos = parseTruffleGrid(this.lv).start;
-      this.params[b.dataset.k] = Number(b.dataset.v);
-      this.render();
+      this.params[key] = val;
+      this.mount.querySelectorAll(`.rl-pill[data-k="${key}"]`).forEach((p) => p.classList.toggle('on', Number(p.dataset.v) === val));
+      this.previewParam(key, val);
+      this.draw();
     }));
-    this.mount.querySelector('#ft-qtoggle').addEventListener('click', () => { this.showQ = !this.showQ; this.render(); });
+    this.mount.querySelector('#ft-qtoggle').addEventListener('click', () => {
+      this.showQ = !this.showQ;
+      this.mount.querySelector('#ft-qtoggle').textContent = this.showQ ? 'Frecce: SI' : 'Frecce: NO';
+      this.draw();
+    });
     this.mount.querySelector('#ft-reset').addEventListener('click', () => this.resetBrain());
-    this.mount.querySelector('#ft-train').addEventListener('click', () => this.train(8));
+    this.mount.querySelector('#ft-train').addEventListener('click', () => this.train(6));
     this.mount.querySelector('#ft-test').addEventListener('click', () => this.runFinal());
     this.mount.querySelector('#ft-next').addEventListener('click', () => this.host.load(this.li + 1));
     this.draw();

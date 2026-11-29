@@ -5,7 +5,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
-import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog, drawPolicyArrow, drawMudTile, drawRockTile, drawBiscuit } from './art.js';
+import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog, drawPolicyArrow, drawRockTile, drawBiscuit, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups } from './art.js';
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Addestra il cane</h2>' +
@@ -202,6 +202,26 @@ export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
   return lastPath;
 }
 
+// Shortest safe step count (BFS avoiding walls, wolves, and mud) for fair 3-star scoring.
+export function shortestSafeSteps(lv) {
+  const { W, H, start, goal } = parseGrid(lv);
+  const q = [[start.x, start.y, 0]];
+  const seen = new Set([`${start.x},${start.y}`]);
+  while (q.length) {
+    const [x, y, d] = q.shift();
+    if (x === goal.x && y === goal.y) return d;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, key = `${nx},${ny}`;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H || seen.has(key)) continue;
+      const ch = lv.grid[ny][nx];
+      if (ch === '#' || ch === 'W' || ch === 'M') continue;
+      seen.add(key);
+      q.push([nx, ny, d + 1]);
+    }
+  }
+  return lv.maxSteps;
+}
+
 // Run greedy policy (eps = 0) from start to evaluate the trained sheepdog.
 export function runGreedyPolicy(lv, agent) {
   const { W, H, start } = parseGrid(lv);
@@ -229,8 +249,10 @@ export function runGreedyPolicy(lv, agent) {
     visited.add(key);
   }
   const pass = reached && !wolfHit && mudHits === 0;
-  const stars = !pass ? 0 : agent.episodes <= 25 ? 3 : agent.episodes <= 50 ? 2 : 1;
-  return { path, reached, mudHits, wolfHit, stuck, pass, stars, steps: path.length - 1 };
+  const opt = shortestSafeSteps(lv);
+  const steps = path.length - 1;
+  const stars = !pass ? 0 : steps <= opt ? 3 : steps <= opt + 2 ? 2 : 1;
+  return { path, reached, mudHits, wolfHit, stuck, pass, stars, steps, opt };
 }
 
 // ------------------------------------------------------------------ Interactive Controller
@@ -241,22 +263,74 @@ export class RLGame {
     this.li = 0;
     this.showQ = true;
     this.animTimer = null;
+    this.fxRaf = null;
     this.trainQueue = 0;
     this.trainTrail = null;
+    this.popups = [];
+    this.auraPulse = null;
   }
 
   get levels() { return RL_LEVELS; }
   get st() { return this.host.optState('rl'); }
 
-  stopAnim() {
+  curiosityRadius(eps = this.params.eps) {
+    return eps <= 0.15 ? 0.85 : eps <= 0.45 ? 1.75 : 2.85;
+  }
+
+  stopAnim(clearFx = false) {
     clearInterval(this.animTimer);
     this.animTimer = null;
     this.trainQueue = 0;
     this.trainTrail = null;
+    if (clearFx) {
+      cancelAnimationFrame(this.fxRaf);
+      this.fxRaf = null;
+      this.popups = [];
+      this.auraPulse = null;
+    }
+  }
+
+  ensureFxLoop() {
+    if (this.fxRaf) return;
+    const tick = () => {
+      const now = performance.now();
+      this.popups = this.popups.filter((p) => now - p.t0 < p.dur);
+      if (this.auraPulse && now - this.auraPulse.t0 >= this.auraPulse.dur) this.auraPulse = null;
+      this.draw();
+      if (this.popups.length || this.auraPulse) {
+        this.fxRaf = requestAnimationFrame(tick);
+      } else {
+        this.fxRaf = null;
+      }
+    };
+    this.fxRaf = requestAnimationFrame(tick);
+  }
+
+  spawnPopup(gx, gy, text, kind = 'bad', big = false) {
+    this.popups.push({ gx, gy, text, kind, big, t0: performance.now(), dur: 1150 });
+    this.ensureFxLoop();
+  }
+
+  previewParam(key, val) {
+    const { W, H } = parseGrid(this.lv);
+    if (key === 'mud' || key === 'wolf') {
+      const target = key === 'mud' ? 'M' : 'W';
+      const tiles = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (this.lv.grid[y][x] === target) tiles.push({ x, y });
+      const text = val < 0 ? `${val}` : '0';
+      const kind = val < 0 ? 'bad' : 'neutral';
+      const big = val <= -6;
+      const step = Math.max(1, Math.ceil(tiles.length / 4));
+      for (let i = 0; i < tiles.length; i += step) this.spawnPopup(tiles[i].x, tiles[i].y, text, kind, big);
+    } else if (key === 'eps') {
+      const lbl = val <= 0.15 ? 'Curiosità bassa' : val <= 0.45 ? 'Curiosità media' : 'Curiosità alta';
+      this.auraPulse = { radius: this.curiosityRadius(val), label: lbl, t0: performance.now(), dur: 1350 };
+      this.ensureFxLoop();
+    }
   }
 
   load(i) {
-    this.stopAnim();
+    this.stopAnim(true);
     this.li = i;
     this.lv = RL_LEVELS[i];
     this.params = { ...this.lv.defaults };
@@ -269,7 +343,7 @@ export class RLGame {
   }
 
   resetBrain() {
-    this.stopAnim();
+    this.stopAnim(true);
     this.agent = createAgent(this.lv);
     this.dogPos = parseGrid(this.lv).start;
     this.testRes = null;
@@ -303,11 +377,26 @@ export class RLGame {
       const col = ch === 'G' ? '#f5ca63' : ch === 'W' ? '#e05344' : '#fbf7ef';
       this.trainTrail = { path, col };
       this.dogPos = last;
+
+      // Visual reward/punishment popups for what happened during this episode
+      const mudStep = path.find((p) => this.lv.grid[p.y][p.x] === 'M');
+      if (mudStep) {
+        this.spawnPopup(mudStep.x, mudStep.y, this.params.mud < 0 ? `${this.params.mud}` : '0', this.params.mud < 0 ? 'bad' : 'neutral', this.params.mud <= -6);
+      }
+      const treatStep = this.treats.find((t) => path.some((p) => p.x === t.x && p.y === t.y));
+      if (treatStep) this.spawnPopup(treatStep.x, treatStep.y, '+3', 'good', false);
+      if (ch === 'W') {
+        this.spawnPopup(last.x, last.y, this.params.wolf < 0 ? `${this.params.wolf}` : '0', this.params.wolf < 0 ? 'bad' : 'neutral', this.params.wolf <= -5);
+      } else if (ch === 'G') {
+        this.spawnPopup(last.x, last.y, '+20', 'good', true);
+      }
+
       this.draw();
       this.renderStatus();
     };
     stepOne();
-    this.animTimer = setInterval(stepOne, 130);
+    // ~480ms per episode -> ~2.4s per 5-episode training burst so every trial is clear to follow
+    this.animTimer = setInterval(stepOne, 480);
   }
 
   runFinalTest() {
@@ -315,6 +404,7 @@ export class RLGame {
     const res = runGreedyPolicy(this.lv, this.agent);
     this.testRes = null;
     this.animPath = res.path;
+    const usedTreats = new Set();
     let step = 0;
     this.dogPos = res.path[0];
     this.draw();
@@ -333,9 +423,19 @@ export class RLGame {
         this.draw();
         return;
       }
-      this.dogPos = res.path[step];
+      const pos = res.path[step];
+      this.dogPos = pos;
+      const ch = this.lv.grid[pos.y][pos.x];
+      if (ch === 'M') this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `${this.params.mud}` : '0', this.params.mud < 0 ? 'bad' : 'neutral', this.params.mud <= -6);
+      if (ch === 'W') this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `${this.params.wolf}` : '0', this.params.wolf < 0 ? 'bad' : 'neutral', true);
+      if (ch === 'G') this.spawnPopup(pos.x, pos.y, '+20', 'good', true);
+      const tk = `${pos.x},${pos.y}`;
+      if (!usedTreats.has(tk) && this.treats.some((t) => t.x === pos.x && t.y === pos.y)) {
+        usedTreats.add(tk);
+        this.spawnPopup(pos.x, pos.y, '+3', 'good', false);
+      }
       this.draw();
-    }, 170);
+    }, 240);
   }
 
   onTapCanvas(e) {
@@ -351,7 +451,10 @@ export class RLGame {
     if (this.lv.grid[gy][gx] !== '.') return;
     const idx = this.treats.findIndex((t) => t.x === gx && t.y === gy);
     if (idx >= 0) this.treats.splice(idx, 1);
-    else if (this.treats.length < this.lv.treats) this.treats.push({ x: gx, y: gy });
+    else if (this.treats.length < this.lv.treats) {
+      this.treats.push({ x: gx, y: gy });
+      this.spawnPopup(gx, gy, '+3', 'good', false);
+    }
     this.draw();
     this.renderStatus();
   }
@@ -392,13 +495,13 @@ export class RLGame {
       ctx.fillStyle = '#3b2416'; ctx.fillRect(bx0, by0, bw, bh);
       ctx.fillStyle = '#8d6644'; ctx.fillRect(bx0 + 1, by0 + 1, bw - 2, bh - 2);
       ctx.fillStyle = '#b0865c'; ctx.fillRect(bx0 + 2, by0 + 1, bw - 4, 1);
-      // 4 wooden corner fence posts
       for (const [cxp, cyp] of [[bx0 - 1, by0 - 1], [bx0 + bw - 4, by0 - 1], [bx0 - 1, by0 + bh - 4], [bx0 + bw - 4, by0 + bh - 4]]) {
         ctx.fillStyle = '#2d1a0f'; ctx.fillRect(cxp, cyp, 5, 5);
         ctx.fillStyle = '#a67b51'; ctx.fillRect(cxp + 1, cyp + 1, 3, 3);
         ctx.fillStyle = '#d4ad7d'; ctx.fillRect(cxp + 1, cyp + 1, 2, 1);
       }
 
+      // Pass 1: Grass, flowers, start pen, and Q-value tints
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const ch = this.lv.grid[y][x];
@@ -406,10 +509,8 @@ export class RLGame {
           const cs = Math.ceil(cell * k);
           const seed = x * 13 + y * 29;
 
-          // Lush dappled alpine grass
           ctx.fillStyle = (x + y) % 2 === 0 ? '#81ba63' : '#74ad58';
           ctx.fillRect(px, py, cs, cs);
-          // Subtle grass blades & tiny meadow wildflowers on empty tiles
           if (ch === '.' || ch === 'G') {
             ctx.fillStyle = (x + y) % 2 === 0 ? '#6aa04e' : '#5f9446';
             const gx1 = px + 3 + (seed % Math.max(3, cs - 8));
@@ -424,8 +525,6 @@ export class RLGame {
               ctx.fillRect(px + cs - 5, py + 6, 1, 1);
             }
           }
-
-          // Cozy straw pen floor on Start tile
           if (ch === 'S') {
             ctx.fillStyle = '#7b5a3c'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             ctx.fillStyle = '#d8b56c'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
@@ -433,9 +532,7 @@ export class RLGame {
             ctx.fillStyle = '#c49d52';
             ctx.fillRect(px + 4, py + 5, 3, 1); ctx.fillRect(px + cs - 8, py + cs - 6, 3, 1);
           }
-
-          // Q-value heatmap tint
-          if (this.showQ && ch !== '#' && this.agent.episodes > 0) {
+          if (this.showQ && ch !== '#' && ch !== 'M' && this.agent.episodes > 0) {
             const maxQ = Math.max(...this.agent.Q[y * W + x]);
             if (goodPath.has(`${x},${y}`)) {
               ctx.fillStyle = 'rgba(245, 202, 99, 0.34)';
@@ -448,11 +545,22 @@ export class RLGame {
               ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             }
           }
+        }
+      }
+
+      // Pass 2: Seamless connected mud puddles (merges adjacent 'M' tiles into one big puddle!)
+      drawConnectedPuddles(ctx, this.lv.grid, 'M', 'mud', ox, oy, cell, k);
+
+      // Pass 3: Objects, treats, policy arrows, and subtle tile seams (skipped inside connected mud)
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const ch = this.lv.grid[y][x];
+          const px = Math.round((ox + x * cell) * k), py = Math.round((oy + y * cell) * k);
+          const cs = Math.ceil(cell * k);
+          const seed = x * 13 + y * 29;
 
           if (ch === '#') {
             drawRockTile(ctx, px, py, cs, seed);
-          } else if (ch === 'M') {
-            drawMudTile(ctx, px, py, cs, seed);
           } else if (ch === 'W') {
             ctx.fillStyle = 'rgba(184, 74, 58, 0.34)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
             const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
@@ -465,12 +573,10 @@ export class RLGame {
             drawDetailedSheep(ctx, cx, by, 'light', 'L', Math.max(0.58, cs / 34), '#d8604c');
           }
 
-          // Shaping treat (golden bone biscuit)
           if (this.treats.some((t) => t.x === x && t.y === y)) {
             drawBiscuit(ctx, px + Math.round(cs / 2), py + Math.round(cs / 2));
           }
 
-          // Explicit, bold learned policy arrow
           if (this.showQ && (ch === '.' || ch === 'S' || ch === 'M') && this.agent.episodes > 0) {
             const qs = this.agent.Q[y * W + x];
             if (Math.max(...qs) !== Math.min(...qs)) {
@@ -483,9 +589,10 @@ export class RLGame {
             }
           }
 
-          // Subtle pixel tile seam
+          // Subtle pixel tile seam (hidden between two connected mud tiles)
           ctx.fillStyle = 'rgba(34,49,58,0.14)';
-          ctx.fillRect(px, py, cs, 1); ctx.fillRect(px, py, 1, cs);
+          if (!(ch === 'M' && y > 0 && this.lv.grid[y - 1][x] === 'M')) ctx.fillRect(px, py, cs, 1);
+          if (!(ch === 'M' && x > 0 && this.lv.grid[y][x - 1] === 'M')) ctx.fillRect(px, py, 1, cs);
         }
       }
 
@@ -515,6 +622,25 @@ export class RLGame {
         drawDetailedDog(ctx, px, by, 'light', 'R', Math.max(0.58, (cell * k) / 34));
       }
     });
+
+    // Crisp vector-overlay FX (curiosity radius ring + rising reward/punishment popups)
+    const now = performance.now();
+    if (this.dogPos) {
+      const dcx = ox + (this.dogPos.x + 0.5) * cell;
+      const dcy = oy + (this.dogPos.y + 0.5) * cell;
+      if (this.auraPulse && now - this.auraPulse.t0 < this.auraPulse.dur) {
+        const t = (now - this.auraPulse.t0) / this.auraPulse.dur;
+        const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
+        const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
+        drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
+      } else if (!this.animTimer) {
+        // Persistent subtle curiosity radius around the dog so you always feel its exploration reach
+        drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
+      }
+    }
+    if (this.popups.length) {
+      drawFloatingPopups(ctx, this.popups, now, ox, oy, cell);
+    }
   }
 
   renderStatus() {
@@ -527,7 +653,8 @@ export class RLGame {
       box.innerHTML = `<div class="o-hint"><span>Episodi: ${this.agent.episodes}${tInfo}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
     } else {
       const r = this.testRes;
-      const msg = r.pass ? `Arrivato in ${r.steps} passi!`
+      const msg = r.pass
+        ? (r.stars === 3 ? `Percorso ottimo in ${r.steps} passi!` : `Arrivato in ${r.steps} passi (minimo: ${r.opt})!`)
         : r.wolfHit ? 'Il cane è finito dal lupo! Aumenta la penalità lupo.'
           : r.mudHits > 0 ? 'È passato nel fango! Aumenta la penalità fango.'
             : 'Non ha ancora trovato la pecora: addestra di più o alza la curiosità.';
@@ -568,12 +695,19 @@ export class RLGame {
     this.canvas = this.mount.querySelector('#rl-canvas');
     this.canvas.addEventListener('pointerdown', (e) => this.onTapCanvas(e));
     this.mount.querySelectorAll('.rl-pill').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.k, val = Number(b.dataset.v);
       this.stopAnim();
       this.dogPos = parseGrid(this.lv).start;
-      this.params[b.dataset.k] = Number(b.dataset.v);
-      this.render();
+      this.params[key] = val;
+      this.mount.querySelectorAll(`.rl-pill[data-k="${key}"]`).forEach((p) => p.classList.toggle('on', Number(p.dataset.v) === val));
+      this.previewParam(key, val);
+      this.draw();
     }));
-    this.mount.querySelector('#rl-qtoggle').addEventListener('click', () => { this.showQ = !this.showQ; this.render(); });
+    this.mount.querySelector('#rl-qtoggle').addEventListener('click', () => {
+      this.showQ = !this.showQ;
+      this.mount.querySelector('#rl-qtoggle').textContent = this.showQ ? 'Frecce: SI' : 'Frecce: NO';
+      this.draw();
+    });
     this.mount.querySelector('#rl-reset').addEventListener('click', () => this.resetBrain());
     this.mount.querySelector('#rl-train').addEventListener('click', () => this.train(5));
     this.mount.querySelector('#rl-test').addEventListener('click', () => this.runFinalTest());
