@@ -191,7 +191,7 @@ export const CONFIG = {
     // Pay for a passed level: from MIN_PAY at the pass mark up to MAX_PAY at the true fences' score.
     MIN_PAY: 4,
     MAX_PAY: 10,
-    REPLAY_FACTOR: 0.5,
+    REPLAY_FACTOR: 0,
     ENDLESS_PAY: 6,
     // Eating animation (wrong animals walk to a tree and eat it), ms.
     EAT_MS: 1600,
@@ -200,15 +200,15 @@ export const CONFIG = {
   HERD: {
     UNLOCK_COST: 300,
     PAY: [10, 7, 4],
-    REPLAY_FACTOR: 0.5,
+    REPLAY_FACTOR: 0,
     GATHER_MS: 1200,
   },
 
   // La piazza: IA o no? (lesson 1), open from the start. Untimed, 4 rounds of 10 cards;
-  // PASS right answers pass; coins = right answers (half on a replay).
-  QUIZ: { CARDS: 10, PASS: 6, REPLAY_FACTOR: 0.5 },
+  // PASS right answers pass; coins = right answers on first completion (replays can improve stars without extra coins).
+  QUIZ: { CARDS: 10, PASS: 6, REPLAY_FACTOR: 0 },
   // Il bosco: 3 playable options (Interactive KNN Trainer, Truffle-Dog RL, Visual Neural Net).
-  FOREST: { UNLOCK_COST: 400, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0.5 },
+  FOREST: { UNLOCK_COST: 400, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0 },
 
   // ---------------------------------------------------------------- leaderboard
   // Leave empty to use the local stub. See SUPABASE_SETUP.md.

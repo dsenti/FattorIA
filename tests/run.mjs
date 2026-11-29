@@ -861,6 +861,18 @@ test('progression: levels require passing every previous level (unless unlocked 
   assert.equal(Q.levelOpen(qst, 1, ROUNDS, false), true);
 });
 
+test('replays: passing an already-completed level awards 0 coins (no coin farming on Cerca/Prova)', () => {
+  assert.equal(CONFIG.ORCHARD.REPLAY_FACTOR, 0);
+  assert.equal(CONFIG.HERD.REPLAY_FACTOR, 0);
+  assert.equal(CONFIG.QUIZ.REPLAY_FACTOR, 0);
+  assert.equal(CONFIG.FOREST.REPLAY_FACTOR, 0);
+  assert.ok(O.payFor(ORCHARD_LEVELS[0], 1, 1, false) > 0, 'orchard first pass pays');
+  assert.equal(O.payFor(ORCHARD_LEVELS[0], 1, 1, true), 0, 'orchard replay pays 0');
+  assert.ok(O.payFor({ ...ORCHARD_LEVELS[0], endless: true }, 1, 1, true) > 0, 'orchard endless still pays');
+  assert.ok(Q.payFor(10, false) > 0, 'quiz first pass pays');
+  assert.equal(Q.payFor(10, true), 0, 'quiz replay pays 0');
+});
+
 test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.js caches every JS file', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const emoji = /\p{Extended_Pictographic}/u;

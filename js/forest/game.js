@@ -114,10 +114,13 @@ export class ForestGame {
 
   recordPass(optId, lvId, stars, coins) {
     const ost = this.optState(optId);
-    if (!ost.passed.includes(lvId)) ost.passed.push(lvId);
+    const first = !ost.passed.includes(lvId);
+    if (first) ost.passed.push(lvId);
     ost.stars[lvId] = Math.max(ost.stars[lvId] || 0, stars);
+    const earned = first ? coins : 0;
     this.app.save();
-    if (coins > 0) this.app.earn({ coins });
+    if (earned > 0) this.app.earn({ coins: earned });
+    return earned;
   }
 
   openLevels() {

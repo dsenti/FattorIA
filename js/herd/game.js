@@ -111,10 +111,13 @@ export class HerdGame {
 
   recordPass(optId, lvId, stars, coins) {
     const st = this.optState(optId);
-    if (!st.passed.includes(lvId)) st.passed.push(lvId);
+    const first = !st.passed.includes(lvId);
+    if (first) st.passed.push(lvId);
     st.stars[lvId] = Math.max(st.stars[lvId] || 0, stars);
+    const earned = first ? coins : 0;
     this.app.save();
-    if (coins > 0) this.app.earn({ coins });
+    if (earned > 0) this.app.earn({ coins: earned });
+    return earned;
   }
 
   openLevels() {
