@@ -476,13 +476,14 @@ export function drawFloatingPopups(ctx, popups, now, ox, oy, cell) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  const cw = ctx.canvas.clientWidth || 320;
   for (const p of popups) {
     const t = Math.min(1, (now - p.t0) / p.dur);
     if (t >= 1) continue;
     const ease = 1 - (1 - t) * (1 - t);
     const alpha = t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3);
-    const x = ox + (p.gx + 0.5) * cell;
-    const y = oy + (p.gy + 0.32) * cell - ease * 26;
+    const x = Math.max(38, Math.min(cw - 46, ox + (p.gx + 0.5) * cell));
+    const y = Math.max(14, oy + (p.gy + 0.32) * cell - ease * 26);
     const big = p.big ? 16 : 13.5;
     ctx.globalAlpha = alpha;
     ctx.font = `700 ${big}px "Chakra Petch", system-ui, sans-serif`;
@@ -500,8 +501,11 @@ export function drawFloatingPopups(ctx, popups, now, ox, oy, cell) {
 }
 
 // Cute autonomous farm robot leading a lost fluffy sheep on a leash!
-// Centered horizontally at cx, standing on ground baseline by.
-export function drawRobotWithSheep(ctx, cx, by, dir = 'R', sc = 1) {
+// Supports visual failure states during Prova:
+//   state.muddy      -> sheep & robot turn muddy brown with splashes + sad amber eyes
+//   state.wolfCaught -> sheep disappears (eaten by wolf!), snapped empty leash + red X visor eyes
+export function drawRobotWithSheep(ctx, cx, by, dir = 'R', sc = 1, state = {}) {
+  const { muddy = false, wolfCaught = false } = state;
   const s = (v) => Math.round(v * sc);
   const fl = dir === 'L' ? -1 : 1;
   const px = (x, y, w, h) => {
@@ -511,70 +515,126 @@ export function drawRobotWithSheep(ctx, cx, by, dir = 'R', sc = 1) {
     ctx.fillRect(fl < 0 ? rx - rw : rx, Math.round(by + y * sc), rw, rh);
   };
 
-  // Soft ground shadow under sheep + robot
+  // Soft ground shadow
   ctx.fillStyle = 'rgba(20, 35, 28, 0.34)';
-  px(-12, -1, 24, 2);
+  px(wolfCaught ? 0 : -12, -1, wolfCaught ? 13 : 24, 2);
 
-  // ---- Trailing lost sheep (left side, x = -13..-2) ----
-  // Little legs
-  ctx.fillStyle = '#22313a';
-  px(-11, -3, 2, 3); px(-7, -3, 2, 3);
-  // Fluffy wool outline & body
-  ctx.fillStyle = '#22313a';
-  px(-13, -10, 10, 7); px(-12, -11, 8, 9);
-  ctx.fillStyle = '#d8e0e4';
-  px(-12, -9, 8, 5);
-  ctx.fillStyle = '#fbf7ef';
-  px(-12, -10, 7, 4); px(-11, -11, 5, 2);
-  ctx.fillStyle = '#ffffff';
-  px(-10, -10, 4, 1);
-  // Cute dark head looking eagerly toward robot + red collar
-  ctx.fillStyle = '#22313a';
-  px(-5, -10, 4, 4); px(-6, -9, 2, 2);
-  ctx.fillStyle = '#fbf7ef';
-  px(-3, -9, 1, 1);
-  ctx.fillStyle = '#e05344';
-  px(-5, -6, 3, 2);
+  if (wolfCaught) {
+    // Sheep was caught by the wolf! Snapped slack leash + 2 stray wool tufts left behind
+    ctx.fillStyle = '#fbf7ef';
+    px(-9, -4, 3, 2); px(-5, -2, 2, 2);
+    ctx.fillStyle = '#d8e0e4';
+    px(-8, -3, 2, 1);
+    ctx.fillStyle = '#3b2416';
+    px(-2, -4, 4, 2); px(0, -6, 2, 2);
+    ctx.fillStyle = '#f5ca63';
+    px(-2, -4, 3, 1); px(0, -6, 2, 1);
+  } else {
+    // ---- Trailing lost sheep (left side, x = -13..-2) ----
+    ctx.fillStyle = muddy ? '#362013' : '#22313a';
+    px(-11, -3, 2, 3); px(-7, -3, 2, 3);
+    // Fluffy wool outline & body (turns muddy brown if it walked through mud!)
+    ctx.fillStyle = '#22313a';
+    px(-13, -10, 10, 7); px(-12, -11, 8, 9);
+    ctx.fillStyle = muddy ? '#52341f' : '#d8e0e4';
+    px(-12, -9, 8, 5);
+    ctx.fillStyle = muddy ? '#7b5334' : '#fbf7ef';
+    px(-12, -10, 7, 4); px(-11, -11, 5, 2);
+    ctx.fillStyle = muddy ? '#9e7450' : '#ffffff';
+    px(-10, -10, 4, 1);
+    if (muddy) {
+      // Extra dark mud drips on the wool & legs
+      ctx.fillStyle = '#3d2415';
+      px(-11, -6, 3, 2); px(-7, -8, 2, 2); px(-12, -8, 2, 1);
+    }
+    // Cute dark head looking eagerly toward robot + red collar
+    ctx.fillStyle = '#22313a';
+    px(-5, -10, 4, 4); px(-6, -9, 2, 2);
+    ctx.fillStyle = muddy ? '#f5ca63' : '#fbf7ef';
+    px(-3, -9, 1, 1);
+    ctx.fillStyle = '#e05344';
+    px(-5, -6, 3, 2);
 
-  // ---- Taut rope leash connecting sheep collar to robot back ----
-  ctx.fillStyle = '#3b2416';
-  px(-2, -6, 5, 2);
-  ctx.fillStyle = '#f5ca63';
-  px(-2, -6, 2, 1); px(0, -5, 2, 1); px(1, -6, 2, 1);
+    // ---- Taut rope leash connecting sheep collar to robot back ----
+    ctx.fillStyle = '#3b2416';
+    px(-2, -6, 5, 2);
+    ctx.fillStyle = muddy ? '#9e7450' : '#f5ca63';
+    px(-2, -6, 2, 1); px(0, -5, 2, 1); px(1, -6, 2, 1);
+  }
 
   // ---- Cute little autonomous farm robot (right side, x = +2..+12) ----
-  // Chunky dark rubber treads + wheel hubs
-  ctx.fillStyle = '#1e282e';
+  // Chunky dark rubber treads + wheel hubs (mud-caked if muddy)
+  ctx.fillStyle = muddy ? '#362013' : '#1e282e';
   px(2, -3, 10, 3);
-  ctx.fillStyle = '#6f858f';
+  ctx.fillStyle = muddy ? '#8a6242' : '#6f858f';
   px(3, -2, 2, 1); px(6, -2, 2, 1); px(9, -2, 2, 1);
   // Rounded retro farm-bot chassis
   ctx.fillStyle = '#1e282e';
   px(2, -12, 10, 9); px(3, -13, 8, 11);
-  // Cozy teal lower bumper + cream body
-  ctx.fillStyle = '#4f8f99';
+  // Lower bumper + body (splattered brown if muddy)
+  ctx.fillStyle = muddy ? '#5e3d25' : '#4f8f99';
   px(3, -6, 8, 3);
-  ctx.fillStyle = '#f4ecd8';
+  ctx.fillStyle = muddy ? '#9c7350' : '#f4ecd8';
   px(3, -12, 8, 6);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = muddy ? '#c29c78' : '#ffffff';
   px(4, -12, 6, 1);
+  if (muddy) {
+    ctx.fillStyle = '#4c301c';
+    px(3, -7, 3, 2); px(8, -6, 3, 2); px(4, -12, 2, 1);
+  }
   // Little red leash hook on back
   ctx.fillStyle = '#e05344';
   px(2, -7, 1, 2);
-  // Glowing visor screen + two happy cyan pixel eyes!
+  // Visor screen + expressive eyes
   ctx.fillStyle = '#1c2b33';
   px(4, -11, 7, 4);
-  ctx.fillStyle = '#6ee3f5';
-  px(5, -10, 2, 2); px(8, -10, 2, 2);
-  ctx.fillStyle = '#ffffff';
-  px(5, -10, 1, 1); px(8, -10, 1, 1);
-  // Cute top antenna + golden beacon bobble
+  if (wolfCaught) {
+    // Shocked red alarm eyes!
+    ctx.fillStyle = '#ff5244';
+    px(5, -10, 2, 2); px(8, -10, 2, 2);
+    ctx.fillStyle = '#ffd0c8';
+    px(5, -10, 1, 1); px(9, -9, 1, 1);
+  } else if (muddy) {
+    // Squinting sad amber eyes
+    ctx.fillStyle = '#f5a643';
+    px(5, -9, 2, 1); px(8, -9, 2, 1);
+    ctx.fillStyle = '#ffe5a8';
+    px(5, -10, 1, 1); px(9, -10, 1, 1);
+  } else {
+    // Happy glowing cyan pixel eyes
+    ctx.fillStyle = '#6ee3f5';
+    px(5, -10, 2, 2); px(8, -10, 2, 2);
+    ctx.fillStyle = '#ffffff';
+    px(5, -10, 1, 1); px(8, -10, 1, 1);
+  }
+  // Top antenna + beacon bobble (flashes red on danger)
   ctx.fillStyle = '#22313a';
   px(6, -15, 2, 2);
-  ctx.fillStyle = '#f5ca63';
+  ctx.fillStyle = wolfCaught ? '#e05344' : '#f5ca63';
   px(5, -17, 4, 2);
-  ctx.fillStyle = '#ff6454';
+  ctx.fillStyle = wolfCaught ? '#ff988a' : '#ff6454';
   px(6, -17, 2, 1);
+}
+
+// Crisp red circular X punishment badge drawn in CSS pixel space over failed tiles / agent.
+export function drawFailBadge(ctx, cx, cy, r = 9) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#e0483a';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#1e282e';
+  ctx.stroke();
+  ctx.strokeStyle = '#fbf7ef';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  const d = r * 0.44;
+  ctx.beginPath();
+  ctx.moveTo(cx - d, cy - d); ctx.lineTo(cx + d, cy + d);
+  ctx.moveTo(cx + d, cy - d); ctx.lineTo(cx - d, cy + d);
+  ctx.stroke();
+  ctx.restore();
 }
 
 // Cozy alpine wooden barn (ovile) with the herd of sheep peeking out waiting at home!

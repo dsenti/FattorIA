@@ -4,7 +4,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
-import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups, drawRobotWithSheep, drawBarnWithHerd } from './art.js';
+import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups, drawRobotWithSheep, drawBarnWithHerd, drawFailBadge } from './art.js';
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Robot pastore</h2>' +
@@ -268,6 +268,9 @@ export class RLGame {
     this.popups = [];
     this.auraPulse = null;
     this.dogDir = 'R';
+    this.muddy = false;
+    this.wolfCaught = false;
+    this.failMarks = [];
   }
 
   get levels() { return RL_LEVELS; }
@@ -275,6 +278,12 @@ export class RLGame {
 
   curiosityRadius(eps = this.params.eps) {
     return eps <= 0.15 ? 0.85 : eps <= 0.45 ? 1.75 : 2.85;
+  }
+
+  clearFailState() {
+    this.muddy = false;
+    this.wolfCaught = false;
+    this.failMarks = [];
   }
 
   stopAnim(clearFx = false) {
@@ -331,6 +340,7 @@ export class RLGame {
 
   load(i) {
     this.stopAnim(true);
+    this.clearFailState();
     this.li = i;
     this.lv = RL_LEVELS[i];
     this.params = { ...this.lv.defaults };
@@ -345,6 +355,7 @@ export class RLGame {
 
   resetBrain() {
     this.stopAnim(true);
+    this.clearFailState();
     this.agent = createAgent(this.lv);
     this.dogPos = parseGrid(this.lv).start;
     this.dogDir = 'R';
@@ -356,6 +367,7 @@ export class RLGame {
 
   train(n) {
     this.testRes = null;
+    this.clearFailState();
     // Queue additional episodes if a training animation is already running
     if (this.trainQueue > 0 && this.animTimer) {
       this.trainQueue += n;
@@ -407,6 +419,7 @@ export class RLGame {
 
   runFinalTest() {
     this.stopAnim();
+    this.clearFailState();
     const res = runGreedyPolicy(this.lv, this.agent);
     this.testRes = null;
     this.animPath = res.path;
@@ -436,9 +449,23 @@ export class RLGame {
       else if (pos.x > prev.x) this.dogDir = 'R';
       this.dogPos = pos;
       const ch = this.lv.grid[pos.y][pos.x];
-      if (ch === 'M') this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `${this.params.mud}` : '0', this.params.mud < 0 ? 'bad' : 'neutral', this.params.mud <= -6);
-      if (ch === 'W') this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `${this.params.wolf}` : '0', this.params.wolf < 0 ? 'bad' : 'neutral', true);
-      if (ch === 'G') this.spawnPopup(pos.x, pos.y, '+20', 'good', true);
+      if (ch === 'M') {
+        this.muddy = true;
+        if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
+        this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `✕ ${this.params.mud}` : '✕ Fango!', 'bad', true);
+      }
+      if (ch === 'W') {
+        this.wolfCaught = true;
+        if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
+        this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `✕ ${this.params.wolf}` : '✕ Lupo!', 'bad', true);
+      }
+      if (ch === 'G') {
+        if (this.muddy) {
+          this.spawnPopup(pos.x, pos.y, '✕ Sporco!', 'bad', true);
+        } else {
+          this.spawnPopup(pos.x, pos.y, '+20', 'good', true);
+        }
+      }
       const tk = `${pos.x},${pos.y}`;
       if (!usedTreats.has(tk) && this.treats.some((t) => t.x === pos.x && t.y === pos.y)) {
         usedTreats.add(tk);
@@ -625,11 +652,14 @@ export class RLGame {
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
         const by = Math.round((oy + (this.dogPos.y + 0.86) * cell) * k);
-        drawRobotWithSheep(ctx, px, by, this.dogDir || 'R', Math.max(0.68, (cell * k) / 31));
+        drawRobotWithSheep(ctx, px, by, this.dogDir || 'R', Math.max(0.68, (cell * k) / 31), {
+          muddy: this.muddy,
+          wolfCaught: this.wolfCaught,
+        });
       }
     });
 
-    // Crisp vector-overlay FX (curiosity radius ring + rising reward/punishment popups)
+    // Crisp vector-overlay FX (curiosity radius ring, red X fail badges, rising popups)
     const now = performance.now();
     if (this.dogPos) {
       const dcx = ox + (this.dogPos.x + 0.5) * cell;
@@ -639,9 +669,20 @@ export class RLGame {
         const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
         const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
         drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
-      } else if (!this.animTimer) {
+      } else if (!this.animTimer && !this.muddy && !this.wolfCaught) {
         // Persistent subtle curiosity radius around the robot so you always feel its exploration reach
         drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
+      }
+    }
+    // Persistent red X punishment badges on mud/wolf tiles stepped on during Prova
+    for (const m of this.failMarks) {
+      drawFailBadge(ctx, ox + (m.x + 0.78) * cell, oy + (m.y + 0.22) * cell, Math.max(7, cell * 0.17));
+    }
+    // Prominent red X badge over the agent/barn when Prova failed due to mud or wolf
+    if ((this.muddy || this.wolfCaught) && this.dogPos) {
+      const alreadyMarked = this.failMarks.some((m) => m.x === this.dogPos.x && m.y === this.dogPos.y);
+      if (!alreadyMarked) {
+        drawFailBadge(ctx, ox + (this.dogPos.x + 0.78) * cell, oy + (this.dogPos.y + 0.22) * cell, Math.max(8, cell * 0.2));
       }
     }
     if (this.popups.length) {
@@ -661,9 +702,9 @@ export class RLGame {
       const r = this.testRes;
       const msg = r.pass
         ? (r.stars === 3 ? `Percorso ottimo: all'ovile in ${r.steps} passi!` : `All'ovile in ${r.steps} passi (minimo: ${r.opt})!`)
-        : r.wolfHit ? 'Ha incrociato il lupo! Aumenta la penalità lupo per salvare la pecora.'
-          : r.mudHits > 0 ? 'È passato nel fango! Aumenta la penalità fango.'
-            : 'Non ha ancora raggiunto l\'ovile: addestra di più o alza la curiosità.';
+        : r.wolfHit ? '<b style="color:#c93f32">✕</b> Il lupo ha preso la pecora! Aumenta la penalità lupo.'
+          : r.mudHits > 0 ? '<b style="color:#c93f32">✕</b> Arrivato sporco di fango! Aumenta la penalità fango.'
+            : '<b style="color:#c93f32">✕</b> Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.';
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
@@ -703,6 +744,7 @@ export class RLGame {
     this.mount.querySelectorAll('.rl-pill').forEach((b) => b.addEventListener('click', () => {
       const key = b.dataset.k, val = Number(b.dataset.v);
       this.stopAnim();
+      this.clearFailState();
       this.dogPos = parseGrid(this.lv).start;
       this.dogDir = 'R';
       this.params[key] = val;
