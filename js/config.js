@@ -12,6 +12,10 @@ export const CONFIG = {
   // station, Lo smistamento and Il laboratorio (see js/debug.js). Those coins don't count for the leaderboard.
   DEBUG_COINS_BUTTON: true,
 
+  // Strict sequential level progression: players can only advance to level N+1 after passing level N.
+  // Always active in normal play; kept inactive in debug/test mode until ready to activate.
+  ENFORCE_LOCK_IN_DEBUG: false,
+
   // Bump when the saved-state format changes in an incompatible way.
   STORAGE_KEY: 'fateai-valle-v1',
 

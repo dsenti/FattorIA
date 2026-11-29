@@ -139,5 +139,5 @@ export function lineHandles(f) {
 }
 
 export function levelOpen(lab, i, levels, unlockAll = false) {
-  return unlockAll || i === 0 || lab.passed.includes(levels[i - 1].id) || lab.passed.includes(levels[i].id);
+  return unlockAll || i === 0 || levels.slice(0, i).every((l) => lab.passed.includes(l.id));
 }

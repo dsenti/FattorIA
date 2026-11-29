@@ -62,5 +62,5 @@ export function payFor(right, replay) {
 }
 
 export function levelOpen(st, i, levels, unlockAll = false) {
-  return unlockAll || i === 0 || st.passed.includes(levels[i - 1].id) || st.passed.includes(levels[i].id);
+  return unlockAll || i === 0 || levels.slice(0, i).every((l) => st.passed.includes(l.id));
 }

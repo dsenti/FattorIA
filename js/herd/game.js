@@ -35,7 +35,7 @@ export class HerdGame {
   }
 
   get herd() { return this.app.getState().herd; }
-  get unlockAll() { return !!this.app.getState().testMode; }
+  get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
   get activeOpt() { return HERD_OPTIONS[this.herd.option] ? this.herd.option : 'bias'; }
   currentSub() { return this.sub[this.activeOpt]; }
 
@@ -43,6 +43,12 @@ export class HerdGame {
     if (!this.herd.options) this.herd.options = {};
     if (!this.herd.options[id]) this.herd.options[id] = { passed: [], stars: {}, current: null };
     return this.herd.options[id];
+  }
+
+  isLevelOpen(id, i) {
+    const levels = HERD_OPTIONS[id].levels;
+    const st = this.optState(id);
+    return this.unlockAll || i === 0 || levels.slice(0, i).every((l) => st.passed.includes(l.id));
   }
 
   helpHTML() { return helpHTML(this.activeOpt); }
@@ -92,8 +98,7 @@ export class HerdGame {
     const id = this.activeOpt;
     const levels = HERD_OPTIONS[id].levels;
     const st = this.optState(id);
-    const open = this.unlockAll || i === 0 || st.passed.includes(levels[i - 1].id) || st.passed.includes(levels[i].id);
-    if (!open) i = Math.max(0, levels.findIndex((l) => !st.passed.includes(l.id)));
+    if (!this.isLevelOpen(id, i)) i = Math.max(0, levels.findIndex((l) => !st.passed.includes(l.id)));
     st.current = levels[i].id;
     this.app.save();
     this.currentSub().load(i);
@@ -120,7 +125,7 @@ export class HerdGame {
     this.app.openSheet(`Il pascolo · ${opt.label}`, (body) => {
       let html = '<div class="s-levels-grid">';
       opt.levels.forEach((lv, i) => {
-        const open = this.unlockAll || i === 0 || st.passed.includes(opt.levels[i - 1].id) || st.passed.includes(lv.id);
+        const open = this.isLevelOpen(id, i);
         const s = st.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +

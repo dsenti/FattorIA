@@ -818,6 +818,28 @@ test('saves: multi-option Herd & Forest + testMode sanitize cleanly', () => {
   assert.deepEqual(f.options.net.passed, ['n_xor']);
 });
 
+test('progression: levels require passing every previous level (unless unlocked in debug)', () => {
+  assert.equal(CONFIG.ENFORCE_LOCK_IN_DEBUG, false, 'debug mode stays unlocked until activated');
+  // Orchard: level 0 open, level 1 locked until 0 passed; passing level 2 out-of-order does not unlock 1 or 2
+  const lab = { passed: [ORCHARD_LEVELS[2].id] };
+  assert.equal(O.levelOpen(lab, 0, ORCHARD_LEVELS, false), true);
+  assert.equal(O.levelOpen(lab, 1, ORCHARD_LEVELS, false), false);
+  assert.equal(O.levelOpen(lab, 2, ORCHARD_LEVELS, false), false);
+  assert.equal(O.levelOpen(lab, 2, ORCHARD_LEVELS, true), true, 'debug unlock opens all');
+  lab.passed.push(ORCHARD_LEVELS[0].id);
+  assert.equal(O.levelOpen(lab, 1, ORCHARD_LEVELS, false), true);
+  assert.equal(O.levelOpen(lab, 2, ORCHARD_LEVELS, false), false);
+  lab.passed.push(ORCHARD_LEVELS[1].id);
+  assert.equal(O.levelOpen(lab, 2, ORCHARD_LEVELS, false), true);
+  // Quiz rounds: strictly sequential
+  const qst = { passed: [ROUNDS[2].id] };
+  assert.equal(Q.levelOpen(qst, 0, ROUNDS, false), true);
+  assert.equal(Q.levelOpen(qst, 1, ROUNDS, false), false);
+  assert.equal(Q.levelOpen(qst, 2, ROUNDS, false), false);
+  qst.passed.push(ROUNDS[0].id);
+  assert.equal(Q.levelOpen(qst, 1, ROUNDS, false), true);
+});
+
 test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.js caches every JS file', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const emoji = /\p{Extended_Pictographic}/u;

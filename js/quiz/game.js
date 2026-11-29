@@ -47,7 +47,7 @@ export class QuizGame {
   }
 
   get st() { return this.app.getState().quiz; }
-  get unlockAll() { return !!this.app.getState().testMode; }
+  get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
 
   show() {
     this.active = true;

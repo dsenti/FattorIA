@@ -208,6 +208,7 @@ function earn({ coins }) {
 }
 const sheetApp = {
   getState: () => state,
+  unlockAllLevels: () => !!state.testMode && !CONFIG.ENFORCE_LOCK_IN_DEBUG,
   save,
   earn,
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),

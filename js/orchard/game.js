@@ -54,7 +54,7 @@ export class OrchardGame {
   }
 
   get lab() { return this.app.getState().lab; }
-  get unlockAll() { return !!this.app.getState().testMode; }
+  get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
 
   show() {
     this.active = true;
@@ -87,9 +87,13 @@ export class OrchardGame {
   }
 
   goNext() {
-    if (this.endlessN > 0) { this.loadEndless(this.endlessN + 1); return; }
+    if (this.endlessN > 0) {
+      if (this.outcome && this.outcome.pass) this.loadEndless(this.endlessN + 1);
+      return;
+    }
+    if (!this.unlockAll && !this.lab.passed.includes(this.lv.id)) return;
     if (this.li < ORCHARD_LEVELS.length - 1) this.load(this.li + 1);
-    else this.loadEndless(1);
+    else if (this.unlockAll || ORCHARD_LEVELS.every((l) => this.lab.passed.includes(l.id))) this.loadEndless(1);
   }
 
   load(i) {

@@ -35,7 +35,7 @@ export class ForestGame {
   }
 
   get st() { return this.app.getState().forest; }
-  get unlockAll() { return !!this.app.getState().testMode; }
+  get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
   get activeOpt() { return FOREST_OPTIONS[this.st.option] ? this.st.option : 'knn'; }
   currentSub() { return this.sub[this.activeOpt]; }
 
@@ -43,6 +43,12 @@ export class ForestGame {
     if (!this.st.options) this.st.options = {};
     if (!this.st.options[id]) this.st.options[id] = { passed: [], stars: {}, current: null };
     return this.st.options[id];
+  }
+
+  isLevelOpen(id, i) {
+    const levels = FOREST_OPTIONS[id].levels;
+    const ost = this.optState(id);
+    return this.unlockAll || i === 0 || levels.slice(0, i).every((l) => ost.passed.includes(l.id));
   }
 
   helpHTML() { return helpHTML(this.activeOpt); }
@@ -95,8 +101,7 @@ export class ForestGame {
     const id = this.activeOpt;
     const levels = FOREST_OPTIONS[id].levels;
     const ost = this.optState(id);
-    const open = this.unlockAll || i === 0 || ost.passed.includes(levels[i - 1].id) || ost.passed.includes(levels[i].id);
-    if (!open) i = Math.max(0, levels.findIndex((l) => !ost.passed.includes(l.id)));
+    if (!this.isLevelOpen(id, i)) i = Math.max(0, levels.findIndex((l) => !ost.passed.includes(l.id)));
     ost.current = levels[i].id;
     this.app.save();
     this.currentSub().load(i);
@@ -123,7 +128,7 @@ export class ForestGame {
     this.app.openSheet(`Il bosco · ${opt.label}`, (body) => {
       let html = '<div class="s-levels-grid">';
       opt.levels.forEach((lv, i) => {
-        const open = this.unlockAll || i === 0 || ost.passed.includes(opt.levels[i - 1].id) || ost.passed.includes(lv.id);
+        const open = this.isLevelOpen(id, i);
         const s = ost.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
