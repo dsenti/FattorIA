@@ -501,11 +501,12 @@ export function drawFloatingPopups(ctx, popups, now, ox, oy, cell) {
 }
 
 // Cute autonomous farm robot leading a lost fluffy sheep on a leash!
-// Supports visual failure states during Prova:
+// Supports visual states during Prova:
 //   state.muddy      -> sheep & robot turn muddy brown with splashes + sad amber eyes
-//   state.wolfCaught -> sheep disappears (eaten by wolf!), snapped empty leash + red X visor eyes
+//   state.wolfCaught -> sheep disappears (eaten by wolf!), snapped empty leash + red alarm eyes
+//   state.delivered  -> sheep is safely inside the barn; robot stands solo & cheering next to barn!
 export function drawRobotWithSheep(ctx, cx, by, dir = 'R', sc = 1, state = {}) {
-  const { muddy = false, wolfCaught = false } = state;
+  const { muddy = false, wolfCaught = false, delivered = false } = state;
   const s = (v) => Math.round(v * sc);
   const fl = dir === 'L' ? -1 : 1;
   const px = (x, y, w, h) => {
@@ -514,6 +515,38 @@ export function drawRobotWithSheep(ctx, cx, by, dir = 'R', sc = 1, state = {}) {
     const rh = Math.max(1, s(h));
     ctx.fillRect(fl < 0 ? rx - rw : rx, Math.round(by + y * sc), rw, rh);
   };
+
+  if (delivered) {
+    // Happy little solo robot cheering next to the barn! (centered around x = -5..+5)
+    ctx.fillStyle = 'rgba(20, 35, 28, 0.34)';
+    px(-5, -1, 10, 2);
+    // Treads
+    ctx.fillStyle = '#1e282e'; px(-5, -3, 10, 3);
+    ctx.fillStyle = '#6f858f'; px(-4, -2, 2, 1); px(-1, -2, 2, 1); px(2, -2, 2, 1);
+    // Raised little cheering arms!
+    ctx.fillStyle = '#1e282e';
+    px(-7, -11, 2, 4); px(5, -11, 2, 4);
+    ctx.fillStyle = '#f5ca63';
+    px(-7, -12, 2, 2); px(5, -12, 2, 2);
+    // Rounded chassis
+    ctx.fillStyle = '#1e282e'; px(-5, -12, 10, 9); px(-4, -13, 8, 11);
+    ctx.fillStyle = '#4f8f99'; px(-4, -6, 8, 3);
+    ctx.fillStyle = '#f4ecd8'; px(-4, -12, 8, 6);
+    ctx.fillStyle = '#ffffff'; px(-3, -12, 6, 1);
+    // Visor with happy ^ ^ eyes!
+    ctx.fillStyle = '#1c2b33'; px(-3, -11, 7, 4);
+    ctx.fillStyle = '#6ee3f5';
+    px(-2, -10, 2, 1); px(-3, -9, 1, 1); px(0, -9, 1, 1);
+    px(1, -10, 2, 1); px(1, -9, 1, 1); px(3, -9, 1, 1);
+    ctx.fillStyle = '#ffffff';
+    px(-2, -10, 1, 1); px(2, -10, 1, 1);
+    // Antenna glowing green-gold + tiny celebration sparkle!
+    ctx.fillStyle = '#22313a'; px(-1, -15, 2, 2);
+    ctx.fillStyle = '#6be07d'; px(-2, -17, 4, 2);
+    ctx.fillStyle = '#fff5cc'; px(-1, -17, 2, 1);
+    ctx.fillStyle = '#f5ca63'; px(-6, -15, 1, 1); px(6, -15, 1, 1);
+    return;
+  }
 
   // Soft ground shadow
   ctx.fillStyle = 'rgba(20, 35, 28, 0.34)';
@@ -638,7 +671,8 @@ export function drawFailBadge(ctx, cx, cy, r = 9) {
 }
 
 // Cozy alpine wooden barn (ovile) with the herd of sheep peeking out waiting at home!
-export function drawBarnWithHerd(ctx, px, py, cs) {
+// When delivered=true, the reunited lost sheep (with its red collar) looks happily out from the middle of the barn door!
+export function drawBarnWithHerd(ctx, px, py, cs, delivered = false) {
   const cx = px + Math.round(cs / 2);
   const bw = Math.max(16, Math.round(cs * 0.84));
   const bh = Math.max(15, Math.round(cs * 0.80));
@@ -649,7 +683,7 @@ export function drawBarnWithHerd(ctx, px, py, cs) {
   const wallH = bh - roofH;
 
   // Warm welcoming home glow
-  ctx.fillStyle = 'rgba(255, 245, 200, 0.36)';
+  ctx.fillStyle = delivered ? 'rgba(245, 224, 130, 0.46)' : 'rgba(255, 245, 200, 0.36)';
   ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2);
   // Ground shadow
   ctx.fillStyle = 'rgba(22, 36, 28, 0.34)';
@@ -684,8 +718,8 @@ export function drawBarnWithHerd(ctx, px, py, cs) {
   ctx.fillRect(cx - 1, y0 + Math.max(2, roofH - 2), 2, 2);
 
   // Open arched barn doorway with warm straw inside
-  const dw = Math.max(8, Math.round(bw * 0.56));
-  const dh = Math.max(6, wallH - 2);
+  const dw = Math.max(10, Math.round(bw * 0.62));
+  const dh = Math.max(7, wallH - 2);
   const dx = cx - Math.round(dw / 2);
   const dy = y0 + bh - dh - 1;
   ctx.fillStyle = '#2b1b12';
@@ -695,19 +729,42 @@ export function drawBarnWithHerd(ctx, px, py, cs) {
   ctx.fillStyle = '#d8b56c';
   ctx.fillRect(dx + 1, dy + dh - 2, dw - 2, 2);
 
-  // Two cute little sheep of the herd peeking out of the barn!
+  // Two waiting herd sheep on the left & right of the barn doorway
   const sy = dy + dh - 5;
-  // Left herd sheep
-  ctx.fillStyle = '#22313a'; ctx.fillRect(dx, sy - 1, 6, 5);
-  ctx.fillStyle = '#fbf7ef'; ctx.fillRect(dx + 1, sy, 4, 3);
-  ctx.fillStyle = '#22313a'; ctx.fillRect(dx + 3, sy + 1, 2, 2);
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(dx + 4, sy + 1, 1, 1);
-  // Right herd sheep
-  const rx2 = dx + dw - 6;
-  ctx.fillStyle = '#22313a'; ctx.fillRect(rx2, sy - 1, 6, 5);
-  ctx.fillStyle = '#fbf7ef'; ctx.fillRect(rx2 + 1, sy, 4, 3);
+  ctx.fillStyle = '#22313a'; ctx.fillRect(dx, sy - 1, 5, 5);
+  ctx.fillStyle = '#fbf7ef'; ctx.fillRect(dx + 1, sy, 3, 3);
+  ctx.fillStyle = '#22313a'; ctx.fillRect(dx + 2, sy + 1, 2, 2);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(dx + 3, sy + 1, 1, 1);
+
+  const rx2 = dx + dw - 5;
+  ctx.fillStyle = '#22313a'; ctx.fillRect(rx2, sy - 1, 5, 5);
+  ctx.fillStyle = '#fbf7ef'; ctx.fillRect(rx2 + 1, sy, 3, 3);
   ctx.fillStyle = '#22313a'; ctx.fillRect(rx2 + 1, sy + 1, 2, 2);
   ctx.fillStyle = '#ffffff'; ctx.fillRect(rx2 + 1, sy + 1, 1, 1);
+
+  // When safely delivered: the lost sheep (with its red collar!) looks happily out right in the middle!
+  if (delivered) {
+    const mx = cx - 4, my = dy + dh - 7;
+    // Fluffy white wool puff peeking forward
+    ctx.fillStyle = '#22313a';
+    ctx.fillRect(mx, my, 8, 6); ctx.fillRect(mx + 1, my - 1, 6, 8);
+    ctx.fillStyle = '#fbf7ef';
+    ctx.fillRect(mx + 1, my, 6, 5); ctx.fillRect(mx + 2, my - 1, 4, 1);
+    // Cute front-facing sheep face with two bright happy eyes & tiny ears!
+    ctx.fillStyle = '#22313a';
+    ctx.fillRect(mx + 2, my + 1, 4, 4);
+    ctx.fillRect(mx + 1, my + 2, 1, 2); ctx.fillRect(mx + 6, my + 2, 1, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(mx + 2, my + 2, 1, 1); ctx.fillRect(mx + 5, my + 2, 1, 1);
+    // Its signature red collar!
+    ctx.fillStyle = '#e05344';
+    ctx.fillRect(mx + 2, my + 5, 4, 1);
+    // Tiny warm sparkles above roof
+    ctx.fillStyle = '#fff5cc';
+    ctx.fillRect(cx - 5, y0 - 1, 1, 1); ctx.fillRect(cx + 5, y0, 1, 1);
+    ctx.fillStyle = '#f5ca63';
+    ctx.fillRect(cx, y0 - 2, 2, 1);
+  }
 }
 
 // Golden waypoint guide flag for RL reward shaping (guiding the farm robot).

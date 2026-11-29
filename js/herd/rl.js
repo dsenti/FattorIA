@@ -270,6 +270,7 @@ export class RLGame {
     this.dogDir = 'R';
     this.muddy = false;
     this.wolfCaught = false;
+    this.delivered = false;
     this.failMarks = [];
   }
 
@@ -283,6 +284,7 @@ export class RLGame {
   clearFailState() {
     this.muddy = false;
     this.wolfCaught = false;
+    this.delivered = false;
     this.failMarks = [];
   }
 
@@ -463,6 +465,7 @@ export class RLGame {
         if (this.muddy) {
           this.spawnPopup(pos.x, pos.y, '✕ Sporco!', 'bad', true);
         } else {
+          this.delivered = true;
           this.spawnPopup(pos.x, pos.y, '+20', 'good', true);
         }
       }
@@ -603,7 +606,7 @@ export class RLGame {
             const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
             drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.58, cs / 34));
           } else if (ch === 'G') {
-            drawBarnWithHerd(ctx, px, py, cs);
+            drawBarnWithHerd(ctx, px, py, cs, this.delivered);
           }
 
           if (this.treats.some((t) => t.x === x && t.y === y)) {
@@ -648,13 +651,15 @@ export class RLGame {
         ctx.globalAlpha = 1;
       }
 
-      // Draw cute farm robot leading the lost sheep on a leash
+      // Draw cute farm robot (with sheep on leash, or cheering solo beside the barn once delivered!)
       if (this.dogPos) {
-        const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
-        const by = Math.round((oy + (this.dogPos.y + 0.86) * cell) * k);
+        const rx = this.delivered && this.dogPos.x > 0 ? this.dogPos.x - 0.16 : this.dogPos.x + 0.5;
+        const px = Math.round((ox + rx * cell) * k);
+        const by = Math.round((oy + (this.dogPos.y + 0.88) * cell) * k);
         drawRobotWithSheep(ctx, px, by, this.dogDir || 'R', Math.max(0.68, (cell * k) / 31), {
           muddy: this.muddy,
           wolfCaught: this.wolfCaught,
+          delivered: this.delivered,
         });
       }
     });
@@ -669,7 +674,7 @@ export class RLGame {
         const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
         const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
         drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
-      } else if (!this.animTimer && !this.muddy && !this.wolfCaught) {
+      } else if (!this.animTimer && !this.muddy && !this.wolfCaught && !this.delivered) {
         // Persistent subtle curiosity radius around the robot so you always feel its exploration reach
         drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
       }
