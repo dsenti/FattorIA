@@ -1,24 +1,23 @@
-// Il pascolo — Opzione 2: "Addestra il cane" (Reinforcement Learning / Q-learning, 9 levels).
-// The player does not steer the sheepdog directly: instead they configure rewards (mud, wolf,
-// step fatigue), exploration (curiosità), and optional guiding treats (biscotti), run Q-learning
-// training episodes while watching policy arrows emerge on the pasture, then run the final test!
+// Il pascolo — Opzione 2: "Robot pastore" (Reinforcement Learning / Q-learning, 9 levels).
+// The player trains a cute autonomous farm robot leading a lost sheep on a leash back home
+// to the herd in the barn (ovile), configuring mud & wolf penalties, curiosity, and guide flags!
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
-import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog, drawPolicyArrow, drawRockTile, drawBiscuit, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups } from './art.js';
+import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups, drawRobotWithSheep, drawBarnWithHerd } from './art.js';
 
 export const RL_HELP =
-  '<h2>Il pascolo · Opzione 2: Addestra il cane</h2>' +
-  '<p>Non guidi tu il cane pastore: il cane <b>impara da solo per prove ed errori</b> (<em>reinforcement learning</em>)!</p>' +
-  '<p>Imposta le <b>ricompense</b> (penalità per fango e lupi), la <b>curiosità</b> (quanto esplora) e nei livelli avanzati tocca il prato per posare <b>biscotti guida</b>.</p>' +
-  '<p>Premi <b>Addestra</b> per vedere nascere le frecce della strategia, poi premi <b>Prova finale</b>!</p>';
+  '<h2>Il pascolo · Opzione 2: Robot pastore</h2>' +
+  '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa una <b>pecora smarrita al guinzaglio</b>, fino al gregge nell\'<b>ovile</b>!</p>' +
+  '<p>Non lo guidi tu: il robot <b>impara da solo per prove ed errori</b> (<em>reinforcement learning</em>). Imposta le <b>penalità</b> (fango e lupi), la <b>curiosità</b> e nei livelli avanzati tocca il prato per piantare <b>segnali guida</b>.</p>' +
+  '<p>Premi <b>Addestra</b> per vedere nascere le frecce della strategia, poi premi <b>Prova</b>!</p>';
 
-// Grid chars: '.' grass, 'S' start, 'G' sheep/goal, '#' rock wall, 'M' mud, 'W' wolf hazard
+// Grid chars: '.' grass, 'S' start, 'G' barn with herd (goal), '#' rock wall, 'M' mud, 'W' wolf hazard
 export const RL_LEVELS = [
   {
-    id: 'r_prato', title: 'Primo pascolo', treats: 0, maxSteps: 12,
-    hint: 'Premi Addestra e guarda le frecce guidare il cane verso la pecora!',
-    defaults: { mud: -1, wolf: -5, eps: 0.35 },
+    id: 'r_prato', title: 'Ritorno all\'ovile', treats: 0, maxSteps: 12,
+    hint: 'Premi Addestra e guarda le frecce guidare il robot con la pecora verso l\'ovile!',
+    defaults: { mud: -2, wolf: -5, eps: 0.35 },
     grid: [
       '....G',
       '.....',
@@ -29,7 +28,7 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_fango', title: 'Il fango', treats: 0, maxSteps: 14,
-    hint: 'Con penalità fango = 0 il cane ci passa dentro: aumentala per farglielo evitare!',
+    hint: 'Con penalità fango = 0 il robot ci passa dentro: aumentala per girarci intorno!',
     defaults: { mud: 0, wolf: -5, eps: 0.35 },
     grid: [
       '....G',
@@ -41,7 +40,7 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_lupo', title: 'Attento al lupo', treats: 0, maxSteps: 16,
-    hint: 'Il lupo blocca la via corta: serve una forte penalità lupo!',
+    hint: 'Il lupo blocca la via corta: serve una forte penalità lupo per proteggere la pecora!',
     defaults: { mud: -2, wolf: 0, eps: 0.35 },
     grid: [
       '..#..G',
@@ -53,8 +52,8 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_ponte', title: 'Il ponte stretto', treats: 0, maxSteps: 18,
-    hint: 'Con poca curiosità il cane si ferma presto: alza la curiosità per trovare il passaggio!',
-    defaults: { mud: -3, wolf: -10, eps: 0.1 },
+    hint: 'Con poca curiosità il robot si ferma presto: alza la curiosità per trovare il passaggio!',
+    defaults: { mud: -2, wolf: -18, eps: 0.1 },
     grid: [
       '.....G',
       '####.#',
@@ -64,9 +63,9 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_biscotto', title: 'Biscotti guida', treats: 1, maxSteps: 20,
-    hint: 'Tocca una casella vuota a metà strada per posare 1 biscotto guida!',
-    defaults: { mud: -3, wolf: -12, eps: 0.35 },
+    id: 'r_biscotto', title: 'Segnali guida', treats: 1, maxSteps: 20,
+    hint: 'Tocca una casella vuota a metà strada per piantare 1 segnale guida per il robot!',
+    defaults: { mud: -2, wolf: -18, eps: 0.35 },
     grid: [
       '.....G',
       '.####.',
@@ -77,8 +76,8 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_burrone', title: 'Il sentiero dei lupi', treats: 0, maxSteps: 16,
-    hint: 'Classico problema del burrone: tieni alta la penalità lupo così il cane sta al sicuro.',
-    defaults: { mud: -2, wolf: -2, eps: 0.35 },
+    hint: 'Classico problema del burrone: tieni alta la penalità lupo così la pecora resta al sicuro.',
+    defaults: { mud: -2, wolf: 0, eps: 0.35 },
     grid: [
       '......',
       '......',
@@ -88,8 +87,8 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_bivio', title: 'Due sentieri', treats: 1, maxSteps: 18,
-    hint: 'Via corta nel fango, via media pulita o trappola del lupo: regola le ricompense!',
-    defaults: { mud: 0, wolf: -2, eps: 0.35 },
+    hint: 'Via corta nel fango, via media pulita o trappola del lupo: regola le penalità!',
+    defaults: { mud: 0, wolf: 0, eps: 0.35 },
     grid: [
       '.....G',
       '.##W#.',
@@ -100,8 +99,8 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_labirinto', title: 'Tra le rocce', treats: 2, maxSteps: 24,
-    hint: 'Posa fino a 2 biscotti guida nei punti giusti e addestra il cane!',
-    defaults: { mud: -3, wolf: -12, eps: 0.45 },
+    hint: 'Pianta fino a 2 segnali guida nei punti giusti e addestra il robot!',
+    defaults: { mud: -2, wolf: -18, eps: 0.35 },
     grid: [
       '......G',
       '.#####.',
@@ -113,8 +112,8 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_tempesta', title: 'Passo del Matese', treats: 2, maxSteps: 26,
-    hint: 'Fango, lupi e rocce: combina ricompense, curiosità e biscotti guida!',
-    defaults: { mud: -1, wolf: -2, eps: 0.2 },
+    hint: 'Fango, lupi e rocce: combina penalità, curiosità e segnali guida per tornare all\'ovile!',
+    defaults: { mud: 0, wolf: 0, eps: 0.1 },
     grid: [
       '......G',
       '.#W###.',
@@ -268,6 +267,7 @@ export class RLGame {
     this.trainTrail = null;
     this.popups = [];
     this.auraPulse = null;
+    this.dogDir = 'R';
   }
 
   get levels() { return RL_LEVELS; }
@@ -337,6 +337,7 @@ export class RLGame {
     this.treats = [];
     this.agent = createAgent(this.lv);
     this.dogPos = parseGrid(this.lv).start;
+    this.dogDir = 'R';
     this.testRes = null;
     this.animPath = null;
     this.render();
@@ -346,6 +347,7 @@ export class RLGame {
     this.stopAnim(true);
     this.agent = createAgent(this.lv);
     this.dogPos = parseGrid(this.lv).start;
+    this.dogDir = 'R';
     this.testRes = null;
     this.animPath = null;
     this.draw();
@@ -365,6 +367,7 @@ export class RLGame {
       if (this.trainQueue <= 0) {
         this.stopAnim();
         this.dogPos = parseGrid(this.lv).start;
+        this.dogDir = 'R';
         this.draw();
         this.renderStatus();
         return;
@@ -373,6 +376,9 @@ export class RLGame {
       const path = trainEpisodes(this.lv, this.agent, this.params, 1, this.treats);
       this.animPath = path;
       const last = path[path.length - 1];
+      const prev = path.length > 1 ? path[path.length - 2] : last;
+      if (last.x < prev.x) this.dogDir = 'L';
+      else if (last.x > prev.x) this.dogDir = 'R';
       const ch = this.lv.grid[last.y][last.x];
       const col = ch === 'G' ? '#f5ca63' : ch === 'W' ? '#e05344' : '#fbf7ef';
       this.trainTrail = { path, col };
@@ -407,6 +413,7 @@ export class RLGame {
     const usedTreats = new Set();
     let step = 0;
     this.dogPos = res.path[0];
+    this.dogDir = 'R';
     this.draw();
     this.animTimer = setInterval(() => {
       step += 1;
@@ -423,7 +430,10 @@ export class RLGame {
         this.draw();
         return;
       }
+      const prev = res.path[step - 1];
       const pos = res.path[step];
+      if (pos.x < prev.x) this.dogDir = 'L';
+      else if (pos.x > prev.x) this.dogDir = 'R';
       this.dogPos = pos;
       const ch = this.lv.grid[pos.y][pos.x];
       if (ch === 'M') this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `${this.params.mud}` : '0', this.params.mud < 0 ? 'bad' : 'neutral', this.params.mud <= -6);
@@ -566,15 +576,11 @@ export class RLGame {
             const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
             drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.58, cs / 34));
           } else if (ch === 'G') {
-            ctx.fillStyle = 'rgba(255, 248, 224, 0.36)'; ctx.fillRect(px + 2, py + 2, cs - 4, cs - 4);
-            ctx.fillStyle = '#fbf7ef'; ctx.fillRect(px + 3, py + 3, 2, 2);
-            ctx.fillStyle = '#f5ca63'; ctx.fillRect(px + cs - 5, py + cs - 5, 2, 2);
-            const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
-            drawDetailedSheep(ctx, cx, by, 'light', 'L', Math.max(0.58, cs / 34), '#d8604c');
+            drawBarnWithHerd(ctx, px, py, cs);
           }
 
           if (this.treats.some((t) => t.x === x && t.y === y)) {
-            drawBiscuit(ctx, px + Math.round(cs / 2), py + Math.round(cs / 2));
+            drawGuideFlag(ctx, px + Math.round(cs / 2), py + Math.round(cs / 2));
           }
 
           if (this.showQ && (ch === '.' || ch === 'S' || ch === 'M') && this.agent.episodes > 0) {
@@ -615,11 +621,11 @@ export class RLGame {
         ctx.globalAlpha = 1;
       }
 
-      // Draw detailed sheepdog at current position
+      // Draw cute farm robot leading the lost sheep on a leash
       if (this.dogPos) {
         const px = Math.round((ox + (this.dogPos.x + 0.5) * cell) * k);
-        const by = Math.round((oy + (this.dogPos.y + 0.85) * cell) * k);
-        drawDetailedDog(ctx, px, by, 'light', 'R', Math.max(0.58, (cell * k) / 34));
+        const by = Math.round((oy + (this.dogPos.y + 0.86) * cell) * k);
+        drawRobotWithSheep(ctx, px, by, this.dogDir || 'R', Math.max(0.68, (cell * k) / 31));
       }
     });
 
@@ -634,7 +640,7 @@ export class RLGame {
         const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
         drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
       } else if (!this.animTimer) {
-        // Persistent subtle curiosity radius around the dog so you always feel its exploration reach
+        // Persistent subtle curiosity radius around the robot so you always feel its exploration reach
         drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
       }
     }
@@ -649,15 +655,15 @@ export class RLGame {
     if (!box) return;
     const lv = this.lv;
     if (!this.testRes) {
-      const tInfo = lv.treats > 0 ? ` · Biscotti ${this.treats.length}/${lv.treats}` : '';
+      const tInfo = lv.treats > 0 ? ` · Segnali ${this.treats.length}/${lv.treats}` : '';
       box.innerHTML = `<div class="o-hint"><span>Episodi: ${this.agent.episodes}${tInfo}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
     } else {
       const r = this.testRes;
       const msg = r.pass
-        ? (r.stars === 3 ? `Percorso ottimo in ${r.steps} passi!` : `Arrivato in ${r.steps} passi (minimo: ${r.opt})!`)
-        : r.wolfHit ? 'Il cane è finito dal lupo! Aumenta la penalità lupo.'
+        ? (r.stars === 3 ? `Percorso ottimo: all'ovile in ${r.steps} passi!` : `All'ovile in ${r.steps} passi (minimo: ${r.opt})!`)
+        : r.wolfHit ? 'Ha incrociato il lupo! Aumenta la penalità lupo per salvare la pecora.'
           : r.mudHits > 0 ? 'È passato nel fango! Aumenta la penalità fango.'
-            : 'Non ha ancora trovato la pecora: addestra di più o alza la curiosità.';
+            : 'Non ha ancora raggiunto l\'ovile: addestra di più o alza la curiosità.';
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
@@ -677,7 +683,7 @@ export class RLGame {
     this.mount.innerHTML =
       `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
       `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button></div>` +
-      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano alla pecora · 3. Premi <b>Prova</b></div>` +
+      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano all'ovile · 3. Premi <b>Prova</b></div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       pills('mud', 'Fango', [[0, '0'], [-2, '-2'], [-6, '-6']]) +
@@ -698,6 +704,7 @@ export class RLGame {
       const key = b.dataset.k, val = Number(b.dataset.v);
       this.stopAnim();
       this.dogPos = parseGrid(this.lv).start;
+      this.dogDir = 'R';
       this.params[key] = val;
       this.mount.querySelectorAll(`.rl-pill[data-k="${key}"]`).forEach((p) => p.classList.toggle('on', Number(p.dataset.v) === val));
       this.previewParam(key, val);
