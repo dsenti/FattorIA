@@ -725,14 +725,35 @@ test('pascolo opt 1 (bias): 9 levels, every level solvable by curating clean bal
   }
 });
 
-test('pascolo opt 2 (RL sheepdog): 9 levels, Q-learning converges and passes every level', () => {
+test('pascolo opt 2 (RL robot pastore): 9 levels with battery, cleanliness penalty, and trade-offs where max Fango fails', () => {
   assert.equal(RL_LEVELS.length, 9);
   assert.equal(new Set(RL_LEVELS.map((l) => l.id)).size, 9);
+  const tradeoffs = RL_LEVELS.filter((l) => l.maxMud > 0);
+  assert.deepEqual(tradeoffs.map((l) => l.id), ['r_batteria', 'r_bivio', 'r_tempesta']);
+
   for (const lv of RL_LEVELS) {
+    assert.ok(lv.battery > 0, `${lv.id}: has battery limit`);
     const ag = createAgent(lv);
-    trainEpisodes(lv, ag, { mud: -6, wolf: -18, eps: 0.45 }, 350, []);
+    const mud = lv.maxMud > 0 ? -2 : -6;
+    trainEpisodes(lv, ag, { mud, wolf: -18, eps: 0.45 }, 200, []);
     const res = runGreedyPolicy(lv, ag);
-    assert.ok(res.pass, `${lv.id}: RL failed (reached=${res.reached}, mud=${res.mudHits}, wolf=${res.wolfHit}, steps=${res.steps})`);
+    assert.ok(res.pass, `${lv.id}: RL failed (reached=${res.reached}, mud=${res.mudHits}, wolf=${res.wolfHit}, battDead=${res.batteryDead}, steps=${res.steps}/${lv.battery})`);
+    if (lv.maxMud === 0) assert.equal(res.washFee, 0, `${lv.id}: spotless arrival has no wash fee`);
+    else assert.equal(res.washFee, 2, `${lv.id}: 1-mud trade-off incurs -2 wash fee`);
+  }
+
+  // On every trade-off level, maxing Fango (-6) takes the dry detour and runs out of battery,
+  // setting Fango = 0 wades through the deep swamp (tooMuddy), and ONLY Fango = -2 wins!
+  for (const lv of tradeoffs) {
+    const agMax = createAgent(lv);
+    trainEpisodes(lv, agMax, { mud: -6, wolf: -18, eps: 0.45 }, 200, []);
+    const rMax = runGreedyPolicy(lv, agMax);
+    assert.ok(!rMax.pass && rMax.batteryDead, `${lv.id}: mud=-6 must run out of battery (got steps=${rMax.steps}/${lv.battery}, mud=${rMax.mudHits})`);
+
+    const agZero = createAgent(lv);
+    trainEpisodes(lv, agZero, { mud: 0, wolf: -18, eps: 0.45 }, 200, []);
+    const rZero = runGreedyPolicy(lv, agZero);
+    assert.ok(!rZero.pass && rZero.tooMuddy, `${lv.id}: mud=0 must fail for too much mud (got mud=${rZero.mudHits})`);
   }
 });
 

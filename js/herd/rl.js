@@ -8,15 +8,17 @@ import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawCon
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Robot pastore</h2>' +
-  '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa una <b>pecora smarrita al guinzaglio</b>, fino al gregge nell\'<b>ovile</b>!</p>' +
-  '<p>Non lo guidi tu: il robot <b>impara da solo per prove ed errori</b> (<em>reinforcement learning</em>). Imposta le <b>penalità</b> (fango e lupi), la <b>curiosità</b> e nei livelli avanzati tocca il prato per piantare <b>segnali guida</b>.</p>' +
-  '<p>Premi <b>Addestra</b> per vedere nascere le frecce della strategia, poi premi <b>Prova</b>!</p>';
+  '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa la <b>pecora smarrita</b> fino all\'<b>ovile</b> prima che si scarichi la <b>batteria</b>!</p>' +
+  '<p>Imposta le <b>penalità</b> (fango e lupi), la <b>curiosità</b> e nei livelli avanzati pianta <b>segnali guida</b>. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
+  '<p>Premi <b>Addestra</b> per vedere le frecce imparare, poi premi <b>Prova</b>!</p>';
 
 // Grid chars: '.' grass, 'S' start, 'G' barn with herd (goal), '#' rock wall, 'M' mud, 'W' wolf hazard
+// Every level has a battery limit (steps) and maxMud (0 = must arrive spotless; 1 = tight-battery trade-off where
+// Fango = -6 takes a dry detour and runs out of battery, Fango = 0 wades through deep swamp, and ONLY Fango = -2 wins!).
 export const RL_LEVELS = [
   {
-    id: 'r_prato', title: 'Ritorno all\'ovile', treats: 0, maxSteps: 12,
-    hint: 'Premi Addestra e guarda le frecce guidare il robot con la pecora verso l\'ovile!',
+    id: 'r_prato', title: 'Ritorno all\'ovile', treats: 0, battery: 10, maxMud: 0,
+    hint: 'Premi Addestra e guarda le frecce guidare il robot verso l\'ovile prima che finisca la batteria!',
     defaults: { mud: -2, wolf: -5, eps: 0.35 },
     grid: [
       '....G',
@@ -27,8 +29,8 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_fango', title: 'Il fango', treats: 0, maxSteps: 14,
-    hint: 'Con penalità fango = 0 il robot ci passa dentro: aumentala per girarci intorno!',
+    id: 'r_fango', title: 'Il fango', treats: 0, battery: 10, maxMud: 0,
+    hint: 'Con Fango = 0 il robot ci passa dentro e arriva sporco: alza la penalità fango!',
     defaults: { mud: 0, wolf: -5, eps: 0.35 },
     grid: [
       '....G',
@@ -39,8 +41,8 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_lupo', title: 'Attento al lupo', treats: 0, maxSteps: 16,
-    hint: 'Il lupo blocca la via corta: serve una forte penalità lupo per proteggere la pecora!',
+    id: 'r_lupo', title: 'Attento al lupo', treats: 0, battery: 11, maxMud: 0,
+    hint: 'Il lupo blocca la via corta: serve una forte penalità lupo per salvare la pecora!',
     defaults: { mud: -2, wolf: 0, eps: 0.35 },
     grid: [
       '..#..G',
@@ -51,9 +53,21 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_ponte', title: 'Il ponte stretto', treats: 0, maxSteps: 18,
-    hint: 'Con poca curiosità il robot si ferma presto: alza la curiosità per trovare il passaggio!',
-    defaults: { mud: -2, wolf: -18, eps: 0.1 },
+    id: 'r_batteria', title: 'Batteria corta!', treats: 0, battery: 9, maxMud: 1,
+    hint: 'Il giro asciutto scarica la batteria, ma la palude è troppo sporca: trova la penalità fango giusta!',
+    defaults: { mud: -6, wolf: -18, eps: 0.35 },
+    grid: [
+      '..M...',
+      'SMMM.G',
+      '.####.',
+      '.####.',
+      '......',
+    ],
+  },
+  {
+    id: 'r_ponte', title: 'Il ponte stretto', treats: 0, battery: 13, maxMud: 0,
+    hint: 'Con poca curiosità il robot non trova il passaggio pulito: alza la curiosità!',
+    defaults: { mud: -6, wolf: -18, eps: 0.1 },
     grid: [
       '.....G',
       '####.#',
@@ -63,9 +77,9 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_biscotto', title: 'Segnali guida', treats: 1, maxSteps: 20,
+    id: 'r_biscotto', title: 'Segnali guida', treats: 1, battery: 12, maxMud: 0,
     hint: 'Tocca una casella vuota a metà strada per piantare 1 segnale guida per il robot!',
-    defaults: { mud: -2, wolf: -18, eps: 0.35 },
+    defaults: { mud: -6, wolf: -18, eps: 0.35 },
     grid: [
       '.....G',
       '.####.',
@@ -75,8 +89,8 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_burrone', title: 'Il sentiero dei lupi', treats: 0, maxSteps: 16,
-    hint: 'Classico problema del burrone: tieni alta la penalità lupo così la pecora resta al sicuro.',
+    id: 'r_burrone', title: 'Il sentiero dei lupi', treats: 0, battery: 10, maxMud: 0,
+    hint: 'Classico problema del burrone: tieni alta la penalità lupo per restare al sicuro!',
     defaults: { mud: -2, wolf: 0, eps: 0.35 },
     grid: [
       '......',
@@ -86,41 +100,28 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_bivio', title: 'Due sentieri', treats: 1, maxSteps: 18,
-    hint: 'Via corta nel fango, via media pulita o trappola del lupo: regola le penalità!',
-    defaults: { mud: 0, wolf: 0, eps: 0.35 },
+    id: 'r_bivio', title: 'Bilancia le penalità', treats: 1, battery: 9, maxMud: 1,
+    hint: 'Lupo a destra, giro asciutto troppo lungo: serve Lupo al massimo ma Fango bilanciato!',
+    defaults: { mud: -6, wolf: 0, eps: 0.35 },
     grid: [
-      '.....G',
-      '.##W#.',
-      '..M...',
-      '.##.#.',
-      'S.....',
+      '.G...',
+      '..##.',
+      'MM##.',
+      '.M##.',
+      '.MW#.',
+      '.S...',
     ],
   },
   {
-    id: 'r_labirinto', title: 'Tra le rocce', treats: 2, maxSteps: 24,
-    hint: 'Pianta fino a 2 segnali guida nei punti giusti e addestra il robot!',
-    defaults: { mud: -2, wolf: -18, eps: 0.35 },
+    id: 'r_tempesta', title: 'Passo del Matese', treats: 2, battery: 10, maxMud: 1,
+    hint: 'Sfida finale: evita il lupo e la grande palude, ma non scaricare la batteria sul giro lungo!',
+    defaults: { mud: -6, wolf: 0, eps: 0.1 },
     grid: [
-      '......G',
+      '...M...',
+      'S.MMM.G',
+      '...W...',
       '.#####.',
-      '.....#.',
-      '.###.#.',
-      '.#W..#.',
-      'S#M....',
-    ],
-  },
-  {
-    id: 'r_tempesta', title: 'Passo del Matese', treats: 2, maxSteps: 26,
-    hint: 'Fango, lupi e rocce: combina penalità, curiosità e segnali guida per tornare all\'ovile!',
-    defaults: { mud: 0, wolf: 0, eps: 0.1 },
-    grid: [
-      '......G',
-      '.#W###.',
-      '.#...#.',
-      '.#M#.#.',
-      '...#W..',
-      'S..#...',
+      '.......',
     ],
   },
 ];
@@ -153,7 +154,7 @@ function nextRand(agent) {
 
 export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
   const { W, H, start } = parseGrid(lv);
-  const alpha = 0.35, gamma = 0.92;
+  const alpha = 0.35, gamma = 0.92, stepCost = -0.30;
   const treatKeys = new Set(treats.map((t) => `${t.x},${t.y}`));
   let lastPath = [];
 
@@ -161,6 +162,7 @@ export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
     let x = start.x, y = start.y;
     const usedTreats = new Set();
     const path = [{ x, y }];
+    const steps = [];
     for (let step = 0; step < W * H * 3; step++) {
       const s = y * W + x;
       let a;
@@ -173,27 +175,31 @@ export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
         a = bests[Math.floor(nextRand(agent) * bests.length)];
       }
       const nx = x + DIRS[a][0], ny = y + DIRS[a][1];
-      let tx = x, ty = y, reward = -0.25, done = false;
+      let tx = x, ty = y, reward = stepCost, done = false;
       if (nx < 0 || nx >= W || ny < 0 || ny >= H || lv.grid[ny][nx] === '#') {
-        reward = -1.2;
+        reward = -1.5;
       } else {
         tx = nx; ty = ny;
         const ch = lv.grid[ty][tx];
         if (ch === 'G') { reward = 20; done = true; }
         else if (ch === 'W') { reward = params.wolf; done = true; }
-        else if (ch === 'M') { reward = params.mud - 0.25; }
+        else if (ch === 'M') { reward = params.mud + stepCost; }
         const tk = `${tx},${ty}`;
         if (treatKeys.has(tk) && !usedTreats.has(tk)) {
           usedTreats.add(tk);
           reward += 2.5;
         }
       }
-      const ns = ty * W + tx;
-      const target = done ? reward : reward + gamma * Math.max(...agent.Q[ns]);
-      agent.Q[s][a] += alpha * (target - agent.Q[s][a]);
+      steps.push({ s, a, reward, ns: ty * W + tx, done });
       x = tx; y = ty;
       path.push({ x, y });
       if (done) break;
+    }
+    // Reverse-sweep Q update propagates goal & penalty values smoothly across detours
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const st = steps[i];
+      const target = st.done ? st.reward : st.reward + gamma * Math.max(...agent.Q[st.ns]);
+      agent.Q[st.s][st.a] += alpha * (target - agent.Q[st.s][st.a]);
     }
     agent.episodes += 1;
     lastPath = path;
@@ -201,35 +207,41 @@ export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
   return lastPath;
 }
 
-// Shortest safe step count (BFS avoiding walls, wolves, and mud) for fair 3-star scoring.
+// Shortest valid step count (BFS avoiding walls/wolves and respecting lv.maxMud) for fair 3-star scoring.
 export function shortestSafeSteps(lv) {
   const { W, H, start, goal } = parseGrid(lv);
-  const q = [[start.x, start.y, 0]];
-  const seen = new Set([`${start.x},${start.y}`]);
+  const maxMud = lv.maxMud || 0;
+  const q = [[start.x, start.y, 0, 0]];
+  const seen = new Set([`${start.x},${start.y},0`]);
   while (q.length) {
-    const [x, y, d] = q.shift();
+    const [x, y, m, d] = q.shift();
     if (x === goal.x && y === goal.y) return d;
     for (const [dx, dy] of DIRS) {
-      const nx = x + dx, ny = y + dy, key = `${nx},${ny}`;
-      if (nx < 0 || nx >= W || ny < 0 || ny >= H || seen.has(key)) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
       const ch = lv.grid[ny][nx];
-      if (ch === '#' || ch === 'W' || ch === 'M') continue;
+      if (ch === '#' || ch === 'W') continue;
+      const nm = m + (ch === 'M' ? 1 : 0);
+      if (nm > maxMud) continue;
+      const key = `${nx},${ny},${nm}`;
+      if (seen.has(key)) continue;
       seen.add(key);
-      q.push([nx, ny, d + 1]);
+      q.push([nx, ny, nm, d + 1]);
     }
   }
-  return lv.maxSteps;
+  return lv.battery;
 }
 
-// Run greedy policy (eps = 0) from start to evaluate the trained sheepdog.
+// Run greedy policy (eps = 0) from start, bounded by the robot's battery capacity.
 export function runGreedyPolicy(lv, agent) {
   const { W, H, start } = parseGrid(lv);
   let x = start.x, y = start.y;
   const path = [{ x, y }];
   const visited = new Set([`${x},${y}`]);
-  let mudHits = 0, wolfHit = false, reached = false, stuck = false;
+  const limit = lv.battery;
+  let mudHits = 0, wolfHit = false, reached = false, stuck = false, batteryDead = false;
 
-  for (let step = 0; step < lv.maxSteps; step++) {
+  for (let step = 0; step < limit; step++) {
     const s = y * W + x;
     const qs = agent.Q[s];
     let bestA = 0;
@@ -247,11 +259,15 @@ export function runGreedyPolicy(lv, agent) {
     if (visited.has(key)) { stuck = true; break; }
     visited.add(key);
   }
-  const pass = reached && !wolfHit && mudHits === 0;
-  const opt = shortestSafeSteps(lv);
   const steps = path.length - 1;
+  if (!reached && !wolfHit && !stuck && steps >= limit) batteryDead = true;
+  const maxMud = lv.maxMud || 0;
+  const tooMuddy = mudHits > maxMud;
+  const pass = reached && !wolfHit && !batteryDead && !tooMuddy;
+  const opt = shortestSafeSteps(lv);
+  const washFee = pass && mudHits > 0 ? 2 * mudHits : 0;
   const stars = !pass ? 0 : steps <= opt ? 3 : steps <= opt + 2 ? 2 : 1;
-  return { path, reached, mudHits, wolfHit, stuck, pass, stars, steps, opt };
+  return { path, reached, mudHits, wolfHit, batteryDead, stuck, tooMuddy, washFee, pass, stars, steps, opt, battery: limit };
 }
 
 // ------------------------------------------------------------------ Interactive Controller
@@ -269,8 +285,11 @@ export class RLGame {
     this.auraPulse = null;
     this.dogDir = 'R';
     this.muddy = false;
+    this.mudCount = 0;
     this.wolfCaught = false;
+    this.batteryDead = false;
     this.delivered = false;
+    this.batteryLeft = 10;
     this.failMarks = [];
   }
 
@@ -283,9 +302,24 @@ export class RLGame {
 
   clearFailState() {
     this.muddy = false;
+    this.mudCount = 0;
     this.wolfCaught = false;
+    this.batteryDead = false;
     this.delivered = false;
+    this.batteryLeft = this.lv ? this.lv.battery : 10;
     this.failMarks = [];
+  }
+
+  renderBattery() {
+    const fill = this.mount.querySelector('#rl-batt-fill');
+    const txt = this.mount.querySelector('#rl-batt-txt');
+    if (!fill || !txt || !this.lv) return;
+    const max = Math.max(1, this.lv.battery);
+    const ratio = Math.max(0, Math.min(1, this.batteryLeft / max));
+    fill.style.width = `${Math.round(ratio * 100)}%`;
+    fill.classList.toggle('low', ratio <= 0.25);
+    fill.classList.toggle('mid', ratio > 0.25 && ratio <= 0.5);
+    txt.textContent = `${this.batteryLeft}/${this.lv.battery}`;
   }
 
   stopAnim(clearFx = false) {
@@ -342,9 +376,9 @@ export class RLGame {
 
   load(i) {
     this.stopAnim(true);
-    this.clearFailState();
     this.li = i;
     this.lv = RL_LEVELS[i];
+    this.clearFailState();
     this.params = { ...this.lv.defaults };
     this.treats = [];
     this.agent = createAgent(this.lv);
@@ -370,6 +404,7 @@ export class RLGame {
   train(n) {
     this.testRes = null;
     this.clearFailState();
+    this.renderBattery();
     // Queue additional episodes if a training animation is already running
     if (this.trainQueue > 0 && this.animTimer) {
       this.trainQueue += n;
@@ -429,15 +464,24 @@ export class RLGame {
     let step = 0;
     this.dogPos = res.path[0];
     this.dogDir = 'R';
+    this.batteryLeft = this.lv.battery;
+    this.renderBattery();
     this.draw();
     this.animTimer = setInterval(() => {
       step += 1;
       if (step >= res.path.length) {
         this.stopAnim();
         this.testRes = res;
+        if (res.batteryDead) {
+          this.batteryDead = true;
+          const last = res.path[res.path.length - 1];
+          if (!this.failMarks.some((m) => m.x === last.x && m.y === last.y)) this.failMarks.push({ x: last.x, y: last.y });
+          this.spawnPopup(last.x, last.y, '✕ Batteria!', 'bad', true);
+        }
         if (res.pass) {
           const replay = this.st.passed.includes(this.lv.id);
-          const coins = Math.round((res.stars === 3 ? 10 : res.stars === 2 ? 7 : 5) * (replay ? CONFIG.HERD.REPLAY_FACTOR : 1));
+          const baseCoins = res.stars === 3 ? 10 : res.stars === 2 ? 7 : 5;
+          const coins = Math.round(Math.max(1, baseCoins - res.washFee) * (replay ? CONFIG.HERD.REPLAY_FACTOR : 1));
           this.host.recordPass('rl', this.lv.id, res.stars, coins);
           this.testRes.coins = coins;
         }
@@ -450,11 +494,19 @@ export class RLGame {
       if (pos.x < prev.x) this.dogDir = 'L';
       else if (pos.x > prev.x) this.dogDir = 'R';
       this.dogPos = pos;
+      this.batteryLeft = Math.max(0, this.lv.battery - step);
+      this.renderBattery();
       const ch = this.lv.grid[pos.y][pos.x];
+      const maxMud = this.lv.maxMud || 0;
       if (ch === 'M') {
+        this.mudCount += 1;
         this.muddy = true;
-        if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
-        this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `✕ ${this.params.mud}` : '✕ Fango!', 'bad', true);
+        if (this.mudCount > maxMud) {
+          if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
+          this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `✕ ${this.params.mud}` : '✕ Fango!', 'bad', true);
+        } else {
+          this.spawnPopup(pos.x, pos.y, '-2 lavaggio', 'amber', true);
+        }
       }
       if (ch === 'W') {
         this.wolfCaught = true;
@@ -462,7 +514,7 @@ export class RLGame {
         this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `✕ ${this.params.wolf}` : '✕ Lupo!', 'bad', true);
       }
       if (ch === 'G') {
-        if (this.muddy) {
+        if (this.mudCount > maxMud) {
           this.spawnPopup(pos.x, pos.y, '✕ Sporco!', 'bad', true);
         } else {
           this.delivered = true;
@@ -507,7 +559,7 @@ export class RLGame {
     const cell = Math.min((CW - 14) / W, (CH - 14) / H);
     const ox = (CW - cell * W) / 2, oy = (CH - cell * H) / 2;
 
-    // Highlight squares along the current learned greedy path if it reaches the sheep!
+    // Highlight squares along the current learned greedy path if it reaches the barn!
     const greedy = this.agent.episodes > 0 ? runGreedyPolicy(this.lv, this.agent) : null;
     const goodPath = new Set(greedy && greedy.reached ? greedy.path.map((p) => `${p.x},${p.y}`) : []);
 
@@ -606,7 +658,7 @@ export class RLGame {
             const cx = px + Math.round(cs / 2), by = py + Math.round(cs * 0.85);
             drawDetailedWolf(ctx, cx, by, 'dark', 'L', Math.max(0.58, cs / 34));
           } else if (ch === 'G') {
-            drawBarnWithHerd(ctx, px, py, cs, this.delivered);
+            drawBarnWithHerd(ctx, px, py, cs, this.delivered, this.muddy);
           }
 
           if (this.treats.some((t) => t.x === x && t.y === y)) {
@@ -659,6 +711,7 @@ export class RLGame {
         drawRobotWithSheep(ctx, px, by, this.dogDir || 'R', Math.max(0.68, (cell * k) / 31), {
           muddy: this.muddy,
           wolfCaught: this.wolfCaught,
+          batteryDead: this.batteryDead,
           delivered: this.delivered,
         });
       }
@@ -674,17 +727,17 @@ export class RLGame {
         const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
         const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
         drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
-      } else if (!this.animTimer && !this.muddy && !this.wolfCaught && !this.delivered) {
+      } else if (!this.animTimer && !this.muddy && !this.wolfCaught && !this.batteryDead && !this.delivered) {
         // Persistent subtle curiosity radius around the robot so you always feel its exploration reach
         drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
       }
     }
-    // Persistent red X punishment badges on mud/wolf tiles stepped on during Prova
+    // Persistent red X punishment badges on mud/wolf/dead-battery tiles hit during Prova
     for (const m of this.failMarks) {
       drawFailBadge(ctx, ox + (m.x + 0.78) * cell, oy + (m.y + 0.22) * cell, Math.max(7, cell * 0.17));
     }
-    // Prominent red X badge over the agent/barn when Prova failed due to mud or wolf
-    if ((this.muddy || this.wolfCaught) && this.dogPos) {
+    // Prominent red X badge over the agent/barn when Prova failed due to mud, wolf, or dead battery
+    if ((this.wolfCaught || this.batteryDead || (this.muddy && !this.delivered)) && this.dogPos) {
       const alreadyMarked = this.failMarks.some((m) => m.x === this.dogPos.x && m.y === this.dogPos.y);
       if (!alreadyMarked) {
         drawFailBadge(ctx, ox + (this.dogPos.x + 0.78) * cell, oy + (this.dogPos.y + 0.22) * cell, Math.max(8, cell * 0.2));
@@ -706,16 +759,22 @@ export class RLGame {
     } else {
       const r = this.testRes;
       const msg = r.pass
-        ? (r.stars === 3 ? `Percorso ottimo: all'ovile in ${r.steps} passi!` : `All'ovile in ${r.steps} passi (minimo: ${r.opt})!`)
+        ? (r.washFee > 0
+          ? `All'ovile con ${r.battery - r.steps} batteria! (-${r.washFee} lavaggio)`
+          : r.stars === 3 ? `Percorso ottimo: all'ovile in ${r.steps} passi!` : `All'ovile in ${r.steps} passi (minimo: ${r.opt})!`)
         : r.wolfHit ? '<b style="color:#c93f32">✕</b> Il lupo ha preso la pecora! Aumenta la penalità lupo.'
-          : r.mudHits > 0 ? '<b style="color:#c93f32">✕</b> Arrivato sporco di fango! Aumenta la penalità fango.'
-            : '<b style="color:#c93f32">✕</b> Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.';
+          : r.batteryDead ? `<b style="color:#c93f32">✕</b> Batteria scarica (${r.steps}/${r.battery})! Accorcia il giro o riduci Fango.`
+            : r.tooMuddy ? ((lv.maxMud || 0) === 0
+              ? '<b style="color:#c93f32">✕</b> Arrivato sporco di fango! Aumenta la penalità fango.'
+              : `<b style="color:#c93f32">✕</b> Troppo fango (${r.mudHits} caselle)! Alza un po' la penalità fango.`)
+              : '<b style="color:#c93f32">✕</b> Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.';
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
     }
     const canNext = (this.st.passed.includes(lv.id) || this.host.unlockAll) && this.li < RL_LEVELS.length - 1;
     if (nextBtn) nextBtn.disabled = !canNext;
+    this.renderBattery();
     this.host.updateHeader(this.li, RL_LEVELS.length, `ep. ${this.agent.episodes}`);
   }
 
@@ -728,6 +787,7 @@ export class RLGame {
 
     this.mount.innerHTML =
       `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
+      `<span class="rl-batt" id="rl-batt" title="Batteria robot"><span class="rl-batt-shell"><span class="rl-batt-fill" id="rl-batt-fill"></span></span><span id="rl-batt-txt">${lv.battery}/${lv.battery}</span></span>` +
       `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button></div>` +
       `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano all'ovile · 3. Premi <b>Prova</b></div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
@@ -755,6 +815,7 @@ export class RLGame {
       this.params[key] = val;
       this.mount.querySelectorAll(`.rl-pill[data-k="${key}"]`).forEach((p) => p.classList.toggle('on', Number(p.dataset.v) === val));
       this.previewParam(key, val);
+      this.renderBattery();
       this.draw();
     }));
     this.mount.querySelector('#rl-qtoggle').addEventListener('click', () => {
