@@ -589,7 +589,25 @@ em { opacity: 0.75; }
 .btn.icon { box-shadow: none; background: transparent; }
 .btn.icon:active { background: rgba(34, 49, 58, 0.08); box-shadow: none; }
 .btn:focus-visible, .slider:focus-visible, .place:focus-visible { outline: var(--u) dashed var(--ink); outline-offset: 3px; }
-.btn.choice[aria-checked="true"], .tabs .btn[aria-selected="true"] { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
+/* Raised unselected state vs sunken/pressed-in selected state for all toggle/tab/choice buttons */
+.btn.choice, .tabs .btn, .o-tool, .rl-pill, .opt-tab {
+  box-shadow: var(--frame), 0 calc(2 * var(--u)) 0 0 rgba(20, 35, 40, 0.28), inset 0 calc(-2 * var(--u)) 0 0 #cbbda6, inset 0 var(--u) 0 0 #fff;
+  transition: transform 0.06s ease, box-shadow 0.06s ease, background-color 0.08s ease;
+}
+.btn.choice[aria-checked="true"],
+.tabs .btn[aria-selected="true"],
+.o-tool[aria-pressed="true"],
+.rl-pill.on {
+  background: #3f7380;
+  color: #fff;
+  font-weight: 700;
+  transform: translateY(calc(1.5 * var(--u)));
+  box-shadow:
+    var(--frame),
+    inset 0 calc(2.5 * var(--u)) 0 0 rgba(16, 34, 42, 0.52),
+    inset calc(1.5 * var(--u)) 0 0 0 rgba(16, 34, 42, 0.26),
+    inset 0 calc(-1 * var(--u)) 0 0 rgba(255, 255, 255, 0.16);
+}
 .topbar .btn.icon img.px { display: block; margin: auto; }
 
 /* top bar */
@@ -723,19 +741,28 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 
 /* ================================================================ REWORKED MINIGAMES & OPTIONS */
 /* Prototype switcher bar for Il pascolo & Il bosco */
-.opt-tabs { flex: none; display: flex; gap: 6px; padding: 6px 10px 2px; }
+.opt-tabs { flex: none; display: flex; gap: 6px; padding: 6px 10px 5px; }
 .opt-tab {
   flex: 1; min-width: 0; min-height: 36px; padding: 4px 4px; font-size: 12px; line-height: 1.15;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.opt-tab.on { background: var(--gold); color: var(--ink); box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--gold-dk); }
+.opt-tab.on {
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 700;
+  transform: translateY(calc(1.5 * var(--u)));
+  box-shadow:
+    var(--frame),
+    inset 0 calc(2.5 * var(--u)) 0 0 rgba(105, 68, 12, 0.42),
+    inset calc(1.5 * var(--u)) 0 0 0 rgba(105, 68, 12, 0.22),
+    inset 0 calc(-1 * var(--u)) 0 0 rgba(255, 255, 255, 0.35);
+}
 .opt-mount { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 
 /* Il frutteto (untimed, tools, train/test) */
 .o-title { flex: 1; min-width: 0; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 14.5px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.o-tools { flex: none; display: flex; gap: 6px; padding: 0 12px 4px; }
+.o-tools { flex: none; display: flex; gap: 6px; padding: 0 12px 6px; }
 .o-tool { flex: 1; min-height: 36px; font-size: 14px; }
-.o-tool[aria-pressed="true"] { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
 .o-lbl { font-size: 12.5px; font-weight: 700; min-width: 32px; }
 .o-sub { font-size: 12.5px; opacity: 0.78; font-weight: 600; }
 #o-undo, #o-clear { flex: none; width: 48px; min-width: 48px; font-size: 19px; padding: 0; }
@@ -848,13 +875,12 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 .rl-canvas-wrap canvas, .fn-canvas-wrap canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .rl-controls {
   flex: none; background: var(--cream); color: var(--ink); box-shadow: var(--frame);
-  padding: 5px 7px; display: flex; flex-direction: column; gap: 4px;
+  padding: 6px 7px 8px; display: flex; flex-direction: column; gap: 6px;
 }
 .rl-row { display: flex; align-items: center; gap: 6px; }
 .rl-lbl { flex: none; width: 66px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 12px; }
-.rl-pills { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.rl-pills { flex: 1; display: flex; gap: 5px; min-width: 0; }
 .rl-pill { flex: 1; min-width: 0; min-height: 30px; padding: 2px 4px; font-size: 12px; }
-.rl-pill.on { background: var(--sky); color: #fff; box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 var(--teal-dk); }
 .rl-hint-sub { font-weight: 500; font-size: 12px; opacity: 0.85; }
 .rl-actions .btn.big { font-size: 14.5px; padding: 0 5px; }
 .rl-reset-btn {
