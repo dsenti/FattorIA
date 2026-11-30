@@ -108,13 +108,15 @@ def produce_all():
 # overlays (drawn over the produce; rot and dirt are clipped to it at runtime)
 def overlays():
     c = new('ov_rot', 20, 20)
-    ROT = R('#2a2018', '#3e2e22', '#55402e')
+    MOLD = R('#0b0d10', '#161b20', '#272f36')
+    for (x, y, r) in ((8, 10, 2.7), (12.5, 13, 2.1), (6.5, 14, 1.6)):
+        c.blob(x, y, r + 0.9, r + 0.8, [H('#c6d0c8')], None, dither=False)
     for (x, y, r) in ((8, 10, 2.6), (12.5, 13, 2.0), (6.5, 14, 1.5)):
-        c.blob(x, y, r + 1, r + 0.8, [H('#a8a080')], None, dither=False)
-    for (x, y, r) in ((8, 10, 2.6), (12.5, 13, 2.0), (6.5, 14, 1.5)):
-        c.blob(x, y, r, r * 0.9, ROT, None, dither=False)
+        c.blob(x, y, r, r * 0.9, MOLD, None, dither=False)
+    for (x, y) in ((8, 9), (12, 13), (6, 14), (10, 11)):
+        c.set(x, y, H('#07080a'))
     c = new('ov_dirt', 20, 20)
-    SOIL = R('#4a3424', '#6b4b33', '#8b6849')
+    SOIL = R('#5a3920', '#7e5230', '#a67448')
     for y in range(12, 20):
         for x in range(20):
             if hsh(x, y, 3) < 0.55 + (y - 12) * 0.06:
@@ -195,31 +197,105 @@ def mono(src, col):
     return c
 
 
+def draw_lens_ring(c, cx=8.8, cy=8.8, r_in=5.8, r_out=7.6):
+    """Draw a transparent-interior magnifying lens ring with a short handle."""
+    # Short diagonal handle at bottom-right
+    for i in range(5):
+        hx, hy = 14 + i, 14 + i
+        if hx < c.w and hy < c.h:
+            c.set(hx, hy, DARK[1])
+            if hx + 1 < c.w:
+                c.set(hx + 1, hy, DARK[0])
+            if hy + 1 < c.h:
+                c.set(hx, hy + 1, DARK[0])
+            if i in (1, 2) and hx - 1 >= 0:
+                c.set(hx, hy, METAL[2])
+    # Circular lens rim (no background fill inside!)
+    for y in range(c.h):
+        for x in range(c.w):
+            d = math.hypot(x - cx, y - cy)
+            if r_in <= d <= r_out:
+                # Top-left bright metallic bezel, bottom-right darker slate rim
+                if d >= r_out - 0.85 or d <= r_in + 0.65:
+                    c.set(x, y, OL)
+                elif (x - cx) + (y - cy) < -1.2:
+                    c.set(x, y, METAL[3])
+                else:
+                    c.set(x, y, METAL[1])
+    # Crisp 2px lens glint along top-left inside edge
+    c.set(5, 4, WHITE)
+    c.set(4, 5, GLASS[2])
+
+
 def questions():
+    # Colour questions: a silver paint bucket overflowing with paint + a paintbrush dipping into it!
     for colour, ramp in COL.items():
         c = new('q_%s' % colour, 20, 20)
-        pts = []
-        for i in range(16):
-            a = i / 16 * math.tau
-            r = 7.5 if i % 2 == 0 else 5.6
-            pts.append((10 + math.cos(a) * r, 10 + math.sin(a) * r))
-        fill_poly(c, pts, ramp[1:], 0.9, 0.35, 'v', None)
-        c.blob(10, 10, 4.5, 4.5, ramp[2:], None, dither=False, spec=WHITE)
-        for (x, y) in ((3, 4), (17, 15), (16, 3)):
-            c.set(x, y, ramp[2])
+        # Bucket body (trapezoid metal can, bottom-left to center)
+        for y in range(8, 19):
+            inset = 1 if y >= 15 else 0
+            x0, x1 = 2 + inset, 14 - inset
+            for x in range(x0, x1 + 1):
+                if x == x0 or x == x1 or y == 18:
+                    c.set(x, y, METAL[0])
+                elif x <= x0 + 2:
+                    c.set(x, y, METAL[3])
+                elif x >= x1 - 2:
+                    c.set(x, y, METAL[1])
+                else:
+                    c.set(x, y, METAL[2])
+        # Paint pool across top opening of bucket
+        for x in range(3, 14):
+            c.set(x, 7, ramp[1])
+            c.set(x, 8, ramp[2])
+            c.set(x, 9, ramp[3] if x < 9 else ramp[2])
+        # Generous paint drips spilling down the front of the bucket (makes the colour pop!)
+        drips = ((3, 13), (4, 15), (5, 16), (6, 14), (7, 12), (8, 15), (9, 16), (10, 14), (11, 12), (12, 13), (13, 11))
+        for (dx, y_end) in drips:
+            for y in range(9, y_end + 1):
+                col = ramp[3] if (dx in (4, 5, 8) and y < y_end - 1) else (ramp[1] if y == y_end else ramp[2])
+                c.set(dx, y, col)
+        # Glossy white highlight on paint drip
+        c.set(5, 11, WHITE)
+        c.set(5, 12, WHITE)
+        c.set(8, 10, WHITE)
+        # Paintbrush dipping into top-right of bucket: paint-dipped bristles -> bright metal ferrule -> wooden handle!
+        for (bx, by) in ((9, 7), (10, 7), (10, 6), (11, 7)):
+            c.set(bx, by, ramp[3] if by == 6 else ramp[2])
+        for (bx, by) in ((11, 5), (12, 5), (11, 6), (12, 6)):
+            c.set(bx, by, WHITE if (bx, by) == (11, 5) else (METAL[3] if by == 5 else METAL[1]))
+        for i in range(5):
+            bx, by = 13 + i, 5 - i
+            if 0 <= bx < 20 and 0 <= by < 20:
+                c.set(bx, by, WOOD[2])
+                if by + 1 < 20:
+                    c.set(bx, by + 1, WOOD[1])
+                if bx - 1 >= 0 and i >= 1:
+                    c.set(bx - 1, by, WOOD[3])
+        # Tiny paint drop on floor right of bucket
+        c.set(16, 17, ramp[2]); c.set(17, 17, ramp[1]); c.set(16, 16, ramp[3])
         outline(c)
+
     for t in ('mela', 'pera', 'patata', 'pomodoro', 'carota'):
         UI['q_%s' % t] = (mono(produce(t, 'verde', 1, 0), H('#3a4850')), {})
     src = UI['a_farfalla_giallo'][0]
     UI['q_farfalla'] = (mono(src, H('#3a4850')), {})
-    # sporco: a potato with soil
-    c = produce('patata', 'giallo', 1, 0)
-    ov = UI['ov_dirt'][0]
-    for y in range(20):
-        for x in range(20):
-            if c.get(x, y)[3] and ov.get(x, y)[3]:
-                c.set(x, y, ov.get(x, y))
-    UI['q_sporco'] = (c, {})
+
+    # sporco: general earthy brown dirt clod & crumbs inside a lens circle (transparent interior!)
+    c = new('q_sporco', 20, 20)
+    DIRT = R('#4a2d18', '#704525', '#99643a', '#bf8a5a')
+    c.blob(8.6, 9.8, 3.8, 2.9, DIRT[1:], None, dither=False)
+    c.blob(7.2, 8.2, 2.3, 1.9, DIRT[1:], None, dither=False)
+    c.blob(10.8, 10.6, 2.1, 1.7, DIRT[:3], None, dither=False)
+    # Earthy soil texture grains & dark crevices
+    for (x, y) in ((7, 10), (9, 11), (11, 10), (8, 8)):
+        c.set(x, y, DIRT[0])
+    for (x, y) in ((6, 8), (8, 7), (10, 9), (7, 11)):
+        c.set(x, y, DIRT[3])
+    # Loose dirt crumbs inside lens
+    c.set(5, 11, DIRT[1]); c.set(12, 7, DIRT[2]); c.set(11, 6, DIRT[1]); c.set(9, 13, DIRT[1])
+    draw_lens_ring(c)
+
     c = Cv(20, 20)
     src = UI['a_lumaca_marrone'][0]
     for y in range(20):
@@ -227,15 +303,22 @@ def questions():
             if src.get(x, y)[3]:
                 c.set(x, y, src.get(x, y))
     UI['q_lumaca'] = (c, {})
-    c = produce('mela', 'rosso', 1, 0)
-    ov = UI['ov_rot'][0]
-    for y in range(20):
-        for x in range(20):
-            if c.get(x, y)[3] and ov.get(x, y)[3]:
-                c.set(x, y, ov.get(x, y))
-    for (x, y) in ((3, 3), (5, 2), (16, 2)):
-        c.set(x, y, DARK[0])                                   # flies
-    UI['q_marcio'] = (c, {})
+
+    # marcio (Naso elettronico): distinct black fuzzy mold spots inside a lens circle (transparent interior!)
+    c = new('q_marcio', 20, 20)
+    MOLD = R('#08090b', '#14181c', '#262e34')
+    HALO = [H('#c4d0c6')]
+    spots = ((7.5, 7.6, 2.2), (11.4, 10.2, 1.8), (6.8, 11.8, 1.5))
+    for (x, y, r) in spots:
+        c.blob(x, y, r + 0.85, r + 0.8, HALO, None, dither=False)
+    for (x, y, r) in spots:
+        c.blob(x, y, r, r * 0.9, MOLD, None, dither=False)
+    for (x, y) in ((7, 7), (8, 8), (11, 10), (7, 12)):
+        c.set(x, y, H('#040506'))
+    for (x, y) in ((11, 6), (12, 7), (5, 9), (9, 13)):
+        c.set(x, y, MOLD[1])
+    draw_lens_ring(c)
+
     UI['q_verme'] = (UI['a_verme'][0], {})
     c = new('q_pesante', 20, 20)                                 # a kettlebell weight
     fill_poly(c, [(4, 17), (5, 9), (15, 9), (16, 17)], DARK, 0.85, 0.35, 'h')
