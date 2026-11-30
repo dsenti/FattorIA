@@ -194,7 +194,7 @@ const sortGame = new SortingGame($('#screen-sort'), {
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
   toast: (m) => toast(m),
-  openShop: () => openShop(() => sortGame.refresh(), 'sort'),
+  openShop: () => openShop(() => sortGame.refresh(), 'sort', 'sort'),
   overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,
 });
 const sortLevelId = (i) => SORT_LEVELS[i].id;
@@ -257,7 +257,7 @@ async function daySummary() {
     { label: 'Nuova giornata ☀️', value: 'go', cls: 'primary' },
     { label: '🛒 Negozio', value: 'shop' },
   ]);
-  if (choice === 'shop') await new Promise((res) => openShop(res));
+  if (choice === 'shop') await new Promise((res) => openShop(res, 'weigh', 'weigh'));
 }
 
 function showScreen(id) {
@@ -457,20 +457,48 @@ const SHOP = [
   },
 ];
 
-// The shop has one tab per open station (the minigame 2 and 3 tabs use no emoji).
-function openShop(onClose, tab = 'weigh') {
+// The shop has one tab per open station (the minigame 2 tab uses no emoji).
+// Purchases are scoped to `activeStation` ('weigh' or 'sort') so players cannot accidentally
+// buy upgrades for a different station while inside another one (or from the map).
+const SHOP_STATION_NAMES = { weigh: 'La pesatura', sort: 'Lo smistamento' };
+function openShop(onClose, tab = 'weigh', activeStation = 'map') {
   const tabs = [['weigh', 'Pesatura']];
-  if (state.sort.unlocked) tabs.push(['sort', 'Smistamento']);
-  let current = tabs.some((t) => t[0] === tab) ? tab : 'weigh';
+  if (state.sort.unlocked || state.testMode || activeStation === 'sort') tabs.push(['sort', 'Smistamento']);
+  let current = tabs.some((t) => t[0] === tab) ? tab : tabs[0][0];
   const title = () => (current === 'weigh' ? '🛒 Negozio' : 'Negozio');
+  const goToStation = (id) => {
+    closeSheet();
+    if (id === 'weigh') {
+      showScreen('screen-weigh');
+      if (!state.seenHelp) { showHelp().then(() => { state.seenHelp = true; save(); }); }
+    } else if (id === 'sort') {
+      onSortPlace();
+    }
+  };
   openSheet(title(), (body) => {
+    const canBuyHere = () => activeStation === current;
     const buy = (cost, apply) => {
-      if (state.coins < cost) return false;
+      if (!canBuyHere() || state.coins < cost) return false;
       state.coins -= cost;
       apply();
       save();
       renderCoins(false);
       return true;
+    };
+    const renderLockBanner = () => {
+      if (canBuyHere()) return;
+      const targetName = SHOP_STATION_NAMES[current] || current;
+      const hereName = SHOP_STATION_NAMES[activeStation];
+      const bar = document.createElement('div');
+      bar.className = 'shop-lock-bar';
+      if (hereName) {
+        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>${targetName}</b> solo dentro ${targetName}.</span>`;
+      } else {
+        bar.innerHTML = `<span>Per comprare gli oggetti di <b>${targetName}</b>, entra prima nella stazione.</span>` +
+          `<button class="btn primary" id="shop-go-station">Apri ${targetName}</button>`;
+        bar.querySelector('#shop-go-station').addEventListener('click', () => goToStation(current));
+      }
+      body.appendChild(bar);
     };
     const draw = () => {
       body.innerHTML = '';
@@ -485,8 +513,19 @@ function openShop(onClose, tab = 'weigh') {
           draw();
         }));
       }
+      renderLockBanner();
+      const buyable = canBuyHere();
+      const targetName = SHOP_STATION_NAMES[current] || current;
       if (current === 'sort') {
         renderSortShop(body, { state, buy, redraw: draw });
+        if (!buyable) {
+          body.querySelectorAll('.shop-item .btn').forEach((btn) => {
+            if (btn.textContent.trim() !== 'Comprato') {
+              btn.disabled = true;
+              btn.textContent = `Compra in ${targetName}`;
+            }
+          });
+        }
         return;
       }
       body.insertAdjacentHTML('beforeend',
@@ -513,10 +552,14 @@ function openShop(onClose, tab = 'weigh') {
         const btn = document.createElement('button');
         btn.className = 'btn primary';
         if (!offer) { btn.textContent = isSmartScanner(lv) && it.key === 'scanner' ? 'Livello massimo (100) ✔' : 'Livello massimo ✔'; btn.disabled = true; }
-        else {
+        else if (!buyable) {
+          btn.textContent = `Compra in ${targetName}`;
+          btn.disabled = true;
+        } else {
           btn.textContent = secret ? `Compra ??? · ${offer.cost} 🪙` : `Compra livello ${offer.level} · ${offer.cost} 🪙`;
           btn.disabled = state.coins < offer.cost;
           btn.addEventListener('click', () => {
+            if (!canBuyHere()) return;
             const o2 = it.offer(state.levels[it.key] || 0);
             if (!o2 || state.coins < o2.cost) return;
             state.coins -= o2.cost;
@@ -649,7 +692,7 @@ $('#place-weigh').addEventListener('click', async () => {
 });
 $('#place-sort').addEventListener('click', onSortPlace);
 $('#s-back').addEventListener('click', () => showScreen('screen-map'));
-$('#s-shop').addEventListener('click', () => openShop(() => sortGame.refresh(), 'sort'));
+$('#s-shop').addEventListener('click', () => openShop(() => sortGame.refresh(), 'sort', 'sort'));
 $('#s-help').addEventListener('click', showSortHelp);
 $('#s-back').innerHTML = svg40(ICON.map, 26);
 $('#s-help').innerHTML = svg40(ICON.help, 26);
@@ -688,11 +731,11 @@ $('#w-back').innerHTML = svg40(ICON.map, 26);
 $('#w-help').innerHTML = svg40(ICON.help, 26);
 $('#w-shop').innerHTML = svg40(ICON.shop, 26);
 for (const id of ['#screen-map', '#screen-weigh']) $(`${id} .coin-ic-slot`).innerHTML = svg40(ICON.coin, 18, 'coin-ic');
-$('#btn-shop').addEventListener('click', () => openShop(() => renderMap()));
+$('#btn-shop').addEventListener('click', () => openShop(() => renderMap(), 'weigh', 'map'));
 $('#btn-board').addEventListener('click', openBoard);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#w-back').addEventListener('click', () => showScreen('screen-map'));
-$('#w-shop').addEventListener('click', () => openShop());
+$('#w-shop').addEventListener('click', () => openShop(null, 'weigh', 'weigh'));
 $('#w-help').addEventListener('click', showHelp);
 
 // Canvases drawn before the font arrived: draw them again once it has.
