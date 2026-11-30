@@ -9,7 +9,9 @@ import { HERD_OPTIONS, HERD_OPTION_IDS, HERD_LEVELS_VERSION } from './herd/level
 import { CARDS as QUIZ_CARDS, ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz/cards.js';
 import { FLOCK_LEVELS, FLOCK_VERSION } from './forest/flock.js';
 import { FOREST_LEVELS, FOREST_VERSION } from './forest/levels.js';
+import { VALLEY_IDS } from './valley.js';
 
+const VALID_KEYS = new Set(['weigh', 'sort', 'lab', 'herd', 'flock', 'forest']);
 const MAX_HISTORY = 50;
 
 function newPlayerId() {
@@ -42,6 +44,9 @@ export function defaultState() {
     lineMode: 'drag',      // how the line is moved: 'drag' (default) or 'sliders' (a setting; kept on restart)
     lineModeSet: false,    // true once the player chose in Impostazioni (older saves switch to 'drag' until then)
     testMode: false,       // temporary play-test switch: unlocks all map places and all levels
+    weighUnlocked: false,  // La pesatura unlocks after La piazza key + lecture passcode
+    keys: [],              // Golden Keys earned by finishing stations: ['weigh', 'sort', ...]
+    valley: [],            // "La mia valle" owned decorations & agri-tech item IDs
     sort: defaultSort(),   // minigame 2 (Lo smistamento)
     lab: defaultLab(),     // minigame 3 (Il frutteto; stored as "lab", the place it replaced)
     herd: defaultHerd(),   // minigame 4 (Il pascolo — 2 options: bias, rl)
@@ -274,6 +279,9 @@ export function sanitize(raw) {
     lineMode: raw.lineModeSet === true && raw.lineMode === 'sliders' ? 'sliders' : 'drag',
     lineModeSet: raw.lineModeSet === true,
     testMode: raw.testMode === true,
+    weighUnlocked: raw.weighUnlocked === true || num(raw.farmersServed, 0) > 0,
+    keys: Array.isArray(raw.keys) ? [...new Set(raw.keys.filter((k) => VALID_KEYS.has(k)))] : [],
+    valley: Array.isArray(raw.valley) ? [...new Set(raw.valley.filter((id) => VALLEY_IDS.has(id)))] : [],
     sort,
     lab: sanitizeLab(raw.lab),
     herd: sanitizeHerd(raw.herd),

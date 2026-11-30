@@ -21,10 +21,14 @@ function shopIcon(it) {
   return u ? `<img class="shop-px" src="${u}" alt="">` : it.icon;
 }
 import { OrchardGame, helpHTML as labHelpHTML } from './orchard/game.js';
+import { ORCHARD_LEVELS } from './orchard/levels.js';
 import { HerdGame, helpHTML as herdHelpHTML } from './herd/game.js';
+import { HERD_OPTIONS, HERD_OPTION_IDS } from './herd/levels.js';
 import { QuizGame, helpHTML as quizHelpHTML } from './quiz/game.js';
+import { ROUNDS as QUIZ_ROUNDS } from './quiz/cards.js';
 import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/flock.js';
 import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
+import { VALLEY_ITEMS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import { installDebugButton } from './debug.js'; // TODO(Dominik): remove before the course
 
 let state = loadState();
@@ -54,8 +58,13 @@ function renderCoins(animate) {
   setTimeout(step, delay);
 }
 
+let checkingKeys = false;
 function save() {
   if (!saveState(state)) toast('Attenzione: non riesco a salvare i progressi su questo browser.');
+  if (!checkingKeys) {
+    checkingKeys = true;
+    try { checkKeyUnlocks(); } finally { checkingKeys = false; }
+  }
 }
 
 function toast(msg, ms = 2400) {
@@ -212,7 +221,7 @@ const sheetApp = {
   unlockAllLevels: () => !!state.testMode && !CONFIG.ENFORCE_LOCK_IN_DEBUG,
   save,
   earn,
-  openForest: () => onForestPlace(),
+  openForest: () => openStation('forest'),
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
   overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,   // the games pause their clocks
@@ -231,15 +240,11 @@ async function daySummary() {
   const recent = state.fits.slice(-state.dayFarmers);
   const perfect = recent.filter((r) => r.c === CONFIG.MAX_PAY).length;
   const avg = state.dayFarmers ? state.dayCoins / state.dayFarmers : 0;
-  const nextPlace = !state.sort.unlocked ? ['lo smistamento', CONFIG.SORT.UNLOCK_COST]
-    : !state.lab.unlocked ? ['il frutteto', CONFIG.ORCHARD.UNLOCK_COST]
-      : !state.herd.unlocked ? ['il pascolo', CONFIG.HERD.UNLOCK_COST]
-        : !state.flock.unlocked ? ['la radura', CONFIG.FLOCK.UNLOCK_COST] : null;
   const tip = state.levels.scanner + state.levels.belt + state.levels.truck === 0
     ? 'Consiglio: nel negozio 🛒 puoi migliorare scanner, scarico e camion.'
-    : nextPlace && state.coins >= nextPlace[1] * 0.6
-      ? `Con ${nextPlace[1]} monete sblocchi ${nextPlace[0]} sulla mappa 🗺️.`
-      : 'Dati migliori o più dati? Nel negozio 🛒 decidi tu.';
+    : state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS && !state.sort.unlocked
+      ? 'Hai la chiave per Lo smistamento! Inserisci il codice della lezione sulla mappa 🗺️ oppure decora La mia valle nel negozio 🛒.'
+      : 'Dati migliori, macchine nuove o decorazioni per La mia valle? Nel negozio 🛒 decidi tu.';
   const html =
     `<h2>🌅 Giornata finita!</h2><p>Giorno ${state.day}: ecco com'è andata.</p>` +
     '<div class="stat-grid">' +
@@ -260,6 +265,226 @@ async function daySummary() {
   if (choice === 'shop') await new Promise((res) => openShop(res, 'weigh', 'weigh'));
 }
 
+// ------------------------------------------------------------ golden keys & lecture passcodes
+const KEY_SVG_BIG =
+  '<svg class="key-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">' +
+  '<circle cx="22" cy="24" r="13" fill="#f5ca63" stroke="#22313a" stroke-width="4"/>' +
+  '<circle cx="22" cy="24" r="5" fill="#fbf7ef" stroke="#22313a" stroke-width="3"/>' +
+  '<rect x="17" y="13" width="6" height="3" rx="1" fill="#fff4c4"/>' +
+  '<path d="M32 31 L56 55 L51 60 L46 55 L42 59 L37 54 L41 50 L27 36 Z" fill="#f5ca63" stroke="#22313a" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M33 35 L52 54" stroke="#fff4c4" stroke-width="2.5" stroke-linecap="round"/>' +
+  '</svg>';
+
+const KEY_SVG_SM =
+  '<svg class="coin-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+  '<circle cx="8.5" cy="9" r="5" fill="#f5ca63" stroke="#22313a" stroke-width="2.2"/>' +
+  '<circle cx="8.5" cy="9" r="1.8" fill="#fbf7ef"/>' +
+  '<path d="M12.5 12.5 L21 21 L18.5 23 L16 20.5 L14.5 22 L12.5 20 L14 18.5 L10.5 15 Z" fill="#f5ca63" stroke="#22313a" stroke-width="2" stroke-linejoin="round"/>' +
+  '</svg>';
+
+const STATIONS = {
+  weigh: {
+    title: 'La pesatura', prevTitle: 'La piazza',
+    placeSel: '#place-weigh', lockSel: '#place-weigh-lock', screen: 'screen-weigh', lectureNo: 2,
+    pitch: 'Gli agricoltori della valle vogliono una retta per prevedere il raccolto dai dati dello scanner.',
+    help: () => showHelp(),
+    seenHelp: () => state.seenHelp, markSeenHelp: () => { state.seenHelp = true; },
+    isUnlocked: () => state.weighUnlocked, markUnlocked: () => { state.weighUnlocked = true; },
+  },
+  sort: {
+    title: 'Lo smistamento', prevTitle: 'La pesatura',
+    placeSel: '#place-sort', lockSel: '#place-sort-lock', screen: 'screen-sort', lectureNo: 3,
+    pitch: 'Qui il raccolto si divide automaticamente nei camion giusti costruendo regole passo dopo passo.',
+    help: () => showSortHelp(),
+    seenHelp: () => state.sort.seenHelp, markSeenHelp: () => { state.sort.seenHelp = true; },
+    isUnlocked: () => state.sort.unlocked, markUnlocked: () => { state.sort.unlocked = true; },
+  },
+  lab: {
+    title: 'Il frutteto', prevTitle: 'Lo smistamento',
+    placeSel: '#place-lab', lockSel: '#place-lab-lock', screen: 'screen-lab', lectureNo: 4,
+    pitch: 'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.',
+    help: () => showLabHelp(),
+    seenHelp: () => state.lab.seenHelp, markSeenHelp: () => { state.lab.seenHelp = true; },
+    isUnlocked: () => state.lab.unlocked, markUnlocked: () => { state.lab.unlocked = true; },
+  },
+  herd: {
+    title: 'Il pascolo', prevTitle: 'Il frutteto',
+    placeSel: '#place-barn', lockSel: '#place-barn-lock', screen: 'screen-herd', lectureNo: 5,
+    pitch: 'Due sfide al pascolo: scegli i dati giusti e guida il robot pastore!',
+    help: () => showHerdHelp(),
+    seenHelp: () => state.herd.seenHelp, markSeenHelp: () => { state.herd.seenHelp = true; },
+    isUnlocked: () => state.herd.unlocked, markUnlocked: () => { state.herd.unlocked = true; },
+  },
+  flock: {
+    title: 'La radura', prevTitle: 'Il pascolo',
+    placeSel: '#place-flock', lockSel: '#place-flock-lock', screen: 'screen-flock', lectureNo: 6,
+    pitch: 'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi!',
+    help: () => showFlockHelp(),
+    seenHelp: () => state.flock.seenHelp, markSeenHelp: () => { state.flock.seenHelp = true; },
+    isUnlocked: () => state.flock.unlocked, markUnlocked: () => { state.flock.unlocked = true; },
+  },
+  forest: {
+    title: 'Il bosco', prevTitle: 'La radura',
+    placeSel: '#place-forest', lockSel: '#place-forest-lock', screen: 'screen-forest', lectureNo: 7,
+    pitch: 'La guida dei funghi del Matese: usa gli assi migliori e il numero giusto di vicini!',
+    help: () => showForestHelp(),
+    seenHelp: () => state.forest.seenHelp, markSeenHelp: () => { state.forest.seenHelp = true; },
+    isUnlocked: () => state.forest.unlocked, markUnlocked: () => { state.forest.unlocked = true; },
+  },
+};
+
+function isStationOpen(id) {
+  const st = STATIONS[id];
+  return !st || st.isUnlocked() || sheetApp.unlockAllLevels();
+}
+
+function stationCompleted(id) {
+  if (id === 'quiz') return QUIZ_ROUNDS.every((r) => state.quiz.passed.includes(r.id));
+  if (id === 'weigh') return state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS;
+  if (id === 'sort') return SORT_LEVELS.every((l) => state.sort.solved.includes(l.id));
+  if (id === 'lab') return ORCHARD_LEVELS.every((l) => state.lab.passed.includes(l.id));
+  if (id === 'herd') {
+    return HERD_OPTION_IDS.some((oid) => HERD_OPTIONS[oid].levels.every((l) => (state.herd.options[oid]?.passed || []).includes(l.id)));
+  }
+  if (id === 'flock') return flockComplete(state.flock);
+  return false;
+}
+
+const pendingKeys = [];
+let keyWaitTimer = 0;
+
+function celebrateKey(targetId) {
+  const st = STATIONS[targetId];
+  if (!st) return Promise.resolve();
+  return modal(
+    '<div class="key-celebrate">' +
+      '<div class="key-stage" aria-hidden="true">' +
+        '<div class="key-glow"></div>' +
+        '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
+        '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
+        KEY_SVG_BIG +
+      '</div>' +
+      '<h2>Chiave conquistata!</h2>' +
+      `<p>Ottimo lavoro! Hai trovato la chiave d'oro per <b>${st.title}</b>!</p>` +
+      `<p>Torna sulla mappa e inserisci il <b>codice della lezione ${st.lectureNo}</b> per aprire il cancello.</p>` +
+    '</div>',
+    [{ label: 'Fantastico!', value: 'ok', cls: 'primary' }],
+  );
+}
+
+function flushKeyCelebrations() {
+  if (keyWaitTimer || !pendingKeys.length) return;
+  const poll = async () => {
+    keyWaitTimer = 0;
+    if (!pendingKeys.length) return;
+    if (!$('#modal').hidden || !$('#sheet').hidden) {
+      keyWaitTimer = setTimeout(poll, 350);
+      return;
+    }
+    const nextId = pendingKeys.shift();
+    await celebrateKey(nextId);
+    if (!$('#screen-map').hidden) renderMap();
+    if (pendingKeys.length) keyWaitTimer = setTimeout(poll, 250);
+  };
+  keyWaitTimer = setTimeout(poll, 450);
+}
+
+function checkKeyUnlocks(silent = false) {
+  let changed = false;
+  for (let i = 0; i < CONFIG.COURSE_ORDER.length - 1; i++) {
+    const cur = CONFIG.COURSE_ORDER[i];
+    const next = CONFIG.COURSE_ORDER[i + 1];
+    if (!state.keys.includes(next) && stationCompleted(cur)) {
+      state.keys.push(next);
+      changed = true;
+      if (!silent && !STATIONS[next].isUnlocked() && !pendingKeys.includes(next)) {
+        pendingKeys.push(next);
+      }
+    }
+  }
+  if (changed) {
+    saveState(state);
+    if (!$('#screen-map').hidden) renderMap();
+    flushKeyCelebrations();
+  }
+}
+
+function askPasscode(id) {
+  const st = STATIONS[id];
+  const expected = String(CONFIG.LECTURE_CODES[id] || '').trim().toUpperCase();
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    $('#modal-body').innerHTML =
+      '<div class="key-celebrate">' +
+        `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${KEY_SVG_BIG}</div>` +
+        `<h2>${st.title}</h2>` +
+        `<p>${st.pitch}</p>` +
+        `<p>Hai la chiave d'oro! Inserisci il <b>codice della lezione ${st.lectureNo}</b>:</p>` +
+      '</div>' +
+      '<form class="code-form" id="code-form">' +
+        '<input class="code-input" id="code-input" type="text" placeholder="CODICE" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">' +
+        '<div class="code-err" id="code-err" role="alert"></div>' +
+      '</form>';
+    const form = $('#code-form');
+    const input = $('#code-input');
+    const err = $('#code-err');
+    const submit = () => {
+      const entered = input.value.trim().toUpperCase();
+      if (!entered) {
+        err.textContent = 'Scrivi il codice della lezione!';
+        input.focus();
+        return;
+      }
+      if (entered !== expected) {
+        err.textContent = 'Codice non valido: chiedi la parola al prof!';
+        input.select();
+        input.focus();
+        return;
+      }
+      m.hidden = true;
+      resolve(true);
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+    const acts = $('#modal-actions');
+    acts.innerHTML = '';
+    const okBtn = document.createElement('button');
+    okBtn.className = 'btn primary';
+    okBtn.textContent = 'Sblocca';
+    okBtn.addEventListener('click', submit);
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'btn';
+    cancelBtn.textContent = 'Non ora';
+    cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
+    acts.append(okBtn, cancelBtn);
+    m.hidden = false;
+    setTimeout(() => input.focus({ preventScroll: true }), 40);
+  });
+}
+
+// ------------------------------------------------------------ map & live valley overlay
+let mapAnimId = 0;
+function drawMapValley(now = performance.now()) {
+  const c = $('#map-valley');
+  if (c) drawValleyOverlay(c, state.valley, now / 1000, isNight());
+}
+function startMapAnim() {
+  stopMapAnim();
+  let last = 0;
+  const loop = (now) => {
+    if ($('#screen-map').hidden) { mapAnimId = 0; return; }
+    if (now - last >= 33) {
+      last = now;
+      drawMapValley(now);
+    }
+    mapAnimId = requestAnimationFrame(loop);
+  };
+  drawMapValley();
+  mapAnimId = requestAnimationFrame(loop);
+}
+function stopMapAnim() {
+  if (mapAnimId) { cancelAnimationFrame(mapAnimId); mapAnimId = 0; }
+}
+
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   if (id === 'screen-weigh') game.show(); else game.hide();
@@ -269,7 +494,7 @@ function showScreen(id) {
   if (id === 'screen-quiz') quizGame.show(); else quizGame.hide();
   if (id === 'screen-flock') flockGame.show(); else flockGame.hide();
   if (id === 'screen-forest') forestGame.show(); else forestGame.hide();
-  if (id === 'screen-map') renderMap();
+  if (id === 'screen-map') { renderMap(); startMapAnim(); } else stopMapAnim();
 }
 
 function renderMap() {
@@ -279,43 +504,29 @@ function renderMap() {
     : '';
   $('#map-player').textContent = who + stats;
   renderCoins(false);
-  const tm = !!state.testMode;
-  const open = state.sort.unlocked || tm;
-  const place = $('#place-sort');
-  place.classList.toggle('locked', !open);
-  place.classList.toggle('buyable', !open);
-  $('#place-sort-lock').innerHTML = open ? '' : `Sblocca · ${CONFIG.SORT.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
-  place.setAttribute('aria-label', open ? 'Lo smistamento' : `Lo smistamento, si sblocca con ${CONFIG.SORT.UNLOCK_COST} monete`);
-  const labOpen = state.lab.unlocked || tm;
-  const lab = $('#place-lab');
-  lab.classList.toggle('locked', !labOpen);
-  lab.classList.toggle('buyable', !labOpen);
-  $('#place-lab-lock').innerHTML = labOpen ? '' : `Sblocca · ${CONFIG.ORCHARD.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
-  lab.setAttribute('aria-label', labOpen ? 'Il frutteto' : `Il frutteto, si sblocca con ${CONFIG.ORCHARD.UNLOCK_COST} monete`);
-  const herdOpen = state.herd.unlocked || tm;
-  const barn = $('#place-barn');
-  barn.classList.toggle('locked', !herdOpen);
-  barn.classList.toggle('buyable', !herdOpen);
-  $('#place-barn-lock').innerHTML = herdOpen ? '' : `Sblocca · ${CONFIG.HERD.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
-  barn.setAttribute('aria-label', herdOpen ? 'Il pascolo' : `Il pascolo, si sblocca con ${CONFIG.HERD.UNLOCK_COST} monete`);
-  const flockOpen = state.flock.unlocked || tm;
-  const flock = $('#place-flock');
-  flock.classList.toggle('locked', !flockOpen);
-  flock.classList.toggle('buyable', !flockOpen);
-  $('#place-flock-lock').innerHTML = flockOpen ? '' : `Sblocca · ${CONFIG.FLOCK.UNLOCK_COST} ${svg40(ICON.coin, 14, 'coin-ic')}`;
-  flock.setAttribute('aria-label', flockOpen ? 'La radura' : `La radura, si sblocca con ${CONFIG.FLOCK.UNLOCK_COST} monete`);
-  const forestOpen = state.forest.unlocked || flockComplete(state.flock) || sheetApp.unlockAllLevels();
-  const forest = $('#place-forest');
-  forest.classList.toggle('locked', !forestOpen);
-  forest.classList.toggle('buyable', !forestOpen);
-  $('#place-forest-lock').innerHTML = forestOpen ? '' : 'Dopo: La radura';
-  forest.setAttribute('aria-label', forestOpen ? 'Il bosco' : 'Il bosco, si sblocca completando La radura');
+
+  for (const id of Object.keys(STATIONS)) {
+    const st = STATIONS[id];
+    const open = isStationOpen(id);
+    const hasKey = state.keys.includes(id);
+    const el = $(st.placeSel);
+    el.classList.toggle('locked', !open);
+    el.classList.toggle('buyable', !open);
+    $(st.lockSel).innerHTML = open ? '' : hasKey ? `${KEY_SVG_SM} Chiave · Codice` : `Dopo: ${st.prevTitle}`;
+    el.setAttribute('aria-label', open ? st.title
+      : hasKey ? `${st.title}, hai la chiave: inserisci il codice della lezione ${st.lectureNo}`
+        : `${st.title}, completa prima ${st.prevTitle}`);
+  }
+
   // the valley picture: day or dusk, with the places that are open
+  const sortOpen = isStationOpen('sort');
+  const labOpen = isStationOpen('lab');
   const night = isNight();
-  $('#map-img').src = `assets/map/map-${night ? 'night' : 'day'}-s${open ? 1 : 0}l${labOpen ? 1 : 0}.png?v=${VERSION}`;
+  $('#map-img').src = `assets/map/map-${night ? 'night' : 'day'}-s${sortOpen ? 1 : 0}l${labOpen ? 1 : 0}.png?v=${VERSION}`;
   $('#screen-map').classList.toggle('night', night);
   $('#map-time').innerHTML = svg40(night ? ICON.sun : ICON.moon, 26);
   $('#map-time').setAttribute('aria-label', night ? 'Passa al giorno' : 'Passa alla notte');
+  drawMapValley();
   // when the picture is taller than the screen, start with the places in view (the peaks scroll up)
   const sc = $('#map-scroll');
   if (!sc.dataset.placed && sc.clientHeight) { sc.scrollTop = sc.scrollHeight; sc.dataset.placed = '1'; }
@@ -331,76 +542,36 @@ function isNight() {
   return h < 7 || h >= 19;
 }
 
-async function onSortPlace() {
-  if (!state.sort.unlocked && !state.testMode) {
-    const cost = CONFIG.SORT.UNLOCK_COST;
-    if (state.coins < cost) {
-      toast(`Lo smistamento si sblocca con ${cost} monete. Ne hai ${state.coins}: guadagnale alla pesatura!`, 3200);
+async function openStation(id) {
+  const st = STATIONS[id];
+  if (!st) return;
+  if (!isStationOpen(id)) {
+    if (!state.keys.includes(id)) {
+      if (id === 'sort' && state.farmersServed < CONFIG.WEIGH_KEY_FARMERS) {
+        toast(`Servi almeno ${CONFIG.WEIGH_KEY_FARMERS} agricoltori a La pesatura (${state.farmersServed}/${CONFIG.WEIGH_KEY_FARMERS}) per conquistare la chiave!`, 3400);
+      } else {
+        toast(`Completa prima ${st.prevTitle} per conquistare la chiave d'oro!`, 3200);
+      }
       return;
     }
-    const ok = await modal(`<h2>Lo smistamento</h2><p>Una nuova stazione della valle: qui il raccolto si divide nei camion giusti. La sblocchi con <b>${cost}</b> monete.</p>`, [
-      { label: `Sblocca · ${cost} monete`, value: true, cls: 'primary' },
-      { label: 'Non ora', value: false },
-    ]);
-    if (!ok || state.coins < cost) return;
-    state.coins -= cost;
-    state.sort.unlocked = true;
+    const ok = await askPasscode(id);
+    if (!ok) return;
+    st.markUnlocked();
     save();
     renderMap();
+    toast(`${st.title} sbloccata!`, 2600);
   }
-  showScreen('screen-sort');
-  if (!state.sort.seenHelp) { await showSortHelp(); state.sort.seenHelp = true; save(); }
+  showScreen(st.screen);
+  if (!st.seenHelp()) { await st.help(); st.markSeenHelp(); save(); }
 }
 
-function showSortHelp() {
-  return modal(sortHelpHTML(), [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }]);
-}
-
-// Buy a place on the map (once), then open its screen; the help shows the first time.
-async function openPlace(key, screen, cost, title, pitch, help) {
-  const st = state[key];
-  if (!st.unlocked && !state.testMode) {
-    if (state.coins < cost) {
-      toast(`${title} si sblocca con ${cost} monete. Ne hai ${state.coins}: guadagnale nelle altre stazioni!`, 3200);
-      return;
-    }
-    const ok = await modal(`<h2>${title}</h2><p>${pitch} Lo sblocchi con <b>${cost}</b> monete.</p>`, [
-      { label: `Sblocca · ${cost} monete`, value: true, cls: 'primary' },
-      { label: 'Non ora', value: false },
-    ]);
-    if (!ok || state.coins < cost) return;
-    state.coins -= cost;
-    st.unlocked = true;
-    save();
-    renderMap();
-  }
-  showScreen(screen);
-  if (!st.seenHelp) { await help(); st.seenHelp = true; save(); }
-}
-const onLabPlace = () => openPlace('lab', 'screen-lab', CONFIG.ORCHARD.UNLOCK_COST, 'Il frutteto',
-  'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.', showLabHelp);
-const onHerdPlace = () => openPlace('herd', 'screen-herd', CONFIG.HERD.UNLOCK_COST, 'Il pascolo',
-  'Due sfide al pascolo: scegli i dati giusti e addestra il robot pastore!', showHerdHelp);
-const onFlockPlace = () => openPlace('flock', 'screen-flock', CONFIG.FLOCK.UNLOCK_COST, 'La radura',
-  'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi e sbloccare Il bosco!', showFlockHelp);
-async function onForestPlace() {
-  const unlocked = state.forest.unlocked || flockComplete(state.flock) || sheetApp.unlockAllLevels();
-  if (!unlocked) {
-    toast('Completa prima La radura (qui accanto!) per sbloccare Il bosco!', 3200);
-    return;
-  }
-  if (!state.forest.unlocked && flockComplete(state.flock)) {
-    state.forest.unlocked = true;
-    save();
-  }
-  showScreen('screen-forest');
-  if (!state.forest.seenHelp) { await showForestHelp(); state.forest.seenHelp = true; save(); }
-}
-async function onQuizPlace() {   // open from the start
+async function onQuizPlace() {   // Step 1: open from the start
   showScreen('screen-quiz');
   if (!state.quiz.seenHelp) { await showQuizHelp(); state.quiz.seenHelp = true; save(); }
 }
+
 const gotIt = [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }];
+function showSortHelp() { return modal(sortHelpHTML(), gotIt); }
 function showLabHelp() { return modal(labHelpHTML(), gotIt); }
 function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt); }
 function showQuizHelp() { return modal(quizHelpHTML(), gotIt); }
@@ -457,26 +628,22 @@ const SHOP = [
   },
 ];
 
-// The shop has one tab per open station (the minigame 2 tab uses no emoji).
-// Purchases are scoped to `activeStation` ('weigh' or 'sort') so players cannot accidentally
-// buy upgrades for a different station while inside another one (or from the map).
-const SHOP_STATION_NAMES = { weigh: 'La pesatura', sort: 'Lo smistamento' };
-function openShop(onClose, tab = 'weigh', activeStation = 'map') {
-  const tabs = [['weigh', 'Pesatura']];
-  if (state.sort.unlocked || state.testMode || activeStation === 'sort') tabs.push(['sort', 'Smistamento']);
+// The shop has one tab for "La mia valle" (buyable from the map) plus one tab per open
+// upgradeable station. Purchases are scoped to `activeStation` ('map', 'weigh', or 'sort')
+// so players cannot accidentally buy items for another place.
+const SHOP_STATION_NAMES = { map: 'La mia valle', weigh: 'La pesatura', sort: 'Lo smistamento' };
+function openShop(onClose, tab = 'valley', activeStation = 'map') {
+  const tabs = [['valley', 'La mia valle']];
+  if (isStationOpen('weigh') || activeStation === 'weigh') tabs.push(['weigh', 'Pesatura']);
+  if (isStationOpen('sort') || activeStation === 'sort') tabs.push(['sort', 'Smistamento']);
   let current = tabs.some((t) => t[0] === tab) ? tab : tabs[0][0];
-  const title = () => (current === 'weigh' ? '🛒 Negozio' : 'Negozio');
+  const title = () => (current === 'weigh' ? '🛒 Negozio' : current === 'valley' ? 'La mia valle' : 'Negozio');
   const goToStation = (id) => {
     closeSheet();
-    if (id === 'weigh') {
-      showScreen('screen-weigh');
-      if (!state.seenHelp) { showHelp().then(() => { state.seenHelp = true; save(); }); }
-    } else if (id === 'sort') {
-      onSortPlace();
-    }
+    openStation(id);
   };
   openSheet(title(), (body) => {
-    const canBuyHere = () => activeStation === current;
+    const canBuyHere = () => (current === 'valley' ? activeStation === 'map' : activeStation === current);
     const buy = (cost, apply) => {
       if (!canBuyHere() || state.coins < cost) return false;
       state.coins -= cost;
@@ -487,20 +654,23 @@ function openShop(onClose, tab = 'weigh', activeStation = 'map') {
     };
     const renderLockBanner = () => {
       if (canBuyHere()) return;
-      const targetName = SHOP_STATION_NAMES[current] || current;
+      const targetName = current === 'valley' ? 'La mia valle' : (SHOP_STATION_NAMES[current] || current);
       const hereName = SHOP_STATION_NAMES[activeStation];
       const bar = document.createElement('div');
       bar.className = 'shop-lock-bar';
-      if (hereName) {
-        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>${targetName}</b> solo dentro ${targetName}.</span>`;
-      } else {
+      if (current === 'valley') {
+        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>La mia valle</b> solo dalla Mappa.</span>`;
+      } else if (activeStation === 'map') {
         bar.innerHTML = `<span>Per comprare gli oggetti di <b>${targetName}</b>, entra prima nella stazione.</span>` +
           `<button class="btn primary" id="shop-go-station">Apri ${targetName}</button>`;
         bar.querySelector('#shop-go-station').addEventListener('click', () => goToStation(current));
+      } else {
+        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>${targetName}</b> solo dentro ${targetName}.</span>`;
       }
       body.appendChild(bar);
     };
-    const draw = () => {
+    const draw = (keepScroll = false) => {
+      const prevScroll = keepScroll ? body.scrollTop : 0;
       body.innerHTML = '';
       if (tabs.length > 1) {
         body.innerHTML =
@@ -510,14 +680,61 @@ function openShop(onClose, tab = 'weigh', activeStation = 'map') {
         body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
           current = b.dataset.tab;
           $('#sheet-title').textContent = title();
-          draw();
+          draw(false);
         }));
       }
       renderLockBanner();
       const buyable = canBuyHere();
-      const targetName = SHOP_STATION_NAMES[current] || current;
+      const targetName = current === 'valley' ? 'La mia valle' : (SHOP_STATION_NAMES[current] || current);
+      if (current === 'valley') {
+        const owned = new Set(state.valley);
+        body.insertAdjacentHTML('beforeend',
+          `<p class="sheet-note">Hai <b>${state.coins}</b> ${svg40(ICON.coin, 14, 'coin-ic')} · ` +
+          `<b>${owned.size}/${VALLEY_ITEMS.length}</b> elementi nella tua valle. ` +
+          'Arricchisci la mappa con animali, droni, macchine agricole e sogni futuristici!</p>');
+        for (const it of VALLEY_ITEMS) {
+          const has = owned.has(it.id);
+          const box = document.createElement('div');
+          box.className = 'shop-item';
+          box.innerHTML =
+            '<div class="valley-card-top">' +
+              `<canvas class="valley-preview" data-vid="${it.id}" width="44" height="30" aria-hidden="true"></canvas>` +
+              '<div class="valley-meta">' +
+                `<span class="valley-tier t-${it.tier}">${it.tier}</span>` +
+                `<div class="shop-name">${it.name}</div>` +
+              '</div>' +
+            '</div>' +
+            `<div class="shop-desc">${it.desc}</div>`;
+          const btn = document.createElement('button');
+          btn.className = 'btn primary';
+          if (has) {
+            btn.textContent = 'Nella tua valle';
+            btn.disabled = true;
+          } else if (!buyable) {
+            btn.textContent = 'Compra sulla Mappa';
+            btn.disabled = true;
+          } else {
+            btn.innerHTML = `Compra · ${it.cost.toLocaleString('it-IT')} ${svg40(ICON.coin, 14, 'coin-ic')}`;
+            btn.disabled = state.coins < it.cost;
+            btn.addEventListener('click', () => {
+              if (!buy(it.cost, () => {
+                if (!state.valley.includes(it.id)) state.valley.push(it.id);
+              })) return;
+              drawMapValley();
+              draw(true);
+              toast(`${it.name} aggiunto alla tua valle!`, 2200);
+            });
+          }
+          box.appendChild(btn);
+          body.appendChild(box);
+        }
+        const t0 = performance.now() / 1000;
+        for (const c of body.querySelectorAll('canvas.valley-preview')) drawValleyPreview(c, c.dataset.vid, t0);
+        if (keepScroll) body.scrollTop = prevScroll;
+        return;
+      }
       if (current === 'sort') {
-        renderSortShop(body, { state, buy, redraw: draw });
+        renderSortShop(body, { state, buy, redraw: () => draw(true) });
         if (!buyable) {
           body.querySelectorAll('.shop-item .btn').forEach((btn) => {
             if (btn.textContent.trim() !== 'Comprato') {
@@ -526,6 +743,7 @@ function openShop(onClose, tab = 'weigh', activeStation = 'map') {
             }
           });
         }
+        if (keepScroll) body.scrollTop = prevScroll;
         return;
       }
       body.insertAdjacentHTML('beforeend',
@@ -566,18 +784,21 @@ function openShop(onClose, tab = 'weigh', activeStation = 'map') {
             state.levels[it.key] = o2.level;
             save();
             renderCoins(false);
-            draw();
+            draw(true);
           });
         }
         box.appendChild(btn);
         body.appendChild(box);
       }
+      if (keepScroll) body.scrollTop = prevScroll;
     };
-    draw();
+    draw(false);
     // Animate the previews while the shop is open.
     const tick = (now) => {
       if ($('#sheet').hidden) return;
+      const t = now / 1000;
       for (const c of body.querySelectorAll('canvas.preview')) drawPreview(c, c.dataset.key, c.dataset.lv === 'secret' ? 'secret' : Number(c.dataset.lv), now);
+      for (const c of body.querySelectorAll('canvas.valley-preview')) drawValleyPreview(c, c.dataset.vid, t);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -634,7 +855,7 @@ function openSettings() {
       `<button class="btn ${state.testMode ? 'primary' : ''}" id="set-test">${state.testMode ? 'Modalità test: ATTIVA ✔' : 'Attiva modalità test'}</button></div>` +
       '<div class="settings-row">I progressi restano solo su questo telefono (o computer). ' +
       'Nella classifica vanno solo il nome del gioco e il punteggio: niente nome vero, niente email.</div>' +
-      '<div class="settings-row">Ricomincia da zero: monete, migliorie e agricoltori serviti tornano a 0, lo smistamento, il frutteto, il pascolo e il bosco si chiudono di nuovo.' +
+      '<div class="settings-row">Ricomincia da zero: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0, e le stazioni si chiudono di nuovo.' +
       '<button class="btn danger" id="set-reset">Ricomincia</button></div>';
     body.querySelectorAll('.choice[data-mode]').forEach((b) => b.addEventListener('click', () => {
       state.lineMode = b.dataset.mode;
@@ -661,11 +882,12 @@ function openSettings() {
       if (nm) { state.name = nm; save(); pushScore(); renderMap(); closeSheet(); openSettings(); }
     });
     body.querySelector('#set-reset').addEventListener('click', async () => {
-      const ok = await modal('<h2>Ricominciare?</h2><p>Perdi tutte le monete e le migliorie. Il tuo nome resta lo stesso.</p>', [
+      const ok = await modal('<h2>Ricominciare?</h2><p>Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo nome resta lo stesso.</p>', [
         { label: 'Sì, ricomincia', value: true, cls: 'primary' },
         { label: 'No, annulla', value: false },
       ]);
       if (!ok) return;
+      pendingKeys.length = 0;
       const keep = { playerId: state.playerId, name: state.name, lineMode: state.lineMode, lineModeSet: state.lineModeSet, testMode: state.testMode };
       clearState();
       state = { ...defaultState(), ...keep };
@@ -686,11 +908,8 @@ function openSettings() {
 }
 
 // ------------------------------------------------------------ wiring
-$('#place-weigh').addEventListener('click', async () => {
-  showScreen('screen-weigh');
-  if (!state.seenHelp) { await showHelp(); state.seenHelp = true; save(); }
-});
-$('#place-sort').addEventListener('click', onSortPlace);
+$('#place-weigh').addEventListener('click', () => openStation('weigh'));
+$('#place-sort').addEventListener('click', () => openStation('sort'));
 $('#s-back').addEventListener('click', () => showScreen('screen-map'));
 $('#s-shop').addEventListener('click', () => openShop(() => sortGame.refresh(), 'sort', 'sort'));
 $('#s-help').addEventListener('click', showSortHelp);
@@ -699,11 +918,11 @@ $('#s-help').innerHTML = svg40(ICON.help, 26);
 $('#s-shop').innerHTML = svg40(ICON.shop, 26);
 $('#screen-sort .coin-ic-slot').innerHTML = svg40(ICON.coin, 18, 'coin-ic');
 $('#screen-sort .s-levels-ic').innerHTML = svg40(ICON.levels, 20);
-$('#place-lab').addEventListener('click', onLabPlace);
-$('#place-barn').addEventListener('click', onHerdPlace);
+$('#place-lab').addEventListener('click', () => openStation('lab'));
+$('#place-barn').addEventListener('click', () => openStation('herd'));
 $('#place-quiz').addEventListener('click', onQuizPlace);
-$('#place-flock').addEventListener('click', onFlockPlace);
-$('#place-forest').addEventListener('click', onForestPlace);
+$('#place-flock').addEventListener('click', () => openStation('flock'));
+$('#place-forest').addEventListener('click', () => openStation('forest'));
 for (const [k, help] of [['l', showLabHelp], ['h', showHerdHelp], ['q', showQuizHelp], ['fl', showFlockHelp], ['f', showForestHelp]]) {
   $(`#${k}-back`).addEventListener('click', () => showScreen('screen-map'));
   $(`#${k}-help`).addEventListener('click', help);
@@ -731,7 +950,7 @@ $('#w-back').innerHTML = svg40(ICON.map, 26);
 $('#w-help').innerHTML = svg40(ICON.help, 26);
 $('#w-shop').innerHTML = svg40(ICON.shop, 26);
 for (const id of ['#screen-map', '#screen-weigh']) $(`${id} .coin-ic-slot`).innerHTML = svg40(ICON.coin, 18, 'coin-ic');
-$('#btn-shop').addEventListener('click', () => openShop(() => renderMap(), 'weigh', 'map'));
+$('#btn-shop').addEventListener('click', () => openShop(() => renderMap(), 'valley', 'map'));
 $('#btn-board').addEventListener('click', openBoard);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#w-back').addEventListener('click', () => showScreen('screen-map'));
@@ -751,10 +970,14 @@ document.addEventListener('touchmove', (e) => {
 
 if (new URLSearchParams(location.search).has('debug')) {
   state.testMode = true;
-  window.fattoriaDebug = { game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame, getState: () => state, save, renderMap };
+  window.fattoriaDebug = {
+    game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
+    getState: () => state, save, renderMap, openStation, testKeyModal: (id = 'weigh') => celebrateKey(id),
+  };
 }
 
 async function boot() {
+  checkKeyUnlocks(true);
   showScreen('screen-map');
   if (!state.name) {
     state.name = await pickName(false);

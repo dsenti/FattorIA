@@ -213,6 +213,20 @@ export const CONFIG = {
   // Il bosco: Part 2 of the Forest duo (La guida dei funghi: Interactive k-NN & Feature Axes).
   FOREST: { UNLOCK_COST: 0, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0 },
 
+  // Course progression: La piazza (AI or not AI) is open from the start.
+  // Finishing each station awards a Golden Key for the next station; entering that lecture's
+  // passcode opens the gate (no QR code). Edit LECTURE_CODES freely before each lecture.
+  COURSE_ORDER: ['quiz', 'weigh', 'sort', 'lab', 'herd', 'flock', 'forest'],
+  LECTURE_CODES: {
+    weigh: 'RETTA',
+    sort: 'ALBERO',
+    lab: 'CONFINE',
+    herd: 'ROBOT',
+    flock: 'RADURA',
+    forest: 'FUNGHI',
+  },
+  WEIGH_KEY_FARMERS: 5,
+
   // ---------------------------------------------------------------- leaderboard
   // Leave empty to use the local stub. See SUPABASE_SETUP.md.
   SUPABASE_URL: '',

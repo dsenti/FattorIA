@@ -22,6 +22,7 @@ import { CARDS, ROUNDS, CHOICES, VILLAGERS } from '../js/quiz/cards.js';
 import * as Q from '../js/quiz/model.js';
 import { flockComplete } from '../js/forest/flock.js';
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
+import { VALLEY_ITEMS } from '../js/valley.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok  ', name); };
@@ -901,6 +902,39 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
   const sw = read('sw.js');
   for (const f of allJs) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
   for (const f of ['assets/ui/alpine.png', 'assets/ui/orchard.png', 'assets/ui/cobbles.png']) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
+});
+
+test('la mia valle + lecture passcodes: 20 escalating valley items, valid keys/codes, and clean save sanitization', () => {
+  assert.equal(VALLEY_ITEMS.length, 20, '20 valley items');
+  assert.equal(new Set(VALLEY_ITEMS.map((i) => i.id)).size, 20, 'unique valley ids');
+  assert.ok(VALLEY_ITEMS[0].cost <= 25, 'first item affordable early');
+  assert.ok(VALLEY_ITEMS[VALLEY_ITEMS.length - 1].cost >= 10000, 'top item super fancy & practically unaffordable');
+  for (let i = 0; i < VALLEY_ITEMS.length; i++) {
+    const it = VALLEY_ITEMS[i];
+    assert.ok(it.x > 0 && it.x < 260 && it.y > 0 && it.y < 467, `${it.id} inside 260x467 map`);
+    if (i > 0) assert.ok(it.cost > VALLEY_ITEMS[i - 1].cost, `${it.id} cost strictly increases`);
+  }
+  assert.equal(CONFIG.COURSE_ORDER[0], 'quiz', 'course starts with La piazza (AI or not AI)');
+  for (const id of CONFIG.COURSE_ORDER.slice(1)) {
+    const code = CONFIG.LECTURE_CODES[id];
+    assert.ok(typeof code === 'string' && code.trim().length >= 3, `lecture code for ${id}`);
+  }
+  const base = { playerId: '11111111-2222-4333-8444-555555555555', coins: 50 };
+  const fresh = sanitize(base);
+  assert.equal(fresh.weighUnlocked, false, 'fresh save has La pesatura locked behind La piazza key + passcode');
+  assert.deepEqual(fresh.keys, []);
+  assert.deepEqual(fresh.valley, []);
+  const legacy = sanitize({ ...base, farmersServed: 3 });
+  assert.equal(legacy.weighUnlocked, true, 'legacy save with served farmers keeps La pesatura unlocked');
+  const cleaned = sanitize({
+    ...base,
+    weighUnlocked: true,
+    keys: ['weigh', 'sort', 'bogus', 'weigh'],
+    valley: ['girasoli', 'drone', 'nonexistent', 'satellite', 'girasoli'],
+  });
+  assert.equal(cleaned.weighUnlocked, true);
+  assert.deepEqual(cleaned.keys, ['weigh', 'sort']);
+  assert.deepEqual(cleaned.valley, ['girasoli', 'drone', 'satellite']);
 });
 
 console.log(`\n${passed} checks passed`);

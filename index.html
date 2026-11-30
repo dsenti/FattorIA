@@ -28,9 +28,10 @@
       <div class="map-scroll" id="map-scroll">
       <div class="map-frame">
         <img class="map-img" id="map-img" src="assets/map/map-day-s0l0.png" width="260" height="467" alt="La valle di FattorIA: le montagne del Matese, il villaggio, il fiume e le stazioni">
+        <canvas class="map-valley" id="map-valley" width="260" height="467" aria-hidden="true"></canvas>
         <div class="places">
-          <button class="place" id="place-weigh" style="left:25.64%;top:64.86%;width:23.59%;height:10.86%">
-            <span class="place-tag"><span class="place-name">La pesatura</span></span>
+          <button class="place locked buyable" id="place-weigh" style="left:25.64%;top:64.86%;width:23.59%;height:10.86%">
+            <span class="place-tag"><span class="place-name">La pesatura</span><span class="place-lock" id="place-weigh-lock"></span></span>
           </button>
           <button class="place locked buyable" id="place-sort" style="left:75.9%;top:56.0%;width:24.62%;height:11.14%">
             <span class="place-tag"><span class="place-name">Lo smistamento</span><span class="place-lock" id="place-sort-lock"></span></span>

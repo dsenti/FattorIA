@@ -697,6 +697,9 @@ em { opacity: 0.75; }
 .bottombar .btn.icon { box-shadow: var(--frame), inset 0 calc(-2 * var(--u)) 0 0 #D9CDB8; background: var(--cream); }
 .bottombar .ic { display: inline-flex; line-height: 0; }
 .place.tag-up .place-tag { top: auto; bottom: 100%; }
+#place-barn .place-tag { left: 16px; transform: none; }
+#place-barn:not(.locked) .place-tag { animation-name: tagbob-left; }
+@keyframes tagbob-left { 50% { transform: translateY(calc(-1 * var(--u))); } }
 #place-weigh, #place-sort:not(.locked), #place-lab:not(.locked) { animation: none; box-shadow: none; }
 
 /* readable text: the phone's own font for running text; the pixel font for titles, buttons, numbers */
@@ -910,4 +913,78 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 .fn-wval { flex: none; width: 28px; text-align: center; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 14px; }
 .fn-wval.pos { color: #3f7a52; }
 .fn-wval.neg { color: #b85a47; }
+
+/* ================================================================ LA MIA VALLE + LECTURE PASSCODES + GOLDEN KEY */
+.map-valley {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges;
+}
+.valley-card-top { display: flex; align-items: center; gap: 10px; }
+canvas.valley-preview {
+  width: 66px; height: 45px; flex: none; display: block;
+  box-shadow: var(--frame); image-rendering: pixelated; image-rendering: crisp-edges;
+}
+.valley-meta { flex: 1; min-width: 0; }
+.valley-tier {
+  display: inline-block; padding: 1px 6px; margin-bottom: 2px;
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 10.5px;
+  background: var(--wheat); color: var(--ink); box-shadow: var(--frame);
+}
+.valley-tier.t-Agri-Tech { background: #d6eef4; color: #205261; }
+.valley-tier.t-Futuro { background: #d9e8ff; color: #1e4280; }
+.valley-tier.t-Leggenda { background: var(--gold); color: var(--ink); }
+.code-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.code-input {
+  width: 100%; padding: 10px 12px; font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; text-align: center;
+  background: #fff; color: var(--ink); border: 0; box-shadow: var(--frame);
+}
+.code-err { color: #b83a2c; font-weight: 700; font-size: 13px; min-height: 18px; }
+
+/* Golden Key celebration modal animation */
+.key-celebrate {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  text-align: center; padding: 8px 4px 4px; overflow: hidden;
+}
+.key-stage {
+  position: relative; width: 120px; height: 104px;
+  display: flex; align-items: center; justify-content: center; margin: 4px 0 8px;
+}
+.key-glow {
+  position: absolute; width: 88px; height: 88px;
+  background: radial-gradient(circle, rgba(245, 202, 99, 0.72) 0%, rgba(245, 202, 99, 0) 70%);
+  animation: key-pulse 1.4s ease-in-out infinite;
+}
+.key-svg {
+  position: relative; width: 76px; height: 76px;
+  animation: key-pop 0.7s cubic-bezier(0.22, 1.4, 0.36, 1) forwards, key-float 2.2s 0.7s ease-in-out infinite;
+  filter: drop-shadow(0 4px 0 rgba(34, 49, 58, 0.32));
+}
+.key-spark {
+  position: absolute; width: 8px; height: 8px; background: var(--gold);
+  box-shadow: 0 0 0 1.5px var(--ink);
+  animation: key-burst 1.2s ease-out infinite;
+}
+.key-spark.s1 { left: 12px; top: 14px; animation-delay: 0s; background: #f5ca63; }
+.key-spark.s2 { right: 14px; top: 10px; animation-delay: 0.25s; background: #6ee3f5; }
+.key-spark.s3 { left: 18px; bottom: 14px; animation-delay: 0.5s; background: #6be07d; }
+.key-spark.s4 { right: 16px; bottom: 16px; animation-delay: 0.75s; background: #e07a63; }
+@keyframes key-pop {
+  0% { transform: scale(0.2) rotate(-35deg); opacity: 0; }
+  65% { transform: scale(1.16) rotate(8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes key-float {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-6px) rotate(3deg); }
+}
+@keyframes key-pulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.75; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+@keyframes key-burst {
+  0% { transform: scale(0.3) rotate(0deg); opacity: 0; }
+  35% { transform: scale(1.15) rotate(45deg); opacity: 1; }
+  100% { transform: scale(0.2) translateY(-14px) rotate(90deg); opacity: 0; }
+}
 
