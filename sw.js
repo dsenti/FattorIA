@@ -10,6 +10,7 @@ const FILES = [
   'manifest.webmanifest',
   'css/style.css',
   'js/config.js',
+  'js/i18n.js',
   'js/main.js',
   'js/admin.js',
   'js/cloud.js',

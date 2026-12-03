@@ -6,6 +6,7 @@ import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
 import { drawDetailedSheep, drawDetailedWolf } from './art.js';
+import { tr, isEn, FLOCK_LEVELS_EN } from '../i18n.js';
 
 export const ANOMALY_HELP =
   '<h2>La radura · Il gregge misterioso</h2>' +
@@ -13,12 +14,37 @@ export const ANOMALY_HELP =
   '<p>Scegli quali 2 misure mettere sugli assi X e Y: con gli assi giusti i gruppi nascosti si separano e gli <b>intrusi (anomalie)</b> saltano subito all\'occhio!</p>' +
   '<p>Posa le bandierine dei <b>gruppi</b> (<em>clustering</em>) o tocca gli intrusi per smascherarli: completando La radura sblocchi <b>Il bosco</b> qui accanto!</p>';
 
+export function anomalyHelpHTML() {
+  return tr(
+    ANOMALY_HELP,
+    '<h2>The Clearing · The Mystery Flock</h2>' +
+    '<p>First stop by the woods! The sheep have no labels, but you can measure 4 traits: <b>Wool</b>, <b>Size</b>, <b>Bell</b>, and <b>Stride</b>.</p>' +
+    '<p>Pick which 2 measurements to plot on the X and Y axes: with the right axes, hidden clusters separate and <b>intruders (outliers)</b> jump right out!</p>' +
+    '<p>Place flags for the <b>clusters</b> or tap intruders to unmask them: finishing The Clearing unlocks <b>The Woods</b> right next door!</p>',
+  );
+}
+
 export const TRAITS = [
   { id: 'lana', label: 'Lana' },
   { id: 'taglia', label: 'Taglia' },
   { id: 'campana', label: 'Campana' },
   { id: 'passo', label: 'Passo' },
 ];
+const TRAITS_EN = { lana: 'Wool', taglia: 'Size', campana: 'Bell', passo: 'Stride' };
+const traitLabel = (id) => (isEn() && TRAITS_EN[id] ? TRAITS_EN[id] : (TRAITS.find((t) => t.id === id)?.label || id));
+const anomTitle = (lv) => (isEn() && FLOCK_LEVELS_EN[lv.id] ? FLOCK_LEVELS_EN[lv.id] : lv.title);
+const ANOM_HINTS_EN = {
+  a_due: 'Place 2 flags in the two groups of sheep!',
+  a_assi: 'On Wool & Size they are all mixed up: change the X and Y axes!',
+  a_lupo1: 'One "sheep" is a wolf in disguise: find the right axes and tap it!',
+  a_tre: 'There are 3 hidden breeds: find the 2 traits that separate them and place 3 flags.',
+  a_lupi2: 'Two intruders are hiding in the flock: switch axes to spot them!',
+  a_malate: 'Two sheep walk strangely among two healthy flocks: find the 2 outliers!',
+  a_misto1: 'Separate the 2 flocks with flags AND mark 1 intruder!',
+  a_misto2: 'Find the axes showing 3 flocks and 2 far-out intruders.',
+  a_raduno: 'Final challenge: 3 flocks and 3 intruders in the Matese clearing!',
+};
+const anomHint = (lv) => (isEn() && ANOM_HINTS_EN[lv.id] ? ANOM_HINTS_EN[lv.id] : lv.hint);
 
 const COL = ['#d8604c', '#4f78b0', '#e0ac3c'];
 const TAGS = ['r', 'b', 'y'];
@@ -378,8 +404,8 @@ export class AnomalyGame {
     });
 
     // Crisp axis labels
-    const xl = TRAITS.find((t) => t.id === this.ax)?.label || this.ax;
-    const yl = TRAITS.find((t) => t.id === this.ay)?.label || this.ay;
+    const xl = traitLabel(this.ax);
+    const yl = traitLabel(this.ay);
     ctx.font = '700 12px "Chakra Petch", system-ui, sans-serif';
     ctx.fillStyle = '#3a4850';
     ctx.textAlign = 'right'; ctx.textBaseline = 'top';
@@ -400,15 +426,18 @@ export class AnomalyGame {
 
     if (!this.evalRes) {
       const parts = [];
-      if (lv.k > 0) parts.push(`Bandierine ${this.flags.length}/${lv.k}`);
-      if (lv.anomaliesCount > 0) parts.push(`Intrusi ${this.marked.size}/${lv.anomaliesCount}`);
-      box.innerHTML = `<div class="o-hint"><span>${parts.join(' · ')}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
+      if (lv.k > 0) parts.push(`${tr('Bandierine', 'Flags')} ${this.flags.length}/${lv.k}`);
+      if (lv.anomaliesCount > 0) parts.push(`${tr('Intrusi', 'Intruders')} ${this.marked.size}/${lv.anomaliesCount}`);
+      box.innerHTML = `<div class="o-hint"><span>${parts.join(' · ')}</span><span class="rl-hint-sub">${anomHint(lv)}</span></div>`;
     } else {
       const r = this.evalRes;
       const msg = r.pass
-        ? (isLast ? 'Radura completata! Ora porta questa abilità nel Bosco!' : 'Perfetto! Hai trovato le misure giuste!')
-        : !r.anomOk ? `Intrusi trovati: ${r.anomFound}/${lv.anomaliesCount}. Prova altri assi!`
-          : `Gruppi separati al ${Math.round(r.clusterAcc * 100)}%: prova a cambiare gli assi X/Y!`;
+        ? (isLast
+          ? tr('Radura completata! Ora porta questa abilità nel Bosco!', 'Clearing complete! Now bring this skill into The Woods!')
+          : tr('Perfetto! Hai trovato le misure giuste!', 'Perfect! You found the right measurements!'))
+        : !r.anomOk
+          ? tr(`Intrusi trovati: ${r.anomFound}/${lv.anomaliesCount}. Prova altri assi!`, `Intruders found: ${r.anomFound}/${lv.anomaliesCount}. Try different axes!`)
+          : tr(`Gruppi separati al ${Math.round(r.clusterAcc * 100)}%: prova a cambiare gli assi X/Y!`, `Clusters separated at ${Math.round(r.clusterAcc * 100)}%: try changing the X/Y axes!`);
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
@@ -416,39 +445,39 @@ export class AnomalyGame {
     const passed = this.st.passed.includes(lv.id) || this.host.unlockAll;
     if (nextBtn) {
       if (isLast && this.host.openForest) {
-        nextBtn.textContent = 'Vai nel bosco';
+        nextBtn.textContent = tr('Vai nel bosco', 'Enter The Woods');
         nextBtn.disabled = !passed;
       } else {
-        nextBtn.textContent = 'Avanti';
+        nextBtn.textContent = tr('Avanti', 'Next');
         nextBtn.disabled = !passed || isLast;
       }
     }
-    this.host.updateHeader(this.li, ANOMALY_LEVELS.length, lv.title);
+    this.host.updateHeader(this.li, ANOMALY_LEVELS.length, anomTitle(lv));
   }
 
   render() {
     const lv = this.lv;
     const axisBtns = (which, cur) =>
-      `<div class="rl-row"><span class="rl-lbl">Asse ${which.toUpperCase()}</span><div class="rl-pills">` +
-      TRAITS.map((t) => `<button class="btn rl-pill${cur === t.id ? ' on' : ''}" data-ax="${which}" data-t="${t.id}">${t.label}</button>`).join('') +
+      `<div class="rl-row"><span class="rl-lbl">${tr('Asse', 'Axis')} ${which.toUpperCase()}</span><div class="rl-pills">` +
+      TRAITS.map((t) => `<button class="btn rl-pill${cur === t.id ? ' on' : ''}" data-ax="${which}" data-t="${t.id}">${traitLabel(t.id)}</button>`).join('') +
       '</div></div>';
 
     const toolBar = lv.mode === 'both'
-      ? `<div class="rl-row"><span class="rl-lbl">Strumento</span><div class="rl-pills">` +
-        `<button class="btn rl-pill${this.tool === 'flag' ? ' on' : ''}" data-tool="flag">Bandierina (${this.flags.length}/${lv.k})</button>` +
-        `<button class="btn rl-pill${this.tool === 'mark' ? ' on' : ''}" data-tool="mark">Segna intruso (${this.marked.size}/${lv.anomaliesCount})</button>` +
+      ? `<div class="rl-row"><span class="rl-lbl">${tr('Strumento', 'Tool')}</span><div class="rl-pills">` +
+        `<button class="btn rl-pill${this.tool === 'flag' ? ' on' : ''}" data-tool="flag">${tr('Bandierina', 'Flag')} (${this.flags.length}/${lv.k})</button>` +
+        `<button class="btn rl-pill${this.tool === 'mark' ? ' on' : ''}" data-tool="mark">${tr('Segna intruso', 'Mark intruder')} (${this.marked.size}/${lv.anomaliesCount})</button>` +
         '</div></div>'
       : '';
 
     this.mount.innerHTML =
-      `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
-      `<button class="btn rl-mini" id="an-clear">Pulisci</button></div>` +
+      `<div class="rl-stage"><div class="rl-head"><b>${anomTitle(lv)}</b>` +
+      `<button class="btn rl-mini" id="an-clear">${tr('Pulisci', 'Clear')}</button></div>` +
       `<div class="rl-canvas-wrap an-canvas-wrap"><canvas id="an-canvas"></canvas></div>` +
       `<div class="rl-controls">${axisBtns('x', this.ax)}${axisBtns('y', this.ay)}${toolBar}</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="an-status"></div>` +
       `<div class="s-actions">` +
-      `<button class="btn primary big" id="an-verify">Verifica</button>` +
-      `<button class="btn olive big" id="an-next" disabled>Avanti</button>` +
+      `<button class="btn primary big" id="an-verify">${tr('Verifica', 'Check')}</button>` +
+      `<button class="btn olive big" id="an-next" disabled>${tr('Avanti', 'Next')}</button>` +
       '</div></div>';
 
     this.canvas = this.mount.querySelector('#an-canvas');

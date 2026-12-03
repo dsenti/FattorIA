@@ -11,6 +11,10 @@ import { pxImageSVG } from '../pixel.js';
 import { spritesReady, onSpritesReady } from '../weighing/sprites.js';
 import { P, questionArt, truckArt, truckSpecArt, ICON, svg40, itemArt, itemSymbolId, ensureItemSymbols, symbolHTML } from './art.js';
 import { truckSpec, PIPE_COLOUR } from './trucks.js';
+import {
+  tr, isEn,
+  SORT_LEVELS_EN, SORT_TRUCKS_EN, SORT_SENSORS_EN, SORT_QUESTIONS_EN,
+} from '../i18n.js';
 
 const GS = 23;           // half size of a gate square
 const ROW_H = 76;        // vertical distance between tree rows
@@ -19,7 +23,16 @@ const CELL_W = 42;       // hopper grid cell
 const PILE = 15;         // item size in a truck pile
 const METAL = '#B7C4C8'; // the connectors between gates
 const FAILS_BEFORE_MARKS = 3;
-const MARKS_LINE = 'Dopo 3 tentativi: i cancelli con la domanda sbagliata sono segnati in rosso.';
+const marksLine = () => tr(
+  'Dopo 3 tentativi: i cancelli con la domanda sbagliata sono segnati in rosso.',
+  'After 3 tries: gates with the wrong question are highlighted in red.',
+);
+
+const lvTitle = (lv) => (isEn() && SORT_LEVELS_EN[lv.id] ? SORT_LEVELS_EN[lv.id][0] : lv.title);
+const lvStory = (lv) => (isEn() && SORT_LEVELS_EN[lv.id] ? SORT_LEVELS_EN[lv.id][1] : lv.story);
+const qText = (qid) => (isEn() && SORT_QUESTIONS_EN[qid] ? SORT_QUESTIONS_EN[qid] : (Q[qid]?.text || qid));
+const truckName = (id) => (isEn() && SORT_TRUCKS_EN[id] ? SORT_TRUCKS_EN[id] : (TRUCKS[id]?.name || id));
+const sensorName = (id) => (isEn() && SORT_SENSORS_EN[id] ? SORT_SENSORS_EN[id].name : (SENSOR_BY_ID[id]?.name || id));
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const coinSvg = (size = 16) => svg40(ICON.coin, size, 'coin-ic');
@@ -29,7 +42,8 @@ export const noSvg = (size = 16) => svg40(ICON.no, size, 'yn-ic');
 export const noRedSvg = (size = 16) => svg40(ICON.noRed, size, 'yn-ic');
 
 export function helpHTML() {
-  return '<h2>Lo smistamento</h2>' +
+  return tr(
+    '<h2>Lo smistamento</h2>' +
     '<p>Il raccolto arriva tutto mescolato. Una macchina lo divide nei camion: è una <b>classificazione</b> <em>(classification)</em>, ogni pezzo va nella sua classe.</p>' +
     `<p>La macchina è un <b>albero di decisione</b> <em>(decision tree)</em>: ogni cancello fa una domanda con risposta sì o no. ${yesSvg()} sì: il pezzo va a destra. ${noRedSvg()} no: va a sinistra. In fondo un tubo lo porta a un camion.</p>` +
     '<ol>' +
@@ -38,7 +52,18 @@ export function helpHTML() {
     '<li><b>Prova l\'albero</b> quante volte vuoi: vedi l\'<b>accuratezza</b> <em>(accuracy)</em>, cioè quanti pezzi finiscono nel camion giusto. Tocca un pezzo cerchiato di rosso per vedere la sua strada.</li>' +
     '<li>Quando è tutto giusto, l\'albero smista anche un lotto nuovo, mai visto: il <b>test</b>. Se funziona anche lì, guadagni monete. Poi <b>Avanti</b>: i camion partono e arriva il prossimo livello.</li>' +
     '</ol>' +
-    '<p>Api, farfalle e coccinelle aiutano l\'orto. Vermi e lumache piacciono alle galline. Nel negozio ci sono i sensori: ognuno aggiunge una domanda nuova.</p>';
+    '<p>Api, farfalle e coccinelle aiutano l\'orto. Vermi e lumache piacciono alle galline. Nel negozio ci sono i sensori: ognuno aggiunge una domanda nuova.</p>',
+    '<h2>The Sorting House</h2>' +
+    '<p>The harvest arrives all mixed together. A machine sorts it into trucks: this is <b>classification</b>, where every item goes to its right class.</p>' +
+    `<p>The machine is a <b>decision tree</b>: each gate asks a yes-or-no question. ${yesSvg()} yes sends the item right; ${noRedSvg()} no sends it left. Pipes at the bottom guide it into a truck.</p>` +
+    '<ol>' +
+    '<li>At the top is the <b>training batch</b>. Under each item is its <b>label</b> (the right truck). Tap any item to inspect its <em>features</em>.</li>' +
+    '<li>Tap a <b>?</b> gate and pick a question.</li>' +
+    '<li><b>Test the tree</b> as often as you like to check its <b>accuracy</b>. Tap any item circled in red to trace its path.</li>' +
+    '<li>When it reaches 100%, the tree is also checked on an unseen <b>test batch</b>. Pass that to earn coins, then tap <b>Next</b>!</li>' +
+    '</ol>' +
+    '<p>Bees, butterflies, and ladybugs help the garden. Worms and snails go to the hens. Buy sensors in the shop to unlock new gate questions.</p>',
+  );
 }
 
 export class SortingGame {
@@ -59,7 +84,10 @@ export class SortingGame {
     this.active = false;
     this.follow = false;
     this.raf = 0;
+    this.roofRaf = 0;
+    this.roofLast = 0;
     this.loop = (t) => this.frame(t);
+    this.roofLoop = (t) => this.roofFrame(t);
 
     this.el.svg.addEventListener('click', (e) => this.onSvgClick(e));
     this.el.tryBtn.addEventListener('click', () => this.onTry());
@@ -85,20 +113,41 @@ export class SortingGame {
     if (this.li < 0 || !levelStatus(this.sort, this.li).open) this.load(want);
     else if (this.phase !== 'run') this.render();
     this.updateUI();
+    this.startRoofAnim();
   }
 
   hide() {
     this.active = false;
     if (this.phase === 'run') this.finishRunNow();
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.roofRaf);
+    this.roofRaf = 0;
     this.closeCard();
+  }
+
+  startRoofAnim() {
+    if (this.roofRaf || !this.active) return;
+    this.roofLast = 0;
+    this.roofRaf = requestAnimationFrame(this.roofLoop);
+  }
+
+  roofFrame(now) {
+    if (!this.active) { this.roofRaf = 0; return; }
+    if (now - this.roofLast >= 40) {
+      this.roofLast = now;
+      this.drawRoofCrew(now / 1000);
+    }
+    this.roofRaf = requestAnimationFrame(this.roofLoop);
   }
 
   reset() { this.li = -1; this.phase = 'edit'; }
 
-  // Something outside changed (shop purchase): refresh without losing the level.
+  // Something outside changed (shop purchase or language switch): refresh without losing the level.
   refresh() {
-    if (!this.active || this.li < 0) return;
+    if (this.li < 0) return;
+    this.el.title.textContent = lvTitle(this.level);
+    this.el.story.textContent = lvStory(this.level);
+    if (!this.active) return;
     if (this.phase !== 'run') this.render();
     this.updateUI();
   }
@@ -127,8 +176,8 @@ export class SortingGame {
     this.closeCard();
     this.app.save();
     this.el.levelNo.textContent = `${li + 1}/${LEVELS.length}`;
-    this.el.title.textContent = lv.title;
-    this.el.story.textContent = lv.story;
+    this.el.title.textContent = lvTitle(lv);
+    this.el.story.textContent = lvStory(lv);
     this.render();
     this.updateUI();
     this.el.scroll.scrollTop = 0;
@@ -172,42 +221,52 @@ export class SortingGame {
     const full = this.board.every((q) => q);
     const busy = this.phase === 'run' || this.phase === 'leaving';
     const T = this.el.tryBtn, D = this.el.deliver, R = this.el.result;
-    this.el.caption.innerHTML = `<b>Lotto di addestramento</b> <em>(training)</em>: ${this.batch.length} pezzi. Sotto ognuno, la sua etichetta <em>(label)</em>: il camion giusto.`;
-    T.textContent = 'Prova l\'albero';
-    D.textContent = this.li + 1 < LEVELS.length ? 'Avanti' : 'Fine';
+    this.el.caption.innerHTML = tr(
+      `<b>Lotto di addestramento</b> <em>(training)</em>: ${this.batch.length} pezzi. Sotto ognuno, la sua etichetta <em>(label)</em>: il camion giusto.`,
+      `<b>Training batch</b>: ${this.batch.length} items. Under each item is its <em>label</em> (the right truck).`,
+    );
+    T.textContent = tr('Prova l\'albero', 'Test the tree');
+    D.textContent = this.li + 1 < LEVELS.length ? tr('Avanti', 'Next') : tr('Fine', 'Finish');
     T.disabled = busy || !full || !st.playable;
     D.disabled = this.phase === 'leaving' || !this.settled || !st.playable;
     D.classList.toggle('ready', !D.disabled);
 
     if (!st.playable) {
-      const names = st.missing.map((id) => `${svg40(questionArt(SENSOR_BY_ID[id].q), 20)} <b>${SENSOR_BY_ID[id].name}</b>`).join(', ');
+      const names = st.missing.map((id) => `${svg40(questionArt(SENSOR_BY_ID[id].q), 20)} <b>${sensorName(id)}</b>`).join(', ');
       R.innerHTML = st.open
-        ? `<div class="s-msg">Per questo livello serve: ${names}. Lo trovi nel negozio.</div><button class="btn" id="s-go-shop">Vai al negozio</button>`
-        : `<div class="s-msg">${svg40(ICON.lock, 18)} Prima risolvi il livello ${this.li}.</div>`;
+        ? `<div class="s-msg">${tr(`Per questo livello serve: ${names}. Lo trovi nel negozio.`, `This level requires: ${names}. Find it in the shop.`)}</div><button class="btn" id="s-go-shop">${tr('Vai al negozio', 'Open shop')}</button>`
+        : `<div class="s-msg">${svg40(ICON.lock, 18)} ${tr(`Prima risolvi il livello ${this.li}.`, `Solve level ${this.li} first.`)}</div>`;
       const b = R.querySelector('#s-go-shop');
       if (b) b.addEventListener('click', () => this.app.openShop());
       return;
     }
-    if (this.phase === 'leaving') { R.innerHTML = '<div class="s-msg">I camion partono…</div>'; return; }
+    if (this.phase === 'leaving') { R.innerHTML = `<div class="s-msg">${tr('I camion partono…', 'Trucks departing…')}</div>`; return; }
     if (this.settled) {
       const t = this.settled;
-      R.innerHTML = accLine(this.run, 'Addestramento') +
-        `<div class="s-msg">Test su ${t.total} pezzi nuovi, mai visti: <b>${t.right}/${t.total}</b> giusti. ` +
+      R.innerHTML = accLine(this.run, tr('Addestramento', 'Training')) +
+        `<div class="s-msg">${tr(`Test su ${t.total} pezzi nuovi, mai visti: <b>${t.right}/${t.total}</b> giusti.`, `Unseen test (${t.total} new items): <b>${t.right}/${t.total}</b> right.`)} ` +
         `<b class="s-pay">+${t.coins} ${coinSvg(16)}</b></div>`;
       return;
     }
-    if (this.phase === 'run') { R.innerHTML = '<div class="s-msg">L\'albero smista…</div>'; return; }
+    if (this.phase === 'run') { R.innerHTML = `<div class="s-msg">${tr('L\'albero smista…', 'Sorting harvest…')}</div>`; return; }
     if (this.phase === 'result' && this.run) {
       const r = this.run;
       const wrong = r.total - r.right;
-      R.innerHTML = accLine(r, 'Addestramento') + `<div class="s-msg">${wrong} ${wrong === 1 ? 'pezzo è finito' : 'pezzi sono finiti'} nel camion sbagliato: toccali (cerchio rosso) per vedere la strada.` +
-        (this.markWrong.size ? ` <b>${MARKS_LINE}</b>` : '') + '</div>';
+      R.innerHTML = accLine(r, tr('Addestramento', 'Training')) +
+        `<div class="s-msg">${tr(
+          `${wrong} ${wrong === 1 ? 'pezzo è finito' : 'pezzi sono finiti'} nel camion sbagliato: toccali (cerchio rosso) per vedere la strada.`,
+          `${wrong} ${wrong === 1 ? 'item went' : 'items went'} to the wrong truck: tap red-circled items to trace their path.`,
+        )}` +
+        (this.markWrong.size ? ` <b>${marksLine()}</b>` : '') + '</div>';
       return;
     }
     const empty = this.board.filter((q) => !q).length;
     R.innerHTML = `<div class="s-msg">${empty
-      ? `Tocca i cancelli <b>?</b> e scegli una domanda (${empty} ${empty === 1 ? 'cancello vuoto' : 'cancelli vuoti'}).`
-      : 'Pronto: prova l\'albero sul lotto di addestramento.'}</div>`;
+      ? tr(
+        `Tocca i cancelli <b>?</b> e scegli una domanda (${empty} ${empty === 1 ? 'cancello vuoto' : 'cancelli vuoti'}).`,
+        `Tap the <b>?</b> gates to pick a question (${empty} empty ${empty === 1 ? 'gate' : 'gates'}).`,
+      )
+      : tr('Pronto: prova l\'albero sul lotto di addestramento.', 'Ready: test your tree on the training batch.')}</div>`;
   }
 
   onTry() {
@@ -254,7 +313,7 @@ export class SortingGame {
       if (this.li + 1 < LEVELS.length) this.load(this.li + 1, true);
       else {
         this.load(this.li, true);
-        this.app.toast('Hai finito tutti i livelli dello smistamento. Bravissimi!', 3500);
+        this.app.toast(tr('Hai finito tutti i livelli dello smistamento. Bravissimi!', 'You completed all Sorting levels. Well done!'), 3500);
         this.openLevels();
       }
     }, CONFIG.SORT.DRIVE_OFF_MS + 70 * this.level.trucks.length + 100);
@@ -267,20 +326,22 @@ export class SortingGame {
     const W = Math.max(280, Math.floor(this.el.scroll.clientWidth || 360));
     const lv = this.level, c = this.c, items = this.batch;
     const tags = this.mode === 'train';
+    const ROOF_H = 74;
     const g = {};
     g.W = W;
-    const cellH = tags ? 58 : 42;
-    const perRow = Math.max(4, Math.floor((W - 16) / CELL_W));
+    g.roofY = ROOF_H;
+    const cellH = tags ? 60 : 42;
+    const perRow = Math.max(4, Math.floor((W - 34) / CELL_W));
     const rows = Math.ceil(items.length / perRow);
     const gridW = Math.min(items.length, perRow) * CELL_W;
     const gx0 = (W - gridW) / 2;
-    g.hopTop = 6;
+    g.hopTop = ROOF_H + 14;
     g.hopH = rows * cellH + 8;
     g.hop = items.map((_, i) => ({ x: gx0 + (i % perRow) * CELL_W + CELL_W / 2, y: g.hopTop + 6 + Math.floor(i / perRow) * cellH + 17 }));
     g.funnelTop = g.hopTop + g.hopH;
     g.funnelBot = g.funnelTop + 24;
     g.treeTop = g.funnelBot + 36;
-    layoutTree(c, W, { top: g.treeTop, rowH: ROW_H, pad: 6 });
+    layoutTree(c, W, { top: g.treeTop, rowH: ROW_H, pad: 14 });
     g.pipesTop = g.treeTop + treeDepth(c.root) * ROW_H + 12;
     g.pipeEnd = g.pipesTop + MANIFOLD;
     // trucks
@@ -295,7 +356,7 @@ export class SortingGame {
     const pileRows = Math.max(1, ...Object.values(counts).map((n) => Math.ceil(n / perPile)));
     g.pileH = pileRows * (PILE - 1) + 10;
     g.bedTop = g.pipeEnd + g.pileH;
-    g.H = g.bedTop + 58;
+    g.H = g.bedTop + 68;
     g.truckAt = truckAt; g.slotW = slotW; g.perPile = perPile; g.bedX = ta.bedX; g.bedW = ta.bedW;
     // pipe end points: leaves sharing a truck get side-by-side inlets
     const byTruck = {};
@@ -305,37 +366,49 @@ export class SortingGame {
     }
     this.geo = g;
 
-    const st = this.app.getState();
     const hinted = new Set(this.sort.hinted[lv.id] || []);
     const marked = this.phase === 'run' ? new Set() : this.markWrong;
+    const roadY = g.bedTop + 16;
 
-    let s = `<defs id="s-defs">`;
-    for (const q of QUESTIONS) s += symbolHTML(`q-${q.id}`, questionArt(q.id), 36);
-    for (const id of lv.trucks) s += symbolHTML(`tr-${id}`, truckSpecArt(this.specs[id]), 24);
+    let s = '<defs id="s-defs">';
+    for (const q of QUESTIONS) s += symbolHTML(`q-${q.id}`, questionArt(q.id), 40);
+    for (const id of lv.trucks) s += symbolHTML(`tr-${id}`, truckSpecArt(this.specs[id]), 28);
     s += symbolHTML('ic-yes', ICON.yes, 16) + symbolHTML('ic-no', ICON.noRed, 16) + symbolHTML('ic-hint', ICON.hint, 18);
     s += '</defs>';
-    // hopper and funnel
+
+    // 1. Sorting House cross-section backdrop + outdoor sky & roof deck above!
+    s += renderSortingHouseBG(W, ROOF_H, roadY, this.li);
+
+    // 2. Central roof intake hopper pot feeding into the training hopper inside the house
     const rx = c.root.x;
-    s += `<rect x="6" y="${g.hopTop}" width="${W - 12}" height="${g.hopH}" rx="12" fill="#F4ECD8" stroke="${P.wheat}" stroke-width="2"/>`;
-    s += `<path d="M16 ${g.funnelTop}H${W - 16}L${rx + 13} ${g.funnelBot}H${rx - 13}Z" fill="${P.wheat}" stroke="${P.soil}" stroke-opacity=".35" stroke-width="1.5"/>`;
-    s += `<rect x="${rx - 8}" y="${g.funnelBot}" width="16" height="${g.treeTop - GS - g.funnelBot}" fill="#D6C595" stroke="${P.soil}" stroke-opacity=".35"/>`;
-    // pipes (under the tree edges)
+    const potX = W / 2;
+    s += `<path d="M${potX - 30} ${ROOF_H - 12}H${potX + 30}L${potX + 20} ${ROOF_H + 14}H${potX - 20}Z" fill="#7D8F99" stroke="${P.ink}" stroke-width="2" stroke-linejoin="round"/>` +
+      `<rect x="${potX - 33}" y="${ROOF_H - 16}" width="66" height="5.5" rx="2" fill="#A2B3BD" stroke="${P.ink}" stroke-width="1.8"/>` +
+      `<ellipse cx="${potX}" cy="${ROOF_H - 13.5}" rx="26" ry="2.2" fill="#2A3942"/>`;
+    // Animated roof harvesting robots/drones live in this group!
+    s += '<g id="s-roof-crew"></g>';
+
+    // 3. Training batch hopper and funnel inside the house
+    s += `<rect x="14" y="${g.hopTop}" width="${W - 28}" height="${g.hopH}" rx="10" fill="#FBF5E6" stroke="#B6996A" stroke-width="2.2"/>`;
+    s += `<path d="M24 ${g.funnelTop}H${W - 24}L${rx + 14} ${g.funnelBot}H${rx - 14}Z" fill="#DFC89B" stroke="${P.soil}" stroke-opacity=".55" stroke-width="1.6"/>`;
+    s += `<rect x="${rx - 8}" y="${g.funnelBot}" width="16" height="${g.treeTop - GS - g.funnelBot}" fill="#C7B284" stroke="${P.soil}" stroke-opacity=".5"/>`;
+
+    // 4. Pipes (under the tree edges)
     s += '<g class="s-pipes">';
     for (const leaf of c.leaves) {
       const d = pipePath(leaf, g);
-      // tinted like its truck's symbol, so crossing pipes can be told apart
       s += `<path d="${d}" fill="none" stroke="${P.soil}" stroke-width="11" stroke-linecap="round" opacity=".85"/><path d="${d}" fill="none" stroke="${PIPE_COLOUR[leaf.truck] || METAL}" stroke-width="7" stroke-linecap="round"/>` +
         `<path d="${d}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".35" transform="translate(-1.6 0)"/>`;
     }
     s += '</g>';
-    // branches with the no/yes markers
+
+    // 5. Branches with the no/yes markers
     s += '<g class="s-edges">';
     for (const gate of c.gates) {
       for (const side of ['no', 'yes']) {
         const ch = gate[side];
         const x0 = gate.x + (side === 'yes' ? 13 : -13), y0 = gate.y + GS;
         const x1 = ch.x, y1 = ch.kind === 'gate' ? ch.y - GS : ch.y - 8;
-        // a metal pipe, like the downpipes
         s += `<path d="M${x0} ${y0}L${x1} ${y1}" stroke="${P.soil}" stroke-width="10" stroke-linecap="round" opacity=".85"/>` +
           `<path d="M${x0} ${y0}L${x1} ${y1}" stroke="${METAL}" stroke-width="6" stroke-linecap="round"/>` +
           `<path d="M${x0 - 1.4} ${y0}L${x1 - 1.4} ${y1}" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".45"/>`;
@@ -345,38 +418,40 @@ export class SortingGame {
       }
     }
     s += '</g>';
-    // leaves (pipe mouths)
+
+    // 6. Leaves (pipe mouths)
     for (const leaf of c.leaves) {
       s += `<path d="M${leaf.x - 12} ${leaf.y - 9}H${leaf.x + 12}L${leaf.x + 6} ${leaf.y + 2}H${leaf.x - 6}Z" fill="${PIPE_COLOUR[leaf.truck] || METAL}" stroke="${P.soil}" stroke-width="1.8" stroke-linejoin="round"/>`;
     }
-    // gates
+
+    // 7. Gates (with crisp 40x40 HD vector question icons!)
     for (const gate of c.gates) {
       const q = this.board[gate.idx];
       const cls = ['s-gate', q ? 'filled' : 'empty'];
       if (marked.has(gate.idx)) cls.push('wrong-q');
-      s += `<g class="${cls.join(' ')}" data-g="${gate.idx}" transform="translate(${gate.x} ${gate.y})" role="button" aria-label="Cancello ${gate.idx + 1}${q ? ': ' + esc(Q[q].text) : ', vuoto'}">` +
+      s += `<g class="${cls.join(' ')}" data-g="${gate.idx}" transform="translate(${gate.x} ${gate.y})" role="button" aria-label="${tr('Cancello', 'Gate')} ${gate.idx + 1}${q ? ': ' + esc(qText(q)) : tr(', vuoto', ', empty')}">` +
         `<rect x="-29" y="-29" width="58" height="58" fill="transparent"/>` +
         `<rect class="box" x="${-GS}" y="${-GS}" width="${2 * GS}" height="${2 * GS}" rx="8"/>` +
-        (q ? `<use href="#q-${q}" x="-18" y="-18" width="36" height="36"/>` : '<text class="qmark" y="9" text-anchor="middle">?</text>') +
+        (q ? `<use href="#q-${q}" x="-20" y="-20" width="40" height="40"/>` : '<text class="qmark" y="9" text-anchor="middle">?</text>') +
         (hinted.has(gate.idx) && q ? '<use href="#ic-hint" x="12" y="-33" width="18" height="18"/>' : '') +
         `<g class="f-yes"><circle cx="${GS + 5}" cy="${-GS + 2}" r="11" fill="${P.cream}" stroke="${P.olive}" stroke-width="2"/><use href="#ic-yes" x="${GS - 3}" y="${-GS - 6}" width="16" height="16"/></g>` +
         `<g class="f-no"><circle cx="${-GS - 5}" cy="${-GS + 2}" r="11" fill="${P.cream}" stroke="${P.tomato}" stroke-width="2"/><use href="#ic-no" x="${-GS - 13}" y="${-GS - 6}" width="16" height="16"/></g>` +
         '</g>';
     }
-    // the road under the machine, where the trucks wait to be filled
-    const roadY = g.bedTop + 14;
+
+    // 8. Road under the loading bay where the HD trucks wait to be filled
     s += `<defs><pattern id="s-road" patternUnits="userSpaceOnUse" width="48" height="48"><image href="assets/ui/road.png" width="48" height="48" style="image-rendering:pixelated"/></pattern></defs>` +
       `<rect x="0" y="${roadY}" width="${W}" height="${g.H - roadY}" fill="url(#s-road)"/>` +
       `<rect x="0" y="${roadY}" width="${W}" height="3" fill="#2c3639"/><rect x="0" y="${roadY + 3}" width="${W}" height="1.5" fill="#7d8b92"/>` +
       `<path d="M0 ${g.H - 6}H${W}" stroke="#e8dfc8" stroke-width="3" stroke-dasharray="15 12"/>`;
-    // trucks
+
+    // 9. HD Trucks with large crisp vector logos!
     for (const id of lv.trucks) {
       const x = truckAt[id];
       const t = truckArt(truckSpecArt(this.specs[id]), slotW);
       const tw = -2 * t.bedX + 2;
       const tsvg = t.pixel ? t.svg : pxImageSVG(t.svg, t.bedX - 1, -1, tw, t.height + 2, `${t.bedX - 1} -1 ${tw} ${t.height + 2}`);
-      // truck and its load in one group, so "Avanti" can drive them off together
-      s += `<g class="s-tg" data-tg="${id}"><g class="s-truck" data-truck="${id}" transform="translate(${x} ${g.bedTop})" aria-label="${esc(TRUCKS[id].name)}">${tsvg}</g><g class="s-tp" data-tp="${id}"></g></g>`;
+      s += `<g class="s-tg" data-tg="${id}"><g class="s-truck" data-truck="${id}" transform="translate(${x} ${g.bedTop})" aria-label="${esc(truckName(id))}">${tsvg}</g><g class="s-tp" data-tp="${id}"></g></g>`;
     }
     s += '<g id="s-overlay"></g><g id="s-hopper"></g><g id="s-movers"></g>';
     this.el.svg.setAttribute('viewBox', `0 0 ${W} ${g.H}`);
@@ -396,13 +471,30 @@ export class SortingGame {
         `<rect x="${-CELL_W / 2}" y="-19" width="${CELL_W}" height="${cellH - 2}" fill="transparent"/>` +
         `<circle class="ring" r="17" fill="none" stroke="${P.tomato}" stroke-width="3"/>` +
         `<use href="#${itemSymbolId(it)}" x="-15" y="-15" width="30" height="30"/>` +
-        (tags ? `<rect x="-12" y="18" width="24" height="18" rx="5" fill="#fff" stroke="${P.wheat}" stroke-width="1.5"/><use href="#tr-${it.label}" x="-8" y="19" width="16" height="16"/>` : '') +
+        (tags ? `<rect x="-13" y="17" width="26" height="20" rx="5" fill="#fff" stroke="${P.soil}" stroke-opacity=".55" stroke-width="1.3"/><use href="#tr-${it.label}" x="-9" y="18" width="18" height="18"/>` : '') +
         '</g>';
     });
     this.el.svg.querySelector('#s-hopper').innerHTML = h;
     // truck piles (from the last run)
     if (this.run && this.run.results.every((r) => r.slot !== undefined)) this.renderPiles(this.phase === 'run');
     if (this.overlay != null) this.drawOverlay(this.overlay);
+    this.drawRoofCrew(performance.now() / 1000);
+    this.startRoofAnim();
+  }
+
+  drawRoofCrew(sec) {
+    const layer = this.el.svg && this.el.svg.querySelector('#s-roof-crew');
+    if (!layer || !this.geo) return;
+    const W = this.geo.W, roofY = this.geo.roofY;
+    const potX = W / 2;
+    const mode = this.phase === 'run'
+      ? 'watch'
+      : (this.settled || this.phase === 'leaving')
+        ? 'celebrate'
+        : (this.phase === 'result' && this.run && this.run.right < this.run.total)
+          ? 'puzzled'
+          : 'harvest';
+    layer.innerHTML = buildRoofCrewSVG(W, roofY, potX, this.li, mode, sec);
   }
 
   renderPiles(hidden) {
@@ -599,7 +691,7 @@ export class SortingGame {
     this.app.save();
     if (n < FAILS_BEFORE_MARKS) return;
     this.markWrong = new Set(wrongGates(this.c, this.board));
-    if (n === FAILS_BEFORE_MARKS) this.app.toast(MARKS_LINE, 4200);
+    if (n === FAILS_BEFORE_MARKS) this.app.toast(marksLine(), 4200);
   }
 
   // ------------------------------------------------------------ taps
@@ -609,7 +701,7 @@ export class SortingGame {
     if (this.phase === 'leaving') return;
     if (gateEl) {
       if (this.phase === 'run') return;
-      if (!levelStatus(this.sort, this.li).playable) { this.app.toast('Per questo livello serve un sensore del negozio.'); return; }
+      if (!levelStatus(this.sort, this.li).playable) { this.app.toast(tr('Per questo livello serve un sensore del negozio.', 'This level needs a sensor from the shop.')); return; }
       this.openPalette(Number(gateEl.dataset.g));
       return;
     }
@@ -631,17 +723,18 @@ export class SortingGame {
       const ans = q.f(it);
       if (known && q.group === 'colore' && !ans) continue;   // only the item's own colour
       if (known && q.group === 'tipo' && !ans && it.t !== 'lumaca' && it.t !== 'coccinella') continue;
-      feats += `<span class="s-feat${known ? '' : ' unknown'}" title="${esc(q.text)}" aria-label="${esc(q.text)} ${known ? (ans ? 'sì' : 'no') : 'non misurato'}">` +
+      const qt = qText(q.id);
+      feats += `<span class="s-feat${known ? '' : ' unknown'}" title="${esc(qt)}" aria-label="${esc(qt)} ${known ? (ans ? tr('sì', 'yes') : 'no') : tr('non misurato', 'not measured')}">` +
         svg40(questionArt(q.id), 30) + (known ? (ans ? yesSvg(15) : noSvg(15)) : svg40(ICON.lock, 15)) + '</span>';
     }
     const label = true
-      ? `<div class="s-label"><span>Etichetta <em>(label)</em>:</span> ${svg40(truckSpecArt(this.specs[it.label]), 30, 'lbl')}` +
-        (res && !res.ok ? ` <span class="s-wrong">finito qui: ${svg40(truckSpecArt(this.specs[res.truck]), 30, 'lbl')}</span>` : '') + '</div>'
+      ? `<div class="s-label"><span>${tr('Etichetta <em>(label)</em>:', 'Label:')}</span> ${svg40(truckSpecArt(this.specs[it.label]), 30, 'lbl')}` +
+        (res && !res.ok ? ` <span class="s-wrong">${tr('finito qui:', 'landed here:')} ${svg40(truckSpecArt(this.specs[res.truck]), 30, 'lbl')}</span>` : '') + '</div>'
       : '';
     this.el.card.innerHTML =
-      '<button class="btn icon s-card-x" data-close aria-label="Chiudi">' + svg40(ICON.no, 22) + '</button>' +
-      `<div class="s-card-top">${svg40(itemArt(it), 56)}<div><div class="s-card-title">Caratteristiche <em>(features)</em></div><div class="s-feats">${feats}</div></div></div>` + label +
-      (res && !res.ok ? `<div class="s-msg">${this.sort.lente ? 'La lente ripercorre la sua strada, piano piano.' : 'In rosso la sua strada nell\'albero.'}</div>` : '');
+      `<button class="btn icon s-card-x" data-close aria-label="${tr('Chiudi', 'Close')}">` + svg40(ICON.no, 22) + '</button>' +
+      `<div class="s-card-top">${svg40(itemArt(it), 56)}<div><div class="s-card-title">${tr('Caratteristiche <em>(features)</em>', 'Features')}</div><div class="s-feats">${feats}</div></div></div>` + label +
+      (res && !res.ok ? `<div class="s-msg">${this.sort.lente ? tr('La lente ripercorre la sua strada, piano piano.', 'The magnifying glass replays its path step by step.') : tr('In rosso la sua strada nell\'albero.', 'Its path through the tree is shown in red.')}</div>` : '');
     this.el.card.style.bottom = `${this.root.querySelector('.s-bottom').offsetHeight + 6}px`;
     this.el.card.hidden = false;
     if (res && !res.ok) {
@@ -718,23 +811,29 @@ export class SortingGame {
   openPalette(gi) {
     const s = this.sort;
     const cur = this.board[gi];
-    this.app.openSheet('Che cosa chiede il cancello?', (body) => {
+    this.app.openSheet(tr('Che cosa chiede il cancello?', 'What should this gate ask?'), (body) => {
       const st = this.app.getState();
-      let html = `<p class="sheet-note">Scegli una domanda. ${yesSvg(15)} sì: il pezzo va a destra. ${noRedSvg(15)} no: va a sinistra.</p><div class="s-palette">`;
+      let html = `<p class="sheet-note">${tr(
+        `Scegli una domanda. ${yesSvg(15)} sì: il pezzo va a destra. ${noRedSvg(15)} no: va a sinistra.`,
+        `Pick a question. ${yesSvg(15)} yes sends it right; ${noRedSvg(15)} no sends it left.`,
+      )}</p><div class="s-palette">`;
       const locked = [];
       for (const q of QUESTIONS) {
         if (!questionUnlocked(q.id, s.sensors)) { locked.push(q); continue; }
-        html += `<button class="btn s-q${cur === q.id ? ' on' : ''}" data-q="${q.id}" aria-label="${esc(q.text)}">${svg40(questionArt(q.id), 40)}</button>`;
+        const qt = qText(q.id);
+        html += `<button class="btn s-q${cur === q.id ? ' on' : ''}" data-q="${q.id}" title="${esc(qt)}" aria-label="${esc(qt)}">${svg40(questionArt(q.id), 50)}</button>`;
       }
       html += '</div>';
       if (locked.length) {
-        html += `<p class="sheet-note s-locked">Altre domande, con i sensori del negozio: ${locked.map((q) => svg40(questionArt(q.id), 22, 'dim')).join(' ')}</p>`;
+        html += `<p class="sheet-note s-locked">${tr('Altre domande, con i sensori del negozio:', 'More questions via shop sensors:')} ${locked.map((q) => svg40(questionArt(q.id), 26, 'dim')).join(' ')}</p>`;
       }
       const hinted = (s.hinted[this.level.id] || []).includes(gi) && cur === this.c.gates[gi].q;
       const cost = hintCost(s, CONFIG);
-      const hintLabel = s.hints > 0 ? `Suggerimento <em>(hint)</em> · ne hai ${s.hints}` : `Suggerimento <em>(hint)</em> · ${cost} ${coinSvg(16)}`;
+      const hintLabel = s.hints > 0
+        ? tr(`Suggerimento <em>(hint)</em> · ne hai ${s.hints}`, `Hint · ${s.hints} left`)
+        : tr(`Suggerimento <em>(hint)</em> · ${cost} ${coinSvg(16)}`, `Hint · ${cost} ${coinSvg(16)}`);
       html += '<div class="s-pal-actions">' +
-        `<button class="btn" id="s-clear" ${cur ? '' : 'disabled'}>${svg40(ICON.clear, 22)} Svuota</button>` +
+        `<button class="btn" id="s-clear" ${cur ? '' : 'disabled'}>${svg40(ICON.clear, 22)} ${tr('Svuota', 'Clear')}</button>` +
         `<button class="btn" id="s-hint" ${hinted || (s.hints === 0 && st.coins < cost) ? 'disabled' : ''}>${svg40(ICON.hint, 22)} ${hintLabel}</button>` +
         '</div>';
       body.innerHTML = html;
@@ -751,29 +850,32 @@ export class SortingGame {
         else return;
         this.app.closeSheet();
         this.setGate(gi, this.c.gates[gi].q, true);
-        this.app.toast('Suggerimento: questa è la domanda giusta per il cancello.');
+        this.app.toast(tr('Suggerimento: questa è la domanda giusta per il cancello.', 'Hint: that is the right question for this gate.'));
       });
     });
   }
 
   // ------------------------------------------------------------ level list
   openLevels() {
-    this.app.openSheet('Livelli', (body) => {
-      let html = '<p class="sheet-note">I livelli si aprono uno dopo l\'altro. Alcuni hanno bisogno di un sensore del negozio.</p><div class="s-levels-grid">';
+    this.app.openSheet(tr('Livelli', 'Levels'), (body) => {
+      let html = `<p class="sheet-note">${tr(
+        'I livelli si aprono uno dopo l\'altro. Alcuni hanno bisogno di un sensore del negozio.',
+        'Levels unlock one by one. Some levels require a sensor from the shop.',
+      )}</p><div class="s-levels-grid">`;
       LEVELS.forEach((lv, i) => {
         const st = levelStatus(this.sort, i);
         const gates = COMPILED[i].gates.length;
         const badge = st.solved ? svg40(ICON.yes, 20) : !st.open ? svg40(ICON.lock, 20)
           : st.missing.length ? st.missing.map((id) => svg40(questionArt(SENSOR_BY_ID[id].q), 18, 'dim')).join('') + svg40(ICON.lock, 16) : '';
         html += `<button class="btn s-lv${i === this.li ? ' on' : ''}${st.open ? '' : ' closed'}" data-lv="${i}">` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${esc(lv.title)}</span>` +
-          `<span class="s-lv-g">${gates} ${gates === 1 ? 'cancello' : 'cancelli'}</span><span class="s-lv-b">${badge}</span></button>`;
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${esc(lvTitle(lv))}</span>` +
+          `<span class="s-lv-g">${gates} ${gates === 1 ? tr('cancello', 'gate') : tr('cancelli', 'gates')}</span><span class="s-lv-b">${badge}</span></button>`;
       });
       body.innerHTML = html + '</div>';
       body.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => {
         const i = Number(b.dataset.lv);
         const st = levelStatus(this.sort, i);
-        if (!st.open) { this.app.toast(`Prima risolvi il livello ${i}.`); return; }
+        if (!st.open) { this.app.toast(tr(`Prima risolvi il livello ${i}.`, `Solve level ${i} first.`)); return; }
         this.app.closeSheet();
         if (this.phase === 'run') this.finishRunNow();
         this.load(i);
@@ -782,10 +884,236 @@ export class SortingGame {
   }
 }
 
+// ------------------------------------------------------------ sorting house & roof harvesters
+const SKY_THEMES = [
+  { top: '#7EB8D8', bot: '#D2E9F2', hill: '#7EA96B', hill2: '#5E8A55', wall: '#B8543D', roof: '#9E422E', inner: '#F2EAD9', beam: '#9E744B', night: false },
+  { top: '#68AFD1', bot: '#C9E6EB', hill: '#75A362', hill2: '#55824E', wall: '#C46C45', roof: '#A65232', inner: '#F3ECD9', beam: '#A3794E', night: false },
+  { top: '#83A8C9', bot: '#F2DFBC', hill: '#8CA35D', hill2: '#6A8046', wall: '#B85E42', roof: '#94442C', inner: '#F2E7D3', beam: '#946B43', night: false },
+  { top: '#6A75A3', bot: '#F2BD96', hill: '#787382', hill2: '#58556B', wall: '#A64D42', roof: '#823630', inner: '#EFE2CF', beam: '#8A5F3D', night: false },
+  { top: '#272A4D', bot: '#5C5B8C', hill: '#3D4866', hill2: '#2C344D', wall: '#78464E', roof: '#5C313A', inner: '#EAE2D5', beam: '#785842', night: true },
+];
+
+function renderSortingHouseBG(W, roofY, roadY, li) {
+  const th = SKY_THEMES[Math.min(SKY_THEMES.length - 1, Math.floor(li / 3))];
+  const gid = `s-sky-${li}`;
+  let out =
+    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0%" stop-color="${th.top}"/><stop offset="100%" stop-color="${th.bot}"/></linearGradient></defs>` +
+    // Outdoor sky behind the roof deck
+    `<rect x="0" y="0" width="${W}" height="${roofY + 4}" fill="url(#${gid})"/>`;
+  if (th.night) {
+    for (let i = 0; i < 16; i++) {
+      const sx = ((i * 53 + 17) % (W - 16)) + 8;
+      const sy = ((i * 29 + 7) % (roofY - 26)) + 5;
+      out += `<circle cx="${sx}" cy="${sy}" r="${i % 3 === 0 ? 1.4 : 0.9}" fill="#FFF5C4" opacity=".85"/>`;
+    }
+    out += `<circle cx="${W - 28}" cy="16" r="7" fill="#FAF0C2"/><circle cx="${W - 25}" cy="14" r="6" fill="${th.top}"/>`;
+  } else {
+    // Soft sun & clouds
+    out += `<circle cx="${W - 30}" cy="16" r="8" fill="#FFF3B8" opacity=".92"/>` +
+      `<g fill="#fff" opacity=".7"><ellipse cx="52" cy="18" rx="18" ry="5.5"/><ellipse cx="64" cy="16" rx="12" ry="4.5"/><ellipse cx="${W - 86}" cy="22" rx="16" ry="5"/></g>`;
+  }
+  // Distant rolling harvest hills behind the sorting house roof
+  out += `<path d="M0 ${roofY}Q${W * 0.25} ${roofY - 22} ${W * 0.52} ${roofY - 8}T${W} ${roofY - 14}V${roofY + 2}H0Z" fill="${th.hill}" opacity=".75"/>` +
+    `<path d="M0 ${roofY}Q${W * 0.35} ${roofY - 10} ${W * 0.72} ${roofY - 18}T${W} ${roofY - 6}V${roofY + 2}H0Z" fill="${th.hill2}" opacity=".85"/>`;
+
+  // House interior cross-section (the decision tree lives inside this cozy sorting barn!)
+  const inH = Math.max(40, roadY - roofY);
+  out +=
+    `<rect x="0" y="${roofY}" width="${W}" height="${inH}" fill="${th.inner}"/>` +
+    // Subtle warm wood-plank interior texture lines
+    `<g stroke="#DFD2B8" stroke-width="1" opacity=".55">` +
+    Array.from({ length: Math.floor(inH / 26) }, (_, k) => `<line x1="10" y1="${roofY + 18 + k * 26}" x2="${W - 10}" y2="${roofY + 18 + k * 26}"/>`).join('') +
+    '</g>' +
+    // Cozy interior barn windows showing the sunny sky/hills outside
+    `<g opacity=".85">` +
+      `<rect x="20" y="${roofY + 96}" width="26" height="32" rx="4" fill="${th.bot}" stroke="${th.beam}" stroke-width="2.5"/>` +
+      `<line x1="33" y1="${roofY + 96}" x2="33" y2="${roofY + 128}" stroke="${th.beam}" stroke-width="1.6"/>` +
+      `<line x1="20" y1="${roofY + 112}" x2="46" y2="${roofY + 112}" stroke="${th.beam}" stroke-width="1.6"/>` +
+      `<rect x="${W - 46}" y="${roofY + 96}" width="26" height="32" rx="4" fill="${th.bot}" stroke="${th.beam}" stroke-width="2.5"/>` +
+      `<line x1="${W - 33}" y1="${roofY + 96}" x2="${W - 33}" y2="${roofY + 128}" stroke="${th.beam}" stroke-width="1.6"/>` +
+      `<line x1="${W - 46}" y1="${roofY + 112}" x2="${W - 20}" y2="${roofY + 112}" stroke="${th.beam}" stroke-width="1.6"/>` +
+    '</g>' +
+    // Left & right structural barn walls + timber support posts
+    `<rect x="0" y="${roofY}" width="10" height="${inH}" fill="${th.wall}" stroke="${P.ink}" stroke-width="1.8"/>` +
+    `<rect x="${W - 10}" y="${roofY}" width="10" height="${inH}" fill="${th.wall}" stroke="${P.ink}" stroke-width="1.8"/>` +
+    `<rect x="10" y="${roofY + 6}" width="5" height="${inH - 6}" fill="${th.beam}"/>` +
+    `<rect x="${W - 15}" y="${roofY + 6}" width="5" height="${inH - 6}" fill="${th.beam}"/>` +
+    // Roof terrace deck + eaves beam (robots drive along y = roofY!)
+    `<rect x="0" y="${roofY - 3}" width="${W}" height="10" fill="${th.roof}" stroke="${P.ink}" stroke-width="2"/>` +
+    `<rect x="0" y="${roofY - 3}" width="${W}" height="3" fill="#D48B6E" opacity=".55"/>` +
+    // Safety handrail posts along outer roof edges
+    `<g stroke="${P.ink}" stroke-width="1.5" opacity=".55">` +
+    `<line x1="6" y1="${roofY - 12}" x2="6" y2="${roofY - 3}"/><line x1="36" y1="${roofY - 12}" x2="36" y2="${roofY - 3}"/>` +
+    `<line x1="0" y1="${roofY - 11}" x2="40" y2="${roofY - 11}"/>` +
+    `<line x1="${W - 6}" y1="${roofY - 12}" x2="${W - 6}" y2="${roofY - 3}"/><line x1="${W - 36}" y1="${roofY - 12}" x2="${W - 36}" y2="${roofY - 3}"/>` +
+    `<line x1="${W - 40}" y1="${roofY - 11}" x2="${W}" y2="${roofY - 11}"/></g>` +
+    // Lower loading-bay masonry arch strip right above the road
+    `<rect x="10" y="${roadY - 10}" width="${W - 20}" height="10" fill="#B5A68E" stroke="${P.ink}" stroke-width="1.5"/>`;
+  return out;
+}
+
+// Mystery closed harvest containers (crate, lidded wicker basket, covered box, harvest pod) — you can't see what's inside!
+function mysteryCargoSVG(kind) {
+  if (kind === 'basket') {
+    return '<path d="M-8 -8H8L6.5 0H-6.5Z" fill="#C99652" stroke="#22313A" stroke-width="1.3" stroke-linejoin="round"/>' +
+      '<line x1="-6" y1="-4" x2="6" y2="-4" stroke="#8C5E2A" stroke-width="1"/>' +
+      '<path d="M-9 -8Q0 -13 9 -8Z" fill="#B57E3B" stroke="#22313A" stroke-width="1.3"/>';
+  }
+  if (kind === 'pod') {
+    return '<rect x="-8" y="-10" width="16" height="10" rx="3.5" fill="#DCE8ED" stroke="#22313A" stroke-width="1.3"/>' +
+      '<rect x="-6" y="-7" width="12" height="2.5" rx="1" fill="#52C4D9"/>';
+  }
+  if (kind === 'box') {
+    return '<rect x="-9" y="-9" width="18" height="9" rx="1.5" fill="#9D7748" stroke="#22313A" stroke-width="1.3"/>' +
+      '<path d="M-10 -9Q0 -13 10 -9Z" fill="#5E9C6A" stroke="#22313A" stroke-width="1.2"/>';
+  }
+  // Closed wooden harvest crate with nailed lid
+  return '<rect x="-8.5" y="-9.5" width="17" height="9.5" rx="1" fill="#C9975B" stroke="#22313A" stroke-width="1.3"/>' +
+    '<line x1="-8" y1="-5" x2="8" y2="-5" stroke="#7A5229" stroke-width="1.1"/>' +
+    '<line x1="-3" y1="-9" x2="-3" y2="0" stroke="#7A5229" stroke-width="1"/>' +
+    '<line x1="3" y1="-9" x2="3" y2="0" stroke="#7A5229" stroke-width="1"/>' +
+    '<rect x="-9.5" y="-11.5" width="19" height="2.5" rx=".8" fill="#DFB47A" stroke="#22313A" stroke-width="1.2"/>';
+}
+
+function harvesterBotSVG(type, dir, hasCargo, cargoKind, lookDown, celebrate, t) {
+  const bob = celebrate ? -Math.abs(Math.sin(t * 10)) * 7 : 0;
+  const eyeY = lookDown ? 2.4 : 0;
+  const eyeX = lookDown ? 0 : 1.5;
+  const armWave = celebrate ? Math.sin(t * 14) * 5 : 0;
+  let body = '';
+
+  if (type === 'drone') {
+    const hover = Math.sin(t * 5) * 2.5 + bob;
+    const rotorW = 9 + Math.sin(t * 36) * 2.5;
+    body =
+      `<g transform="translate(0 ${hover.toFixed(1)})">` +
+      `<line x1="-12" y1="-6" x2="12" y2="-6" stroke="#22313A" stroke-width="2"/>` +
+      `<line x1="${(-12 - rotorW / 2).toFixed(1)}" y1="-10" x2="${(-12 + rotorW / 2).toFixed(1)}" y2="-10" stroke="#4D7E94" stroke-width="2.2" stroke-linecap="round"/>` +
+      `<line x1="${(12 - rotorW / 2).toFixed(1)}" y1="-10" x2="${(12 + rotorW / 2).toFixed(1)}" y2="-10" stroke="#4D7E94" stroke-width="2.2" stroke-linecap="round"/>` +
+      `<rect x="-10" y="-6" width="20" height="10" rx="4" fill="#F2F7F9" stroke="#22313A" stroke-width="1.6"/>` +
+      `<rect x="-6" y="-4" width="12" height="6" rx="2" fill="#2A3942"/>` +
+      `<circle cx="${(-2 + eyeX).toFixed(1)}" cy="${(-1 + eyeY).toFixed(1)}" r="1.4" fill="${celebrate ? '#F5CA63' : '#74E8F5'}"/>` +
+      `<circle cx="${(2.5 + eyeX).toFixed(1)}" cy="${(-1 + eyeY).toFixed(1)}" r="1.4" fill="${celebrate ? '#F5CA63' : '#74E8F5'}"/>` +
+      (hasCargo ? `<line x1="-4" y1="4" x2="-4" y2="9" stroke="#22313A" stroke-width="1.3"/><line x1="4" y1="4" x2="4" y2="9" stroke="#22313A" stroke-width="1.3"/><g transform="translate(0 18)">${mysteryCargoSVG(cargoKind)}</g>` : '') +
+      '</g>';
+  } else if (type === 'tractor') {
+    body =
+      `<g transform="translate(0 ${bob.toFixed(1)})">` +
+      `<rect x="-13" y="-13" width="24" height="10" rx="2.5" fill="#D9502B" stroke="#22313A" stroke-width="1.6"/>` +
+      `<rect x="-11" y="-21" width="11" height="9" rx="2" fill="#E87D5E" stroke="#22313A" stroke-width="1.5"/>` +
+      `<rect x="-9" y="-19" width="7" height="5" rx="1" fill="#2A3942"/>` +
+      `<circle cx="${(-6 + eyeX * 0.7).toFixed(1)}" cy="${(-16.5 + eyeY * 0.6).toFixed(1)}" r="1.2" fill="${celebrate ? '#F5CA63' : '#8CF0FF'}"/>` +
+      `<circle cx="${(-3.5 + eyeX * 0.7).toFixed(1)}" cy="${(-16.5 + eyeY * 0.6).toFixed(1)}" r="1.2" fill="${celebrate ? '#F5CA63' : '#8CF0FF'}"/>` +
+      `<rect x="-14" y="-4" width="27" height="5" rx="2.5" fill="#2C3639"/>` +
+      `<circle cx="-9" cy="-1.5" r="2" fill="#B8C4CA"/><circle cx="0" cy="-1.5" r="2" fill="#B8C4CA"/><circle cx="9" cy="-1.5" r="2" fill="#B8C4CA"/>` +
+      (hasCargo ? `<g transform="translate(5 -13)">${mysteryCargoSVG(cargoKind)}</g>` : '') +
+      '</g>';
+  } else {
+    // Wheeled / futuristic farm rover robot
+    const col = type === 'future' ? '#56B8CF' : '#E8B84B';
+    body =
+      `<g transform="translate(0 ${bob.toFixed(1)})">` +
+      `<line x1="0" y1="-23" x2="0" y2="-28" stroke="#22313A" stroke-width="1.6"/>` +
+      `<circle cx="0" cy="-29" r="2" fill="${celebrate ? '#F5CA63' : '#E05A47'}"/>` +
+      `<rect x="-11" y="-16" width="22" height="12" rx="3" fill="${col}" stroke="#22313A" stroke-width="1.6"/>` +
+      `<rect x="-8" y="-23" width="16" height="8.5" rx="2.5" fill="#EAF1F4" stroke="#22313A" stroke-width="1.5"/>` +
+      `<rect x="-6" y="-21" width="12" height="5" rx="1.5" fill="#22313A"/>` +
+      `<circle cx="${(-2.4 + eyeX).toFixed(1)}" cy="${(-18.6 + eyeY * 0.65).toFixed(1)}" r="1.4" fill="${celebrate ? '#F5CA63' : '#74E8F5'}"/>` +
+      `<circle cx="${(2.4 + eyeX).toFixed(1)}" cy="${(-18.6 + eyeY * 0.65).toFixed(1)}" r="1.4" fill="${celebrate ? '#F5CA63' : '#74E8F5'}"/>` +
+      // Robot arms (hold cargo, or wave up in celebration!)
+      (celebrate
+        ? `<path d="M-11 -12L-17 ${(-20 + armWave).toFixed(1)}M11 -12L17 ${(-20 - armWave).toFixed(1)}" stroke="#22313A" stroke-width="2.2" stroke-linecap="round"/>`
+        : `<path d="M10 -11L16 -13" stroke="#22313A" stroke-width="2" stroke-linecap="round"/>`) +
+      `<circle cx="-6.5" cy="-2.5" r="3.5" fill="#22313A"/><circle cx="-6.5" cy="-2.5" r="1.3" fill="#FBF7EF"/>` +
+      `<circle cx="6.5" cy="-2.5" r="3.5" fill="#22313A"/><circle cx="6.5" cy="-2.5" r="1.3" fill="#FBF7EF"/>` +
+      (hasCargo ? `<g transform="translate(15 -10)">${mysteryCargoSVG(cargoKind)}</g>` : '') +
+      '</g>';
+  }
+  const flip = dir < 0 ? 'scale(-1 1)' : '';
+  return `<g transform="${flip}">${body}</g>`;
+}
+
+function buildRoofCrewSVG(W, roofY, potX, li, mode, sec) {
+  const crewSet = li % 5;
+  const crew = crewSet === 0
+    ? [{ side: -1, type: 'rover', cargo: 'crate', phase: 0.0 }, { side: 1, type: 'rover', cargo: 'box', phase: 0.48 }]
+    : crewSet === 1
+      ? [{ side: -1, type: 'drone', cargo: 'basket', phase: 0.1 }, { side: 1, type: 'drone', cargo: 'basket', phase: 0.58 }]
+      : crewSet === 2
+        ? [{ side: -1, type: 'tractor', cargo: 'box', phase: 0.05 }, { side: 1, type: 'rover', cargo: 'crate', phase: 0.52 }]
+        : crewSet === 3
+          ? [{ side: -1, type: 'rover', cargo: 'crate', phase: 0.0 }, { side: 1, type: 'drone', cargo: 'basket', phase: 0.45 }]
+          : [{ side: -1, type: 'future', cargo: 'pod', phase: 0.08 }, { side: 1, type: 'drone', cargo: 'pod', phase: 0.54 }];
+
+  let out = '';
+  for (const bot of crew) {
+    const isDrone = bot.type === 'drone';
+    const baseY = isDrone ? roofY - 34 : roofY - 3;
+    const stopX = potX + bot.side * 45;
+    const edgeX = bot.side < 0 ? -24 : W + 24;
+
+    if (mode === 'watch' || mode === 'celebrate' || mode === 'puzzled') {
+      const lookDir = -bot.side; // face inward toward the hopper & look down at the tree
+      out += `<g transform="translate(${stopX.toFixed(1)} ${baseY.toFixed(1)})">` +
+        harvesterBotSVG(bot.type, lookDir, false, bot.cargo, mode === 'watch' || mode === 'puzzled', mode === 'celebrate', sec + bot.phase * 6) +
+        '</g>';
+      if (mode === 'puzzled') {
+        out += `<g transform="translate(${(stopX + bot.side * 4).toFixed(1)} ${(baseY - (isDrone ? 16 : 36)).toFixed(1)})">` +
+          `<circle r="7.5" fill="#FBF7EF" stroke="#22313A" stroke-width="1.4"/>` +
+          `<text y="3.5" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="11" fill="#D9502B">?</text></g>`;
+      }
+      continue;
+    }
+
+    // Normal harvest cycle: bring closed crate/basket -> dump into central pot -> drive/fly away empty-handed!
+    const cycle = ((sec * 0.16) + bot.phase) % 1;
+    let x, dir, hasCargo, dropP = -1;
+    if (cycle < 0.42) {
+      const u = cycle / 0.42;
+      x = edgeX + (stopX - edgeX) * u;
+      dir = -bot.side;
+      hasCargo = true;
+    } else if (cycle < 0.56) {
+      x = stopX;
+      dir = -bot.side;
+      hasCargo = cycle < 0.47;
+      dropP = (cycle - 0.44) / 0.12;
+    } else {
+      const u = (cycle - 0.56) / 0.44;
+      x = stopX + (edgeX - stopX) * u;
+      dir = bot.side;   // turned around, leaving empty-handed!
+      hasCargo = false;
+    }
+    out += `<g transform="translate(${x.toFixed(1)} ${baseY.toFixed(1)})">` +
+      harvesterBotSVG(bot.type, dir, hasCargo, bot.cargo, false, false, sec) +
+      '</g>';
+    // Mystery tumble/sparkle falling into the central intake pot during dump phase
+    if (dropP >= 0 && dropP <= 1) {
+      const dx = stopX + (potX - stopX) * dropP;
+      const dy = (isDrone ? baseY + 14 : baseY - 12) + ((roofY - 13) - (isDrone ? baseY + 14 : baseY - 12)) * dropP - Math.sin(dropP * Math.PI) * 10;
+      out += `<g transform="translate(${dx.toFixed(1)} ${dy.toFixed(1)}) scale(${(0.75 - dropP * 0.3).toFixed(2)})">${mysteryCargoSVG(bot.cargo)}</g>`;
+    }
+  }
+
+  // Celebration stars & colorful confetti above the roof when the tree works!
+  if (mode === 'celebrate') {
+    const colors = ['#F5CA63', '#5F9C6A', '#E07A63', '#5E909B', '#FFF5C4'];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + sec * 1.4;
+      const rad = 16 + ((sec * 24 + i * 9) % 34);
+      const cx = potX + Math.cos(a) * rad * 1.6;
+      const cy = roofY - 26 - Math.abs(Math.sin(a)) * rad * 0.75;
+      out += `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="4" height="4" rx="1" fill="${colors[i % colors.length]}" stroke="#22313A" stroke-width=".6" transform="rotate(${((sec * 180 + i * 40) % 360).toFixed(0)} ${cx.toFixed(1)} ${cy.toFixed(1)})"/>`;
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ helpers
 function accLine(r, what) {
   const pct = Math.round((100 * r.right) / Math.max(1, r.total));
-  return `<div class="s-acc"><span><b>${what}</b> · accuratezza <em>(accuracy)</em>: <b>${r.right}/${r.total}</b> giusti</span>` +
+  return `<div class="s-acc"><span><b>${what}</b> · ${tr('accuratezza <em>(accuracy)</em>', 'accuracy')}: <b>${r.right}/${r.total}</b> ${tr('giusti', 'right')}</span>` +
     `<span class="s-accbar"><span style="width:${pct}%" class="${pct === 100 ? 'full' : ''}"></span></span></div>`;
 }
 

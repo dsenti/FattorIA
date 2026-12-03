@@ -6,6 +6,7 @@
 import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, spriteImgHTML } from '../weighing/sprites.js';
+import { tr, isEn, FOREST_LEVELS_EN } from '../i18n.js';
 
 export const KNN_HELP =
   '<h2>Il bosco · La guida dei funghi</h2>' +
@@ -13,12 +14,40 @@ export const KNN_HELP =
   '<p>Prima impari come funziona <b>k</b> (k = 1 insegue gli errori, k = 9 cancella le piccole radure), poi usi ciò che hai imparato nella Radura per <b>scegliere gli assi giusti</b> e infine combini <b>assi + numero di vicini k</b>!</p>' +
   '<p>Quando serve, tocca un fungo sospetto per rimuoverlo dalla guida, poi premi <b>Vai nel bosco</b>!</p>';
 
+export function knnHelpHTML() {
+  return tr(
+    KNN_HELP,
+    '<h2>The Woods · The Mushroom Guide</h2>' +
+    '<p>Part 2 after <b>The Clearing</b>! Build the forager\'s <b>AI guide</b> using <b>k-nearest neighbors</b>: every new mushroom is classified by its <b>k</b> closest neighbors on the map.</p>' +
+    '<p>First learn how <b>k</b> works (k = 1 chases errors, k = 9 erases small patches), then apply what you learned in The Clearing to <b>pick the best axes</b>, and finally combine <b>axes + neighbor count k</b>!</p>' +
+    '<p>When allowed, tap a suspicious mushroom to remove it from the guide, then tap <b>Forage</b>!</p>',
+  );
+}
+
 export const MUSH_FEATS = [
   { id: 'cap', label: 'Cappello' },
   { id: 'stem', label: 'Gambo' },
   { id: 'gill', label: 'Lamelle' },
   { id: 'smell', label: 'Odore' },
 ];
+const MUSH_FEATS_EN = { cap: 'Cap', stem: 'Stem', gill: 'Gills', smell: 'Scent' };
+const featLabel = (id) => (isEn() && MUSH_FEATS_EN[id] ? MUSH_FEATS_EN[id] : (MUSH_FEATS.find((t) => t.id === id)?.label || id));
+const knnTitle = (lv) => (isEn() && FOREST_LEVELS_EN[lv.id] ? FOREST_LEVELS_EN[lv.id] : lv.title);
+const KNN_HINTS_EN = {
+  k_intro: 'Look at the colored neighbor zones and send the forager into the woods!',
+  k_overfit: 'With k = 1, errors in the guide create wrong islands: try k = 3 or k = 5!',
+  k_isole: 'With k = 9 the small porcini patches vanish! Lower k.',
+  k_pulisci: 'Just like in The Clearing, spot the mislabeled mushrooms: tap up to 3 to remove them!',
+  k_misure: 'Cap and Stem don\'t separate these mushrooms: change the X and Y axes!',
+  k_gambo_odore: 'Here the mushrooms form 4 patches: find the 2 traits that separate them!',
+  k_cappello_lamelle: 'Stem and Scent mix everything up: find the 2 axes that separate porcini!',
+  k_assi_overfit: '1. Find the right axes · 2. With k = 1 errors fool the guide: raise k!',
+  k_assi_radure: '1. Find the axes revealing the 2 small clearings · 2. Lower k so they don\'t vanish!',
+  k_assi_fascia: '1. Pick the right axes · 2. k = 1 chases errors and k = 9 is too broad: find the balance!',
+  k_nebbia: '1. Find the 2 signal axes · 2. Clean the mislabeled errors · 3. Pick the right k!',
+  k_matese: 'Final challenge: pick the right axes, clean the 3 errors, and choose the perfect k!',
+};
+const knnHint = (lv) => (isEn() && KNN_HINTS_EN[lv.id] ? KNN_HINTS_EN[lv.id] : lv.hint);
 
 const P = (c, cap, stem, scap, sstem = scap, extra = {}) => ({
   c,
@@ -428,8 +457,8 @@ export class KnnGame {
       }
     });
 
-    const xl = MUSH_FEATS.find((t) => t.id === this.ax)?.label || this.ax;
-    const yl = MUSH_FEATS.find((t) => t.id === this.ay)?.label || this.ay;
+    const xl = featLabel(this.ax);
+    const yl = featLabel(this.ay);
     ctx.font = '700 12px "Chakra Petch", system-ui, sans-serif';
     ctx.fillStyle = '#3a4850';
     ctx.textAlign = 'right'; ctx.textBaseline = 'top';
@@ -444,18 +473,22 @@ export class KnnGame {
     if (!box) return;
     const lv = this.lv;
     if (!this.evalRes) {
-      const cNote = lv.cleanBudget > 0 ? `Rimossi ${this.removed.size}/${lv.cleanBudget} · ` : '';
-      box.innerHTML = `<div class="o-hint"><span>${cNote}k = ${this.k}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
+      const cNote = lv.cleanBudget > 0 ? `${tr('Rimossi', 'Removed')} ${this.removed.size}/${lv.cleanBudget} · ` : '';
+      box.innerHTML = `<div class="o-hint"><span>${cNote}k = ${this.k}</span><span class="rl-hint-sub">${knnHint(lv)}</span></div>`;
     } else if (this.stepIdx < this.evalRes.results.length) {
       const cur = this.evalRes.results[this.stepIdx];
-      const txt = cur.ok ? 'Classificato giusto!' : (cur.pred === 'good' ? 'Ahi! Velenoso nel cestino!' : 'Porcino lasciato nel bosco...');
-      box.innerHTML = `<div class="o-hint"><span>Fungo ${this.stepIdx + 1}/${this.evalRes.total}</span><span class="rl-hint-sub">${txt}</span></div>`;
+      const txt = cur.ok
+        ? tr('Classificato giusto!', 'Classified right!')
+        : (cur.pred === 'good'
+          ? tr('Ahi! Velenoso nel cestino!', 'Ouch! Poisonous one in the basket!')
+          : tr('Porcino lasciato nel bosco...', 'Good porcino left behind...'));
+      box.innerHTML = `<div class="o-hint"><span>${tr('Fungo', 'Mushroom')} ${this.stepIdx + 1}/${this.evalRes.total}</span><span class="rl-hint-sub">${txt}</span></div>`;
     } else {
       const r = this.evalRes;
       const pct = Math.round(r.acc * 100);
       const stars = [0, 1, 2].map((s) => `<span class="o-star${s < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML =
-        `<div class="o-row"><b>Test nel bosco: ${r.right}/${r.total} (${pct}%)</b>` +
+        `<div class="o-row"><b>${tr('Test nel bosco:', 'Woods test:')} ${r.right}/${r.total} (${pct}%)</b>` +
         `${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}` +
         `<span class="o-mark">${spriteImgHTML(r.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>`;
@@ -471,22 +504,22 @@ export class KnnGame {
       `<button class="btn rl-pill${this.k === v ? ' on' : ''}" data-k="${v}">k=${v}</button>`,
     ).join('');
     const axRow = (which, cur) =>
-      `<div class="rl-row"><span class="rl-lbl">Asse ${which.toUpperCase()}</span><div class="rl-pills">` +
-      MUSH_FEATS.map((f) => `<button class="btn rl-pill${cur === f.id ? ' on' : ''}" data-ax="${which}" data-f="${f.id}">${f.label}</button>`).join('') +
+      `<div class="rl-row"><span class="rl-lbl">${tr('Asse', 'Axis')} ${which.toUpperCase()}</span><div class="rl-pills">` +
+      MUSH_FEATS.map((f) => `<button class="btn rl-pill${cur === f.id ? ' on' : ''}" data-ax="${which}" data-f="${f.id}">${featLabel(f.id)}</button>`).join('') +
       '</div></div>';
 
     this.mount.innerHTML =
-      `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
-      `<span class="fk-leg">${spriteImgHTML('mdot_good', 14, 12)} porcino · ${spriteImgHTML('mdot_bad', 14, 12)} velenoso</span></div>` +
+      `<div class="rl-stage"><div class="rl-head"><b>${knnTitle(lv)}</b>` +
+      `<span class="fk-leg">${spriteImgHTML('mdot_good', 14, 12)} ${tr('porcino', 'edible')} · ${spriteImgHTML('mdot_bad', 14, 12)} ${tr('velenoso', 'poisonous')}</span></div>` +
       `<div class="rl-canvas-wrap fk-canvas-wrap"><canvas id="fk-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       `${lv.chooseAxes ? axRow('x', this.ax) + axRow('y', this.ay) : ''}` +
-      `<div class="rl-row"><span class="rl-lbl">Vicini (k)</span><div class="rl-pills">${kBtns}</div></div>` +
+      `<div class="rl-row"><span class="rl-lbl">${tr('Vicini (k)', 'Neighbors (k)')}</span><div class="rl-pills">${kBtns}</div></div>` +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="fk-status"></div>` +
       `<div class="s-actions">` +
-      `<button class="btn primary big" id="fk-run">Vai nel bosco</button>` +
-      `<button class="btn olive big" id="fk-next" disabled>Avanti</button>` +
+      `<button class="btn primary big" id="fk-run">${tr('Vai nel bosco', 'Forage')}</button>` +
+      `<button class="btn olive big" id="fk-next" disabled>${tr('Avanti', 'Next')}</button>` +
       '</div></div>';
 
     this.canvas = this.mount.querySelector('#fk-canvas');

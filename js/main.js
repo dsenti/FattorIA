@@ -32,13 +32,21 @@ import { ROUNDS as QUIZ_ROUNDS } from './quiz/cards.js';
 import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/flock.js';
 import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
 import { VALLEY_ITEMS, drawValleyPreview, drawValleyOverlay } from './valley.js';
+import {
+  tr, isEn, getLang, setLang, onLangChange, applyStaticDOM,
+  FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN,
+} from './i18n.js';
 import { installDebugButton } from './debug.js'; // TODO(Dominik): remove before the course
 
 const VALLEY_BY_ID = Object.fromEntries(VALLEY_ITEMS.map((it) => [it.id, it]));
+const valleyInfo = (it) => {
+  const en = isEn() ? VALLEY_EN[it.id] : null;
+  return en ? { ...it, ...en } : it;
+};
 
 let state = loadState();
 const $ = (sel) => document.querySelector(sel);
-const fmt1 = (v) => v.toFixed(1).replace('.', ',');
+const fmt1 = (v) => (isEn() ? v.toFixed(1) : v.toFixed(1).replace('.', ','));
 
 // ------------------------------------------------------------ coins
 let shownCoins = state.coins;
@@ -65,7 +73,7 @@ function renderCoins(animate) {
 
 let checkingKeys = false;
 function save() {
-  if (!saveState(state)) toast('Attenzione: non riesco a salvare i progressi su questo browser.');
+  if (!saveState(state)) toast(tr('Attenzione: non riesco a salvare i progressi su questo browser.', 'Warning: could not save progress in this browser.'));
   if (!checkingKeys) {
     checkingKeys = true;
     try { checkKeyUnlocks(); } finally { checkingKeys = false; }
@@ -102,7 +110,7 @@ async function pushScore(immediate = false) {
       saveState(state);
       renderCoins(false);
       if (!$('#screen-map').hidden) renderMap();
-      toast('Il prof ha aggiornato le tue monete o la tua valle!', 3200);
+      toast(tr('Il prof ha aggiornato le tue monete o la tua valle!', 'Your teacher updated your coins or valley!'), 3200);
     }
   } catch (e) { /* offline: retry on next save */ }
 }
@@ -179,8 +187,8 @@ function openAccountModal(canCancel, startTab = 'new') {
       ).slice(0, 6);
       if (!matches.length) {
         box.innerHTML = knownNames.length
-          ? '<div class="acc-empty">Nessun account corrisponde a questo testo.</div>'
-          : '<div class="acc-empty">Scrivi il tuo nome animale (es. Mucca Coraggiosa 27).</div>';
+          ? `<div class="acc-empty">${tr('Nessun account corrisponde a questo testo.', 'No account matches that name.')}</div>`
+          : `<div class="acc-empty">${tr('Scrivi il tuo nome animale (es. Mucca Coraggiosa 27).', 'Type your player name (e.g. Mucca Coraggiosa 27).')}</div>`;
         return;
       }
       box.innerHTML = matches.map((x) =>
@@ -199,23 +207,23 @@ function openAccountModal(canCancel, startTab = 'new') {
       acts.innerHTML = '';
       const tabBar =
         '<div class="tabs acc-tabs" role="tablist">' +
-        `<button type="button" class="btn" role="tab" data-atab="new" aria-selected="${tab === 'new'}">Nuovo account</button>` +
-        `<button type="button" class="btn" role="tab" data-atab="login" aria-selected="${tab === 'login'}">Ho già un account</button>` +
+        `<button type="button" class="btn" role="tab" data-atab="new" aria-selected="${tab === 'new'}">${tr('Nuovo account', 'New account')}</button>` +
+        `<button type="button" class="btn" role="tab" data-atab="login" aria-selected="${tab === 'login'}">${tr('Ho già un account', 'I have an account')}</button>` +
         '</div>';
 
       if (tab === 'new') {
         body.innerHTML =
-          '<h2>Benvenuto in FattorIA!</h2>' +
+          `<h2>${tr('Benvenuto in FattorIA!', 'Welcome to FattorIA!')}</h2>` +
           tabBar +
-          '<p class="acc-note">Scegli il tuo nome animale e un codice segreto di <b>4 cifre</b>. Questo dispositivo ti ricorderà automaticamente!</p>' +
+          `<p class="acc-note">${tr('Scegli il tuo nome animale e un codice segreto di <b>4 cifre</b>. Questo dispositivo ti ricorderà automaticamente!', 'Pick your player name and a secret <b>4-digit</b> code. This device will remember you automatically!')}</p>` +
           '<div class="acc-choices" id="acc-choices">' +
           choices.map((c, i) =>
             `<button type="button" class="btn name-choice" data-ci="${i}" aria-pressed="${i === selectedIdx}">${formatName(c)}</button>`,
           ).join('') +
           '</div>' +
-          '<button type="button" class="btn olive acc-reroll" id="acc-reroll">🎲 Altri nomi</button>' +
+          `<button type="button" class="btn olive acc-reroll" id="acc-reroll">🎲 ${tr('Altri nomi', 'More names')}</button>` +
           '<div class="acc-field">' +
-            '<label for="acc-pin">Password di 4 cifre</label>' +
+            `<label for="acc-pin">${tr('Password di 4 cifre', '4-digit passcode')}</label>` +
             '<input class="code-input acc-pin" id="acc-pin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">' +
           '</div>' +
           '<div class="code-err" id="acc-err" role="alert"></div>';
@@ -232,12 +240,12 @@ function openAccountModal(canCancel, startTab = 'new') {
 
         const createBtn = document.createElement('button');
         createBtn.className = 'btn primary';
-        createBtn.textContent = 'Crea account';
+        createBtn.textContent = tr('Crea account', 'Create account');
         const doCreate = async () => {
           const pin = ($('#acc-pin')?.value || '').trim();
           const err = $('#acc-err');
           if (!isValidPin(pin)) {
-            err.textContent = 'Inserisci esattamente 4 cifre (es. 1234).';
+            err.textContent = tr('Inserisci esattamente 4 cifre (es. 1234).', 'Enter exactly 4 digits (e.g. 1234).');
             $('#acc-pin')?.focus();
             return;
           }
@@ -250,7 +258,7 @@ function openAccountModal(canCancel, startTab = 'new') {
           const res = await registerAccount(fresh, pin);
           createBtn.disabled = false;
           if (!res.ok) {
-            err.textContent = res.error || 'Impossibile creare l\'account, riprova.';
+            err.textContent = res.error || tr('Impossibile creare l\'account, riprova.', 'Could not create account, please try again.');
             return;
           }
           state = fresh;
@@ -265,16 +273,16 @@ function openAccountModal(canCancel, startTab = 'new') {
         acts.appendChild(createBtn);
       } else {
         body.innerHTML =
-          '<h2>Accedi al tuo account</h2>' +
+          `<h2>${tr('Accedi al tuo account', 'Sign in to your account')}</h2>` +
           tabBar +
-          '<p class="acc-note">Scrivi il tuo nome animale (o sceglilo dalla lista) e inserisci le tue <b>4 cifre</b> per caricare i tuoi progressi.</p>' +
+          `<p class="acc-note">${tr('Scrivi il tuo nome animale (o sceglilo dalla lista) e inserisci le tue <b>4 cifre</b> per caricare i tuoi progressi.', 'Type your player name (or pick it from the list) and enter your <b>4 digits</b> to load your progress.')}</p>` +
           '<div class="acc-field">' +
-            '<label for="acc-login-name">Il tuo nome animale</label>' +
-            '<input class="acc-input" id="acc-login-name" type="text" placeholder="Es. Mucca Coraggiosa 27" autocomplete="off" spellcheck="false">' +
+            `<label for="acc-login-name">${tr('Il tuo nome animale', 'Your player name')}</label>` +
+            `<input class="acc-input" id="acc-login-name" type="text" placeholder="${tr('Es. Mucca Coraggiosa 27', 'e.g. Mucca Coraggiosa 27')}" autocomplete="off" spellcheck="false">` +
           '</div>' +
           '<div class="acc-suggest" id="acc-suggest"></div>' +
           '<div class="acc-field">' +
-            '<label for="acc-login-pin">Password di 4 cifre</label>' +
+            `<label for="acc-login-pin">${tr('Password di 4 cifre', '4-digit passcode')}</label>` +
             '<input class="code-input acc-pin" id="acc-login-pin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">' +
           '</div>' +
           '<div class="code-err" id="acc-err" role="alert"></div>';
@@ -284,18 +292,18 @@ function openAccountModal(canCancel, startTab = 'new') {
 
         const loginBtn = document.createElement('button');
         loginBtn.className = 'btn primary';
-        loginBtn.textContent = 'Accedi';
+        loginBtn.textContent = tr('Accedi', 'Sign in');
         const doLogin = async () => {
           const nameVal = $('#acc-login-name')?.value || '';
           const pin = ($('#acc-login-pin')?.value || '').trim();
           const err = $('#acc-err');
           if (!normalizeNameKey(nameVal)) {
-            err.textContent = 'Scrivi o tocca il tuo nome animale.';
+            err.textContent = tr('Scrivi o tocca il tuo nome animale.', 'Type or tap your player name.');
             $('#acc-login-name')?.focus();
             return;
           }
           if (!isValidPin(pin)) {
-            err.textContent = 'Inserisci la password di 4 cifre.';
+            err.textContent = tr('Inserisci la password di 4 cifre.', 'Enter your 4-digit passcode.');
             $('#acc-login-pin')?.focus();
             return;
           }
@@ -304,7 +312,7 @@ function openAccountModal(canCancel, startTab = 'new') {
           const res = await loginAccount(nameVal, pin);
           loginBtn.disabled = false;
           if (!res.ok) {
-            err.textContent = res.error || 'Accesso non riuscito.';
+            err.textContent = res.error || tr('Accesso non riuscito.', 'Sign in failed.');
             return;
           }
           const restored = sanitize(res.state || {});
@@ -319,7 +327,7 @@ function openAccountModal(canCancel, startTab = 'new') {
           saveState(state);
           resetAllGames();
           m.hidden = true;
-          toast(`Bentornato, ${formatName(state.name)}!`, 2600);
+          toast(tr(`Bentornato, ${formatName(state.name)}!`, `Welcome back, ${formatName(state.name)}!`), 2600);
           resolve(true);
         };
         loginBtn.addEventListener('click', doLogin);
@@ -330,7 +338,7 @@ function openAccountModal(canCancel, startTab = 'new') {
       if (canCancel) {
         const cancelBtn = document.createElement('button');
         cancelBtn.className = 'btn';
-        cancelBtn.textContent = 'Annulla';
+        cancelBtn.textContent = tr('Annulla', 'Cancel');
         cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
         acts.appendChild(cancelBtn);
       }
@@ -366,9 +374,12 @@ const game = new WeighingGame($('#screen-weigh'), {
     if (state.seenFlip) return;
     state.seenFlip = true;
     save();
-    const which = axes.flipX && axes.flipY ? 'entrambi gli assi sono al contrario'
-      : axes.flipX ? 'l\'asse orizzontale è al contrario' : 'l\'asse verticale è al contrario';
-    toast(`⚠️ Attenzione: ${which}! Guarda dove sono il − e il +.`, 4500);
+    const which = axes.flipX && axes.flipY
+      ? tr('entrambi gli assi sono al contrario', 'both axes are reversed')
+      : axes.flipX
+        ? tr('l\'asse orizzontale è al contrario', 'the horizontal axis is reversed')
+        : tr('l\'asse verticale è al contrario', 'the vertical axis is reversed');
+    toast(tr(`⚠️ Attenzione: ${which}! Guarda dove sono il − e il +.`, `⚠️ Watch out: ${which}! Check where − and + are.`), 4500);
   },
   beforeNextFarmer: async () => {
     if (state.dayFarmers < CONFIG.FARMERS_PER_DAY) return;
@@ -431,15 +442,15 @@ async function daySummary() {
   const perfect = recent.filter((r) => r.c === CONFIG.MAX_PAY).length;
   const avg = state.dayFarmers ? state.dayCoins / state.dayFarmers : 0;
   const tip = state.levels.scanner + state.levels.belt + state.levels.truck === 0
-    ? 'Consiglio: nel negozio 🛒 puoi migliorare scanner, scarico e camion.'
-    : 'Dati migliori, macchine nuove o decorazioni per La mia valle? Nel negozio 🛒 decidi tu.';
+    ? tr('Consiglio: nel negozio 🛒 puoi migliorare scanner, scarico e camion.', 'Tip: visit the shop 🛒 to upgrade your scanner, unloader, and truck.')
+    : tr('Dati migliori, macchine nuove o decorazioni per La mia valle? Nel negozio 🛒 decidi tu.', 'Better data, faster machines, or decorations for My Valley? Decide in the shop 🛒.');
   const html =
-    `<h2>🌅 Giornata finita!</h2><p>Giorno ${state.day}: ecco com'è andata.</p>` +
+    `<h2>🌅 ${tr('Giornata finita!', 'Day complete!')}</h2><p>${tr(`Giorno ${state.day}: ecco com'è andata.`, `Day ${state.day}: here is how it went.`)}</p>` +
     '<div class="stat-grid">' +
-    `<div class="stat"><b>${state.dayFarmers}</b><span>agricoltori serviti</span></div>` +
-    `<div class="stat"><b>${state.dayCoins} 🪙</b><span>monete guadagnate</span></div>` +
-    `<div class="stat"><b>${fmt1(avg)}</b><span>monete per agricoltore</span></div>` +
-    `<div class="stat"><b>${perfect}</b><span>rette perfette</span></div>` +
+    `<div class="stat"><b>${state.dayFarmers}</b><span>${tr('agricoltori serviti', 'farmers served')}</span></div>` +
+    `<div class="stat"><b>${state.dayCoins} 🪙</b><span>${tr('monete guadagnate', 'coins earned')}</span></div>` +
+    `<div class="stat"><b>${fmt1(avg)}</b><span>${tr('monete per agricoltore', 'coins per farmer')}</span></div>` +
+    `<div class="stat"><b>${perfect}</b><span>${tr('rette perfette', 'perfect lines')}</span></div>` +
     '</div>' +
     `<p>${tip}</p>`;
   state.day += 1;
@@ -447,8 +458,8 @@ async function daySummary() {
   state.dayCoins = 0;
   save();
   const choice = await modal(html, [
-    { label: 'Nuova giornata ☀️', value: 'go', cls: 'primary' },
-    { label: '🛒 Negozio', value: 'shop' },
+    { label: tr('Nuova giornata ☀️', 'New day ☀️'), value: 'go', cls: 'primary' },
+    { label: tr('🛒 Negozio', '🛒 Shop'), value: 'shop' },
   ]);
   if (choice === 'shop') await new Promise((res) => openShop(res, 'weigh', 'weigh'));
 }
@@ -487,7 +498,7 @@ const BIG_KEY_LOCK_SVG =
 
 const STATIONS = {
   weigh: {
-    title: 'La pesatura', prevTitle: 'La piazza',
+    title: 'La pesatura', titleEn: 'Weighing', prevTitle: 'La piazza',
     placeSel: '#place-weigh', lockSel: '#place-weigh-lock', bigLockSel: '#place-weigh-biglock', screen: 'screen-weigh', lectureNo: 2,
     pitch: 'Gli agricoltori della valle vogliono una retta per prevedere il raccolto dai dati dello scanner.',
     help: () => showHelp(),
@@ -495,7 +506,7 @@ const STATIONS = {
     isUnlocked: () => state.weighUnlocked, markUnlocked: () => { state.weighUnlocked = true; },
   },
   sort: {
-    title: 'Lo smistamento', prevTitle: 'La pesatura',
+    title: 'Lo smistamento', titleEn: 'Sorting', prevTitle: 'La pesatura',
     placeSel: '#place-sort', lockSel: '#place-sort-lock', bigLockSel: '#place-sort-biglock', screen: 'screen-sort', lectureNo: 3,
     pitch: 'Qui il raccolto si divide automaticamente nei camion giusti costruendo regole passo dopo passo.',
     help: () => showSortHelp(),
@@ -503,7 +514,7 @@ const STATIONS = {
     isUnlocked: () => state.sort.unlocked, markUnlocked: () => { state.sort.unlocked = true; },
   },
   lab: {
-    title: 'Il frutteto', prevTitle: 'Lo smistamento',
+    title: 'Il frutteto', titleEn: 'The Orchard', prevTitle: 'Lo smistamento',
     placeSel: '#place-lab', lockSel: '#place-lab-lock', bigLockSel: '#place-lab-biglock', screen: 'screen-lab', lectureNo: 4,
     pitch: 'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.',
     help: () => showLabHelp(),
@@ -511,7 +522,7 @@ const STATIONS = {
     isUnlocked: () => state.lab.unlocked, markUnlocked: () => { state.lab.unlocked = true; },
   },
   herd: {
-    title: 'Il pascolo', prevTitle: 'Il frutteto',
+    title: 'Il pascolo', titleEn: 'The Pasture', prevTitle: 'Il frutteto',
     placeSel: '#place-barn', lockSel: '#place-barn-lock', bigLockSel: '#place-barn-biglock', screen: 'screen-herd', lectureNo: 5,
     pitch: 'Due sfide al pascolo: scegli i dati giusti e guida il robot pastore!',
     help: () => showHerdHelp(),
@@ -519,7 +530,7 @@ const STATIONS = {
     isUnlocked: () => state.herd.unlocked, markUnlocked: () => { state.herd.unlocked = true; },
   },
   flock: {
-    title: 'La radura', prevTitle: 'Il pascolo',
+    title: 'La radura', titleEn: 'The Clearing', prevTitle: 'Il pascolo',
     placeSel: '#place-flock', lockSel: '#place-flock-lock', bigLockSel: '#place-flock-biglock', screen: 'screen-flock', lectureNo: 6,
     pitch: 'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi!',
     help: () => showFlockHelp(),
@@ -527,7 +538,7 @@ const STATIONS = {
     isUnlocked: () => state.flock.unlocked, markUnlocked: () => { state.flock.unlocked = true; },
   },
   forest: {
-    title: 'Il bosco', prevTitle: 'La radura',
+    title: 'Il bosco', titleEn: 'The Woods', prevTitle: 'La radura',
     placeSel: '#place-forest', lockSel: '#place-forest-lock', bigLockSel: '#place-forest-biglock', screen: 'screen-forest', lectureNo: 7,
     pitch: 'La guida dei funghi del Matese: usa gli assi migliori e il numero giusto di vicini!',
     help: () => showForestHelp(),
@@ -535,6 +546,7 @@ const STATIONS = {
     isUnlocked: () => state.forest.unlocked, markUnlocked: () => { state.forest.unlocked = true; },
   },
 };
+const stTitle = (st) => (isEn() ? (st.titleEn || st.title) : st.title);
 
 function isStationOpen(id) {
   const st = STATIONS[id];
@@ -559,6 +571,7 @@ let keyWaitTimer = 0;
 async function celebrateKey(targetId) {
   const st = STATIONS[targetId];
   if (!st) return;
+  const title = stTitle(st);
   const autoOpen = targetId === 'weigh';
   const bodyHTML = autoOpen
     ? '<div class="key-celebrate">' +
@@ -568,9 +581,9 @@ async function celebrateKey(targetId) {
           '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
           KEY_SVG_BIG +
         '</div>' +
-        '<h2>Chiave conquistata!</h2>' +
-        `<p>Ottimo lavoro! Hai superato tutti e 4 i giri de La piazza e hai sbloccato <b>${st.title}</b>!</p>` +
-        '<p>Torna sulla mappa: il lucchetto si è aperto e la stazione è pronta per te.</p>' +
+        `<h2>${tr('Chiave conquistata!', 'Key unlocked!')}</h2>` +
+        `<p>${tr(`Ottimo lavoro! Hai superato tutti e 4 i giri de La piazza e hai sbloccato <b>${title}</b>!`, `Great job! You finished all 4 rounds in The Square and unlocked <b>${title}</b>!`)}</p>` +
+        `<p>${tr('Torna sulla mappa: il lucchetto si è aperto e la stazione è pronta per te.', 'Head back to the map: the lock is open and the station is ready for you.')}</p>` +
       '</div>'
     : '<div class="key-celebrate">' +
         '<div class="key-stage" aria-hidden="true">' +
@@ -579,13 +592,13 @@ async function celebrateKey(targetId) {
           '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
           KEY_SVG_BIG +
         '</div>' +
-        '<h2>Chiave conquistata!</h2>' +
-        '<p>Ottimo lavoro! Hai trovato la chiave d\'oro per la prossima stazione!</p>' +
-        `<p>Torna sulla mappa, tocca il lucchetto dorato e inserisci il <b>codice della lezione ${st.lectureNo}</b>.</p>` +
+        `<h2>${tr('Chiave conquistata!', 'Key unlocked!')}</h2>` +
+        `<p>${tr('Ottimo lavoro! Hai trovato la chiave d\'oro per la prossima stazione!', 'Great job! You found the golden key for the next station!')}</p>` +
+        `<p>${tr(`Torna sulla mappa, tocca il lucchetto dorato e inserisci il <b>codice della lezione ${st.lectureNo}</b>.`, `Return to the map, tap the golden lock and enter the <b>lecture ${st.lectureNo} code</b>.`)}</p>` +
       '</div>';
   const btns = autoOpen
-    ? [{ label: 'Vai alla mappa', value: 'map', cls: 'primary' }, { label: 'Resta qui', value: 'stay' }]
-    : [{ label: 'Fantastico!', value: 'ok', cls: 'primary' }];
+    ? [{ label: tr('Vai alla mappa', 'Go to map'), value: 'map', cls: 'primary' }, { label: tr('Resta qui', 'Stay here'), value: 'stay' }]
+    : [{ label: tr('Fantastico!', 'Awesome!'), value: 'ok', cls: 'primary' }];
   const choice = await modal(bodyHTML, btns);
   if (choice === 'map') showScreen('screen-map');
 }
@@ -628,18 +641,24 @@ function askPasscode(id) {
   const st = STATIONS[id];
   const expected = String(CONFIG.LECTURE_CODES[id] || '').trim().toUpperCase();
   const hint = id === 'weigh'
-    ? 'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:'
-    : 'Inserisci il <b>codice della lezione</b> dato dal prof per aprire questo lucchetto:';
+    ? tr(
+      'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:',
+      'Complete all 4 rounds in <b>The Square</b> to open it automatically, or enter the code given by your teacher:',
+    )
+    : tr(
+      'Inserisci il <b>codice della lezione</b> dato dal prof per aprire questo lucchetto:',
+      'Enter the <b>lecture code</b> given by your teacher to unlock this station:',
+    );
   return new Promise((resolve) => {
     const m = $('#modal');
     $('#modal-body').innerHTML =
       '<div class="key-celebrate">' +
         `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${BIG_LOCK_SVG}</div>` +
-        '<h2>Stazione bloccata</h2>' +
+        `<h2>${tr('Stazione bloccata', 'Locked station')}</h2>` +
         `<p>${hint}</p>` +
       '</div>' +
       '<form class="code-form" id="code-form">' +
-        '<input class="code-input" id="code-input" type="text" placeholder="CODICE" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">' +
+        `<input class="code-input" id="code-input" type="text" placeholder="${tr('CODICE', 'CODE')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">` +
         '<div class="code-err" id="code-err" role="alert"></div>' +
       '</form>';
     const form = $('#code-form');
@@ -648,12 +667,12 @@ function askPasscode(id) {
     const submit = () => {
       const entered = input.value.trim().toUpperCase();
       if (!entered) {
-        err.textContent = 'Scrivi il codice della lezione!';
+        err.textContent = tr('Scrivi il codice della lezione!', 'Type the lecture code!');
         input.focus();
         return;
       }
       if (entered !== expected) {
-        err.textContent = 'Codice non valido: chiedi la parola al prof!';
+        err.textContent = tr('Codice non valido: chiedi la parola al prof!', 'Wrong code: ask your teacher for the password!');
         input.select();
         input.focus();
         return;
@@ -666,11 +685,11 @@ function askPasscode(id) {
     acts.innerHTML = '';
     const okBtn = document.createElement('button');
     okBtn.className = 'btn primary';
-    okBtn.textContent = 'Sblocca';
+    okBtn.textContent = tr('Sblocca', 'Unlock');
     okBtn.addEventListener('click', submit);
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn';
-    cancelBtn.textContent = 'Non ora';
+    cancelBtn.textContent = tr('Non ora', 'Not now');
     cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
     acts.append(okBtn, cancelBtn);
     m.hidden = false;
@@ -717,7 +736,10 @@ function showScreen(id) {
 function renderMap() {
   const who = state.name ? formatName(state.name) : '';
   const stats = state.farmersServed > 0
-    ? ` · ${state.farmersServed} agricoltori · media ${fmt1(averageCoins(state))} 🪙`
+    ? tr(
+      ` · ${state.farmersServed} agricoltori · media ${fmt1(averageCoins(state))} 🪙`,
+      ` · ${state.farmersServed} farmers · avg ${fmt1(averageCoins(state))} 🪙`,
+    )
     : '';
   $('#map-player').textContent = who + stats;
   renderCoins(false);
@@ -734,7 +756,7 @@ function renderMap() {
       bigLock.innerHTML = open ? '' : BIG_LOCK_SVG;
       bigLock.classList.remove('key-ready');
     }
-    el.setAttribute('aria-label', open ? st.title : 'Stazione bloccata: inserisci il codice della lezione');
+    el.setAttribute('aria-label', open ? stTitle(st) : tr('Stazione bloccata: inserisci il codice della lezione', 'Locked station: enter the lecture code'));
   }
 
   // the valley picture: day or dusk, with the places that are open
@@ -744,7 +766,7 @@ function renderMap() {
   $('#map-img').src = `assets/map/map-${night ? 'night' : 'day'}-s${sortOpen ? 1 : 0}l${labOpen ? 1 : 0}.png?v=${VERSION}`;
   $('#screen-map').classList.toggle('night', night);
   $('#map-time').innerHTML = svg40(night ? ICON.sun : ICON.moon, 26);
-  $('#map-time').setAttribute('aria-label', night ? 'Passa al giorno' : 'Passa alla notte');
+  $('#map-time').setAttribute('aria-label', night ? tr('Passa al giorno', 'Switch to day') : tr('Passa alla notte', 'Switch to night'));
   drawMapValley();
   // when the picture is taller than the screen, start with the places in view (the peaks scroll up)
   const sc = $('#map-scroll');
@@ -770,7 +792,7 @@ async function openStation(id) {
     st.markUnlocked();
     save();
     renderMap();
-    toast(`${st.title} sbloccata!`, 2600);
+    toast(tr(`${stTitle(st)} sbloccata!`, `${stTitle(st)} unlocked!`), 2600);
   }
   showScreen(st.screen);
   if (!st.seenHelp()) { await st.help(); st.markSeenHelp(); save(); }
@@ -781,26 +803,36 @@ async function onQuizPlace() {   // Step 1: open from the start
   if (!state.quiz.seenHelp) { await showQuizHelp(); state.quiz.seenHelp = true; save(); }
 }
 
-const gotIt = [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }];
-function showSortHelp() { return modal(sortHelpHTML(), gotIt); }
-function showLabHelp() { return modal(labHelpHTML(), gotIt); }
-function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt); }
-function showQuizHelp() { return modal(quizHelpHTML(), gotIt); }
-function showFlockHelp() { return modal(flockGame.helpHTML ? flockGame.helpHTML() : flockHelpHTML(), gotIt); }
-function showForestHelp() { return modal(forestGame.helpHTML ? forestGame.helpHTML() : forestHelpHTML(), gotIt); }
+const gotIt = () => [{ label: tr('Capito, si parte!', 'Got it, let\'s go!'), value: 'ok', cls: 'primary' }];
+function showSortHelp() { return modal(sortHelpHTML(), gotIt()); }
+function showLabHelp() { return modal(labHelpHTML(), gotIt()); }
+function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt()); }
+function showQuizHelp() { return modal(quizHelpHTML(), gotIt()); }
+function showFlockHelp() { return modal(flockGame.helpHTML ? flockGame.helpHTML() : flockHelpHTML(), gotIt()); }
+function showForestHelp() { return modal(forestGame.helpHTML ? forestGame.helpHTML() : forestHelpHTML(), gotIt()); }
 
 // ------------------------------------------------------------ help
 function showHelp() {
   return modal(
-    '<h2>⚖️ La stazione di pesatura</h2>' +
-    '<p>Gli agricoltori della valle vogliono una regola per prevedere una cosa da un\'altra.</p>' +
-    '<ol>' +
-    '<li><b>Tocca il camion 🚚.</b> L\'agricoltore porta una cassetta sul nastro. Lo scanner misura ogni pezzo: ogni misura è un dato <em>(data)</em>, un puntino nel grafico. Quando il camion è vuoto, riparte da solo.</li>' +
-    '<li><b>Trascina la retta 👆</b> spostando con il dito i due pallini alle sue estremità finché la retta passa vicino ai puntini.</li>' +
-    '<li><b>Blocca la retta 🔒.</b> L\'agricoltore la prova sul suo raccolto intero. Più piccolo è l\'errore <em>(error)</em>, più monete ti dà (fino a 10 🪙).</li>' +
-    '</ol>' +
-    '<p>Attenzione: lo scanner a volte sbaglia. Con le monete puoi migliorarlo.</p>',
-    [{ label: 'Capito, si parte!', value: 'ok', cls: 'primary' }],
+    tr(
+      '<h2>⚖️ La stazione di pesatura</h2>' +
+      '<p>Gli agricoltori della valle vogliono una regola per prevedere una cosa da un\'altra.</p>' +
+      '<ol>' +
+      '<li><b>Tocca il camion 🚚.</b> L\'agricoltore porta una cassetta sul nastro. Lo scanner misura ogni pezzo: ogni misura è un dato <em>(data)</em>, un puntino nel grafico. Quando il camion è vuoto, riparte da solo.</li>' +
+      '<li><b>Trascina la retta 👆</b> spostando con il dito i due pallini alle sue estremità finché la retta passa vicino ai puntini.</li>' +
+      '<li><b>Blocca la retta 🔒.</b> L\'agricoltore la prova sul suo raccolto intero. Più piccolo è l\'errore <em>(error)</em>, più monete ti dà (fino a 10 🪙).</li>' +
+      '</ol>' +
+      '<p>Attenzione: lo scanner a volte sbaglia. Con le monete puoi migliorarlo.</p>',
+      '<h2>⚖️ The Weighing Station</h2>' +
+      '<p>The valley\'s farmers want a rule to predict one measurement from another.</p>' +
+      '<ol>' +
+      '<li><b>Tap the truck 🚚.</b> The farmer puts a crate on the belt. The scanner measures every item: each measurement is a <em>data point</em> on the chart. When the truck is empty, it drives off.</li>' +
+      '<li><b>Drag the line 👆</b> by moving the two handles at its ends until the line runs close to the dots.</li>' +
+      '<li><b>Lock the line 🔒.</b> The farmer tests it on the whole harvest. The smaller the <em>error</em>, the more coins you earn (up to 10 🪙).</li>' +
+      '</ol>' +
+      '<p>Watch out: the scanner sometimes makes noisy measurements. Spend coins to upgrade it.</p>',
+    ),
+    gotIt(),
   );
 }
 
@@ -808,47 +840,66 @@ function showHelp() {
 const normalOffer = (lv) => (lv < CONFIG.MAX_LEVEL ? { kind: 'level', level: lv + 1, cost: CONFIG.levelCost(lv + 1) } : null);
 const SHOP = [
   {
-    // Levels 0..10, then (only after 10) a surprise: the secret level 100 "Scanner intelligente".
-    key: 'scanner', icon: '📡', sprite: 'scanner_4', name: (lv) => (isSmartScanner(lv) ? 'Scanner intelligente' : 'Scanner'),
+    key: 'scanner', icon: '📡', sprite: 'scanner_4',
+    name: (lv) => (isSmartScanner(lv) ? tr('Scanner intelligente', 'Smart Scanner') : 'Scanner'),
     desc: (lv) => (isSmartScanner(lv)
-      ? 'Lo scanner impara da solo la retta migliore dai punti che misura: la retta si sistema mentre arrivano i dati, poi si blocca da sola. Il raccolto intero non lo vede.'
-      : 'Misure con meno rumore e meno valori anomali <em>(outlier)</em>: migliore qualità dei dati <em>(data quality)</em>.'),
+      ? tr(
+        'Lo scanner impara da solo la retta migliore dai punti che misura: la retta si sistema mentre arrivano i dati, poi si blocca da sola. Il raccolto intero non lo vede.',
+        'The scanner automatically fits the best line to the points it measures and locks itself once unloading finishes. It never sees the full harvest.',
+      )
+      : tr(
+        'Misure con meno rumore e meno valori anomali <em>(outlier)</em>: migliore qualità dei dati <em>(data quality)</em>.',
+        'Readings with less noise and fewer outliers: higher data quality.',
+      )),
     offer: scannerOffer,
-    levelText: (lv) => (isSmartScanner(lv) ? 'Livello 100' : `Livello ${lv}/${CONFIG.MAX_LEVEL}`),
+    levelText: (lv) => (isSmartScanner(lv) ? tr('Livello 100', 'Level 100') : tr(`Livello ${lv}/${CONFIG.MAX_LEVEL}`, `Level ${lv}/${CONFIG.MAX_LEVEL}`)),
     effect: (lv) => {
-      if (isSmartScanner(lv)) return 'Trova e blocca la retta da solo';
+      if (isSmartScanner(lv)) return tr('Trova e blocca la retta da solo', 'Fits and locks the line automatically');
       const p = CONFIG.SCANNER_GLITCH[scannerIndex(lv)];
-      const glitch = p > 0 ? `sbaglia di grosso circa 1 misura su ${Math.round(1 / p)}` : 'non sbaglia più di grosso';
-      return glitch.charAt(0).toUpperCase() + glitch.slice(1);
+      const glitch = p > 0
+        ? tr(`Sbaglia di grosso circa 1 misura su ${Math.round(1 / p)}`, `Glitches roughly 1 in ${Math.round(1 / p)} readings`)
+        : tr('Non sbaglia più di grosso', 'No more outlier glitches');
+      return glitch;
     },
   },
   {
-    // Stored as "belt" in the save file (the old name); shown as "Scarico" (unloading).
-    key: 'belt', icon: '🦾', sprite: 'man_carry', name: () => 'Scarico',
-    desc: () => 'Chi scarica il camion: prima aiutanti, poi attrezzi e macchine. Più cassette (o più animali) a ogni viaggio: scarichi più in fretta. Non dà più dati, fa risparmiare tempo.',
+    key: 'belt', icon: '🦾', sprite: 'man_carry', name: () => tr('Scarico', 'Unloader'),
+    desc: () => tr(
+      'Chi scarica il camion: prima aiutanti, poi attrezzi e macchine. Più cassette (o più animali) a ogni viaggio: scarichi più in fretta. Non dà più dati, fa risparmiare tempo.',
+      'Who unloads the truck: helpers first, then tools and machines. Carries more crates per trip so unloading is faster (saves time, same data).',
+    ),
     offer: normalOffer,
     effect: (lv) => (lv >= CONFIG.UNLOAD_ALL_LEVEL
-      ? 'Robot: svuota tutto il camion in un colpo'
-      : `${UNLOADER_NAMES[lv]}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'cassetta' : 'cassette'} per viaggio`),
+      ? tr('Robot: svuota tutto il camion in un colpo', 'Robot: unloads the whole truck in one tap')
+      : tr(
+        `${UNLOADER_NAMES[lv]}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'cassetta' : 'cassette'} per viaggio`,
+        `Level ${lv}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'crate' : 'crates'} per trip`,
+      )),
   },
   {
-    key: 'truck', icon: '🚚', sprite: 'veh_1', name: () => 'Camion',
-    desc: () => 'Un mezzo più grande porta più cassette: più dati <em>(data)</em> per ogni agricoltore.',
+    key: 'truck', icon: '🚚', sprite: 'veh_1', name: () => tr('Camion', 'Truck'),
+    desc: () => tr(
+      'Un mezzo più grande porta più cassette: più dati <em>(data)</em> per ogni agricoltore.',
+      'A bigger vehicle brings more crates: more training data from every farmer.',
+    ),
     offer: normalOffer,
-    effect: (lv) => `${VEHICLE_NAMES[lv]}: ${CONFIG.TRUCK_CRATES[lv]} cassette = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} dati`,
+    effect: (lv) => tr(
+      `${VEHICLE_NAMES[lv]}: ${CONFIG.TRUCK_CRATES[lv]} cassette = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} dati`,
+      `${CONFIG.TRUCK_CRATES[lv]} crates = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} data points`,
+    ),
   },
 ];
 
-// The shop has one tab for "La mia valle" (buyable from the map) plus one tab per open
-// upgradeable station. Purchases are scoped to `activeStation` ('map', 'weigh', or 'sort')
-// so players cannot accidentally buy items for another place.
-const SHOP_STATION_NAMES = { map: 'La mia valle', weigh: 'La pesatura', sort: 'Lo smistamento' };
+const shopStationName = (k) => (k === 'map'
+  ? tr('La mia valle', 'My Valley')
+  : k === 'weigh' ? tr('La pesatura', 'Weighing') : tr('Lo smistamento', 'Sorting'));
+
 function openShop(onClose, tab = 'valley', activeStation = 'map') {
-  const tabs = [['valley', 'La mia valle']];
-  if (isStationOpen('weigh') || activeStation === 'weigh') tabs.push(['weigh', 'Pesatura']);
-  if (isStationOpen('sort') || activeStation === 'sort') tabs.push(['sort', 'Smistamento']);
+  const tabs = [['valley', tr('La mia valle', 'My Valley')]];
+  if (isStationOpen('weigh') || activeStation === 'weigh') tabs.push(['weigh', tr('Pesatura', 'Weighing')]);
+  if (isStationOpen('sort') || activeStation === 'sort') tabs.push(['sort', tr('Smistamento', 'Sorting')]);
   let current = tabs.some((t) => t[0] === tab) ? tab : tabs[0][0];
-  const title = () => (current === 'weigh' ? '🛒 Negozio' : current === 'valley' ? 'La mia valle' : 'Negozio');
+  const title = () => (current === 'weigh' ? tr('🛒 Negozio', '🛒 Shop') : current === 'valley' ? tr('La mia valle', 'My Valley') : tr('Negozio', 'Shop'));
   const goToStation = (id) => {
     closeSheet();
     openStation(id);
@@ -865,18 +916,18 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
     };
     const renderLockBanner = () => {
       if (canBuyHere()) return;
-      const targetName = current === 'valley' ? 'La mia valle' : (SHOP_STATION_NAMES[current] || current);
-      const hereName = SHOP_STATION_NAMES[activeStation];
+      const targetName = current === 'valley' ? tr('La mia valle', 'My Valley') : shopStationName(current);
+      const hereName = shopStationName(activeStation);
       const bar = document.createElement('div');
       bar.className = 'shop-lock-bar';
       if (current === 'valley') {
-        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>La mia valle</b> solo dalla Mappa.</span>`;
+        bar.innerHTML = `<span>${tr(`Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>La mia valle</b> solo dalla Mappa.`, `You are in <b>${hereName}</b>: you can only buy <b>My Valley</b> items from the Map.`)}</span>`;
       } else if (activeStation === 'map') {
-        bar.innerHTML = `<span>Per comprare gli oggetti di <b>${targetName}</b>, entra prima nella stazione.</span>` +
-          `<button class="btn primary" id="shop-go-station">Apri ${targetName}</button>`;
+        bar.innerHTML = `<span>${tr(`Per comprare gli oggetti di <b>${targetName}</b>, entra prima nella stazione.`, `To buy upgrades for <b>${targetName}</b>, open that station first.`)}</span>` +
+          `<button class="btn primary" id="shop-go-station">${tr(`Apri ${targetName}`, `Open ${targetName}`)}</button>`;
         bar.querySelector('#shop-go-station').addEventListener('click', () => goToStation(current));
       } else {
-        bar.innerHTML = `<span>Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>${targetName}</b> solo dentro ${targetName}.</span>`;
+        bar.innerHTML = `<span>${tr(`Sei in <b>${hereName}</b>: puoi comprare gli oggetti di <b>${targetName}</b> solo dentro ${targetName}.`, `You are in <b>${hereName}</b>: you can only buy <b>${targetName}</b> upgrades inside ${targetName}.`)}</span>`;
       }
       body.appendChild(bar);
     };
@@ -896,14 +947,15 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
       }
       renderLockBanner();
       const buyable = canBuyHere();
-      const targetName = current === 'valley' ? 'La mia valle' : (SHOP_STATION_NAMES[current] || current);
+      const targetName = current === 'valley' ? tr('La mia valle', 'My Valley') : shopStationName(current);
+      const locale = isEn() ? 'en-US' : 'it-IT';
       if (current === 'valley') {
         const owned = new Set(state.valley);
         body.insertAdjacentHTML('beforeend',
-          `<p class="sheet-note">Hai <b>${state.coins}</b> ${svg40(ICON.coin, 14, 'coin-ic')} · ` +
-          `<b>${owned.size}/${VALLEY_ITEMS.length}</b> elementi nella tua valle. ` +
-          'Arricchisci la mappa con animali, droni, macchine agricole e sogni futuristici!</p>');
-        for (const it of VALLEY_ITEMS) {
+          `<p class="sheet-note">${tr('Hai', 'You have')} <b>${state.coins}</b> ${svg40(ICON.coin, 14, 'coin-ic')} · ` +
+          `<b>${owned.size}/${VALLEY_ITEMS.length}</b> ${tr('elementi nella tua valle. Arricchisci la mappa con animali, droni, macchine agricole e sogni futuristici!', 'items in your valley. Decorate the map with animals, drones, farm tech, and futuristic dreams!')}</p>`);
+        for (const rawIt of VALLEY_ITEMS) {
+          const it = valleyInfo(rawIt);
           const has = owned.has(it.id);
           const box = document.createElement('div');
           box.className = 'shop-item';
@@ -911,7 +963,7 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
             '<div class="valley-card-top">' +
               `<canvas class="valley-preview" data-vid="${it.id}" width="44" height="30" aria-hidden="true"></canvas>` +
               '<div class="valley-meta">' +
-                `<span class="valley-tier t-${it.tier}">${it.tier}</span>` +
+                `<span class="valley-tier t-${rawIt.tier}">${it.tier}</span>` +
                 `<div class="shop-name">${it.name}</div>` +
               '</div>' +
             '</div>' +
@@ -919,13 +971,13 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
           const btn = document.createElement('button');
           btn.className = 'btn primary';
           if (has) {
-            btn.textContent = 'Nella tua valle';
+            btn.textContent = tr('Nella tua valle', 'In your valley');
             btn.disabled = true;
           } else if (!buyable) {
-            btn.textContent = 'Compra sulla Mappa';
+            btn.textContent = tr('Compra sulla Mappa', 'Buy on the Map');
             btn.disabled = true;
           } else {
-            btn.innerHTML = `Compra · ${it.cost.toLocaleString('it-IT')} ${svg40(ICON.coin, 14, 'coin-ic')}`;
+            btn.innerHTML = `${tr('Compra', 'Buy')} · ${it.cost.toLocaleString(locale)} ${svg40(ICON.coin, 14, 'coin-ic')}`;
             btn.disabled = state.coins < it.cost;
             btn.addEventListener('click', () => {
               if (!buy(it.cost, () => {
@@ -933,7 +985,7 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
               })) return;
               drawMapValley();
               draw(true);
-              toast(`${it.name} aggiunto alla tua valle!`, 2200);
+              toast(tr(`${it.name} aggiunto alla tua valle!`, `${VALLEY_EN[it.id]?.name || it.name} added to your valley!`), 2200);
             });
           }
           box.appendChild(btn);
@@ -947,10 +999,11 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
       if (current === 'sort') {
         renderSortShop(body, { state, buy, redraw: () => draw(true) });
         if (!buyable) {
+          const ownedTxt = tr('Comprato', 'Owned');
           body.querySelectorAll('.shop-item .btn').forEach((btn) => {
-            if (btn.textContent.trim() !== 'Comprato') {
+            if (btn.textContent.trim() !== ownedTxt) {
               btn.disabled = true;
-              btn.textContent = `Compra in ${targetName}`;
+              btn.textContent = tr(`Compra in ${targetName}`, `Buy in ${targetName}`);
             }
           });
         }
@@ -958,8 +1011,7 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
         return;
       }
       body.insertAdjacentHTML('beforeend',
-        `<p class="sheet-note">Hai <b>${state.coins} 🪙</b>. Il livello <i>n</i> costa <i>n</i> monete. ` +
-        'Scanner e scarico valgono subito; il mezzo nuovo arriva con il prossimo agricoltore.</p>');
+        `<p class="sheet-note">${tr(`Hai <b>${state.coins} 🪙</b>. Il livello <i>n</i> costa <i>n</i> monete. Scanner e scarico valgono subito; il mezzo nuovo arriva con il prossimo agricoltore.`, `You have <b>${state.coins} 🪙</b>. Level <i>n</i> costs <i>n</i> coins. Scanner & unloader apply right away; a bigger truck arrives with the next farmer.`)}</p>`);
       for (const it of SHOP) {
         const lv = state.levels[it.key] || 0;
         const offer = it.offer(lv);
@@ -967,11 +1019,11 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
         const box = document.createElement('div');
         box.className = 'shop-item';
         const pips = Array.from({ length: CONFIG.MAX_LEVEL }, (_, i) => `<span class="pip ${i < lv ? 'on' : ''}"></span>`).join('');
-        const next = !offer ? '' : secret ? ' → <b>Una sorpresa… 🎁</b>' : ` → <b>${it.effect(offer.level)}</b>`;
-        const levelText = it.levelText ? it.levelText(lv) : `Livello ${lv}/${CONFIG.MAX_LEVEL}`;
+        const next = !offer ? '' : secret ? tr(' → <b>Una sorpresa… 🎁</b>', ' → <b>A surprise… 🎁</b>') : ` → <b>${it.effect(offer.level)}</b>`;
+        const levelText = it.levelText ? it.levelText(lv) : tr(`Livello ${lv}/${CONFIG.MAX_LEVEL}`, `Level ${lv}/${CONFIG.MAX_LEVEL}`);
         box.innerHTML =
           `<div class="shop-top"><span class="shop-icon">${shopIcon(it)}</span><div><div class="shop-name">${it.name(lv)}</div>` +
-          `<div>${levelText}${secret ? ' · <b>Livello ???</b>' : ''}</div></div></div>` +
+          `<div>${levelText}${secret ? tr(' · <b>Livello ???</b>', ' · <b>Level ???</b>') : ''}</div></div></div>` +
           `<div class="pips">${pips}</div>` +
           `<div class="preview-row"><canvas class="preview" data-key="${it.key}" data-lv="${lv}" aria-hidden="true"></canvas>` +
           (!offer ? '' : `<span class="preview-arrow">➜</span><canvas class="preview" data-key="${it.key}" data-lv="${secret ? 'secret' : offer.level}" aria-hidden="true"></canvas>`) +
@@ -980,12 +1032,18 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
           `<div class="shop-effect">${it.effect(lv)}${next}</div>`;
         const btn = document.createElement('button');
         btn.className = 'btn primary';
-        if (!offer) { btn.textContent = isSmartScanner(lv) && it.key === 'scanner' ? 'Livello massimo (100) ✔' : 'Livello massimo ✔'; btn.disabled = true; }
-        else if (!buyable) {
-          btn.textContent = `Compra in ${targetName}`;
+        if (!offer) {
+          btn.textContent = isSmartScanner(lv) && it.key === 'scanner'
+            ? tr('Livello massimo (100) ✔', 'Max level (100) ✔')
+            : tr('Livello massimo ✔', 'Max level ✔');
+          btn.disabled = true;
+        } else if (!buyable) {
+          btn.textContent = tr(`Compra in ${targetName}`, `Buy in ${targetName}`);
           btn.disabled = true;
         } else {
-          btn.textContent = secret ? `Compra ??? · ${offer.cost} 🪙` : `Compra livello ${offer.level} · ${offer.cost} 🪙`;
+          btn.textContent = secret
+            ? tr(`Compra ??? · ${offer.cost} 🪙`, `Buy ??? · ${offer.cost} 🪙`)
+            : tr(`Compra livello ${offer.level} · ${offer.cost} 🪙`, `Buy level ${offer.level} · ${offer.cost} 🪙`);
           btn.disabled = state.coins < offer.cost;
           btn.addEventListener('click', () => {
             if (!canBuyHere()) return;
@@ -1004,7 +1062,6 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
       if (keepScroll) body.scrollTop = prevScroll;
     };
     draw(false);
-    // Animate the previews while the shop is open.
     const tick = (now) => {
       if ($('#sheet').hidden) return;
       const t = now / 1000;
@@ -1018,33 +1075,34 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
 
 // ------------------------------------------------------------ leaderboard
 function openBoard() {
-  openSheet('🏆 Classifica', (body) => {
+  openSheet(tr('🏆 Classifica', '🏆 Ranking'), (body) => {
     const draw = async () => {
+      const locale = isEn() ? 'en-US' : 'it-IT';
       body.innerHTML =
         '<div class="board-head-row">' +
-          '<p class="sheet-note">Ordinata per monete guadagnate in tutto (spendere nella valle non fa scendere!). Accanto a ogni nome vedi il saldo attuale e gli oggetti della valle.</p>' +
-          '<button class="btn board-refresh" id="board-refresh" type="button">Aggiorna</button>' +
+          `<p class="sheet-note">${tr('Ordinata per monete guadagnate in tutto (spendere nella valle non fa scendere!). Accanto a ogni nome vedi il saldo attuale e gli oggetti della valle.', 'Ranked by total coins earned (spending in My Valley never lowers your rank!). Next to each name are current wallet coins and valley items.')}</p>` +
+          `<button class="btn board-refresh" id="board-refresh" type="button">${tr('Aggiorna', 'Refresh')}</button>` +
         '</div>' +
-        '<div id="board-content">Caricamento…</div>';
+        `<div id="board-content">${tr('Caricamento…', 'Loading…')}</div>`;
       body.querySelector('#board-refresh').addEventListener('click', () => draw());
       await pushScore(true);
       let res;
       try {
         res = await fetchRanking(nameKeyFromName(state.name));
       } catch (e) {
-        res = { online: false, note: 'Classifica non raggiungibile', rows: [] };
+        res = { online: false, note: tr('Classifica non raggiungibile', 'Ranking unreachable'), rows: [] };
       }
       const box = body.querySelector('#board-content');
       if (!box) return;
       let html = res.note ? `<div class="banner">📡 ${res.note}</div>` : '';
       if (!res.rows.length) {
-        html += '<p class="sheet-note">Nessun giocatore ancora in classifica. Gioca la prima stazione!</p>';
+        html += `<p class="sheet-note">${tr('Nessun giocatore ancora in classifica. Gioca la prima stazione!', 'No players on the ranking yet. Play the first station!')}</p>`;
       } else {
         html += '<ol class="board">' + res.rows.map((r, i) => {
           const rankCls = i === 0 ? ' r1' : i === 1 ? ' r2' : i === 2 ? ' r3' : '';
           const vIcons = r.valley.length
             ? '<div class="board-vlist">' + r.valley.map((vid) => {
-              const info = VALLEY_BY_ID[vid];
+              const info = VALLEY_BY_ID[vid] ? valleyInfo(VALLEY_BY_ID[vid]) : null;
               const lbl = info ? info.name : vid;
               return `<canvas class="board-vic" data-vid="${vid}" width="44" height="30" title="${lbl}" aria-label="${lbl}"></canvas>`;
             }).join('') + '</div>'
@@ -1052,8 +1110,8 @@ function openBoard() {
           return `<li class="board-row${r.isMe ? ' me' : ''}">` +
             '<div class="board-main">' +
               `<span class="rank${rankCls}">${i + 1}</span>` +
-              `<span class="who">${r.nameLabel}${r.isMe ? ' <span class="me-pill">Tu</span>' : ''}</span>` +
-              `<span class="val">${r.coins.toLocaleString('it-IT')} ${svg40(ICON.coin, 15, 'coin-ic')}</span>` +
+              `<span class="who">${r.nameLabel}${r.isMe ? ` <span class="me-pill">${tr('Tu', 'You')}</span>` : ''}</span>` +
+              `<span class="val">${r.coins.toLocaleString(locale)} ${svg40(ICON.coin, 15, 'coin-ic')}</span>` +
             '</div>' +
             vIcons +
           '</li>';
@@ -1070,47 +1128,68 @@ function openBoard() {
 
 // ------------------------------------------------------------ settings
 function openSettings() {
-  openSheet('⚙️ Impostazioni', (body) => {
-    body.innerHTML =
-      `<div class="settings-row">Account attivo su questo dispositivo:<br><b>${state.name ? formatName(state.name) : '—'}</b>` +
-      '<div class="acc-set-btns">' +
-        '<button class="btn" id="set-switch">Accedi con un altro account</button>' +
-        '<button class="btn olive" id="set-new-acc">Crea nuovo account</button>' +
-      '</div></div>' +
-      '<div class="settings-row">Questo dispositivo ricorda automaticamente il tuo account. ' +
-      'Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.</div>' +
-      '<div class="settings-row">Ricomincia da zero con questo account: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0.' +
-      '<button class="btn danger" id="set-reset">Ricomincia</button></div>';
-    body.querySelector('#set-switch').addEventListener('click', async () => {
-      closeSheet();
-      const ok = await openAccountModal(true, 'login');
-      if (ok) { renderMap(); renderCoins(false); }
-    });
-    body.querySelector('#set-new-acc').addEventListener('click', async () => {
-      closeSheet();
-      const ok = await openAccountModal(true, 'new');
-      if (ok) { renderMap(); renderCoins(false); }
-    });
-    body.querySelector('#set-reset').addEventListener('click', async () => {
-      const ok = await modal('<h2>Ricominciare?</h2><p>Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo account resta lo stesso.</p>', [
-        { label: 'Sì, ricomincia', value: true, cls: 'primary' },
-        { label: 'No, annulla', value: false },
-      ]);
-      if (!ok) return;
-      pendingKeys.length = 0;
-      const keep = {
-        playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
-        adminRev: state.adminRev, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG,
-      };
-      clearState();
-      state = { ...defaultState(), ...keep };
-      save();
-      pushScore(true);
-      resetAllGames();
-      closeSheet();
-      renderMap();
-      toast('Si ricomincia! 🌱');
-    });
+  openSheet(tr('⚙️ Impostazioni', '⚙️ Settings'), (body) => {
+    const drawSettings = () => {
+      $('#sheet-title').textContent = tr('⚙️ Impostazioni', '⚙️ Settings');
+      const lang = getLang();
+      body.innerHTML =
+        '<div class="lang-row">' +
+          `<div class="lang-label">${tr('Lingua / Language', 'Language / Lingua')}</div>` +
+          '<div class="lang-btns" role="group" aria-label="Language">' +
+            `<button type="button" class="btn lang-btn" data-lang="it" aria-pressed="${lang === 'it'}">${FLAG_IT_SVG}<span>Italiano</span></button>` +
+            `<button type="button" class="btn lang-btn" data-lang="en" aria-pressed="${lang === 'en'}">${FLAG_EN_SVG}<span>English</span></button>` +
+          '</div>' +
+        '</div>' +
+        `<div class="settings-row">${tr('Account attivo su questo dispositivo:', 'Active account on this device:')}<br><b>${state.name ? formatName(state.name) : '—'}</b>` +
+        '<div class="acc-set-btns">' +
+          `<button class="btn" id="set-switch">${tr('Accedi con un altro account', 'Sign in to another account')}</button>` +
+          `<button class="btn olive" id="set-new-acc">${tr('Crea nuovo account', 'Create new account')}</button>` +
+        '</div></div>' +
+        `<div class="settings-row">${tr('Questo dispositivo ricorda automaticamente il tuo account. Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.', 'This device remembers your account automatically. On another device you can sign in using your player name and 4-digit passcode. No real name or email needed.')}</div>` +
+        `<div class="settings-row">${tr('Ricomincia da zero con questo account: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0.', 'Start over from scratch with this account: coins, upgrades, keys, valley items, and farmers served reset to 0.')}` +
+        `<button class="btn danger" id="set-reset">${tr('Ricomincia', 'Reset progress')}</button></div>`;
+
+      body.querySelectorAll('[data-lang]').forEach((b) => {
+        b.addEventListener('click', () => {
+          setLang(b.dataset.lang);
+          drawSettings();
+        });
+      });
+      body.querySelector('#set-switch').addEventListener('click', async () => {
+        closeSheet();
+        const ok = await openAccountModal(true, 'login');
+        if (ok) { renderMap(); renderCoins(false); }
+      });
+      body.querySelector('#set-new-acc').addEventListener('click', async () => {
+        closeSheet();
+        const ok = await openAccountModal(true, 'new');
+        if (ok) { renderMap(); renderCoins(false); }
+      });
+      body.querySelector('#set-reset').addEventListener('click', async () => {
+        const ok = await modal(
+          `<h2>${tr('Ricominciare?', 'Start over?')}</h2><p>${tr('Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo account resta lo stesso.', 'You will lose all coins, keys, decorations, and upgrades. Your account stays the same.')}</p>`,
+          [
+            { label: tr('Sì, ricomincia', 'Yes, reset'), value: true, cls: 'primary' },
+            { label: tr('No, annulla', 'No, cancel'), value: false },
+          ],
+        );
+        if (!ok) return;
+        pendingKeys.length = 0;
+        const keep = {
+          playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
+          adminRev: state.adminRev, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG,
+        };
+        clearState();
+        state = { ...defaultState(), ...keep };
+        save();
+        pushScore(true);
+        resetAllGames();
+        closeSheet();
+        renderMap();
+        toast(tr('Si ricomincia! 🌱', 'Fresh start! 🌱'));
+      });
+    };
+    drawSettings();
   });
 }
 
@@ -1164,6 +1243,18 @@ $('#w-back').addEventListener('click', () => showScreen('screen-map'));
 $('#w-shop').addEventListener('click', () => openShop(null, 'weigh', 'weigh'));
 $('#w-help').addEventListener('click', showHelp);
 
+// Refresh active game screens whenever language changes in Settings.
+onLangChange(() => {
+  renderMap();
+  if (!$('#screen-weigh').hidden && game.refresh) game.refresh();
+  sortGame.refresh();
+  labGame.refresh();
+  herdGame.refresh();
+  if (quizGame.refresh) quizGame.refresh();
+  flockGame.refresh();
+  forestGame.refresh();
+});
+
 // Canvases drawn before the font arrived: draw them again once it has.
 if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); });
 
@@ -1181,6 +1272,7 @@ if (IS_DEBUG) {
   window.fattoriaDebug = {
     game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
     getState: () => state, save, renderMap, openStation, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
+    setLang, getLang,
   };
   installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } });
 } else if (state.testMode) {
@@ -1189,6 +1281,7 @@ if (IS_DEBUG) {
 }
 
 async function boot() {
+  applyStaticDOM();
   checkKeyUnlocks(true);
   showScreen('screen-map');
   if (!state.name || !state.accountSynced) {

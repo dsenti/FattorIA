@@ -5,6 +5,7 @@ import { SENSORS } from './questions.js';
 import { LEVELS } from './levels.js';
 import { requiredSensors } from './progress.js';
 import { questionArt, ICON, svg40 } from './art.js';
+import { tr, isEn, SORT_SENSORS_EN } from '../i18n.js';
 
 const coin = () => svg40(ICON.coin, 16, 'coin-ic');
 
@@ -16,30 +17,48 @@ export function renderSortShop(body, ctx) {
   for (const sen of SENSORS) {
     const cost = CONFIG.SORT.SENSOR_COST[sen.id];
     const owned = s.sensors.includes(sen.id);
+    const enSen = SORT_SENSORS_EN[sen.id];
+    const name = isEn() && enSen ? enSen.name : `${sen.name} <em>(${sen.en})</em>`;
+    const baseDesc = isEn() && enSen ? enSen.desc : sen.desc;
+    const fl = firstLevel(sen.id);
     cards.push({
-      icon: questionArt(sen.q), name: `${sen.name} <em>(${sen.en})</em>`,
-      desc: `${sen.desc} Aggiunge una domanda nuova ai cancelli${firstLevel(sen.id) ? `; serve dal livello ${firstLevel(sen.id)}` : ''}.`,
+      icon: questionArt(sen.q), name,
+      desc: isEn()
+        ? `${baseDesc} Adds a new question for your gates${fl ? `; needed from level ${fl}` : ''}.`
+        : `${baseDesc} Aggiunge una domanda nuova ai cancelli${fl ? `; serve dal livello ${fl}` : ''}.`,
       owned, cost, buy: () => { s.sensors.push(sen.id); },
     });
   }
   cards.push({
-    icon: ICON.lente, name: 'Lente d\'ingrandimento',
-    desc: 'Tocca un pezzo finito nel camion sbagliato: lo rivedi scendere piano piano, cancello per cancello, e capisci dove ha preso la strada sbagliata.',
+    icon: ICON.lente, name: tr('Lente d\'ingrandimento', 'Magnifying glass'),
+    desc: tr(
+      'Tocca un pezzo finito nel camion sbagliato: lo rivedi scendere piano piano, cancello per cancello, e capisci dove ha preso la strada sbagliata.',
+      'Tap an item in the wrong truck to replay its path slowly, gate by gate, and see where it went wrong.',
+    ),
     owned: s.lente, cost: CONFIG.SORT.LENTE_COST, buy: () => { s.lente = true; },
   });
   cards.push({
-    icon: ICON.fast, name: 'Nastro veloce',
-    desc: 'I pezzi scendono più in fretta nell\'albero. Non cambia niente altro.',
+    icon: ICON.fast, name: tr('Nastro veloce', 'Fast belt'),
+    desc: tr(
+      'I pezzi scendono più in fretta nell\'albero. Non cambia niente altro.',
+      'Items drop through the decision tree faster. Nothing else changes.',
+    ),
     owned: s.fast, cost: CONFIG.SORT.FAST_COST, buy: () => { s.fast = true; },
   });
   const hc = CONFIG.SORT.hintCost(s.hintsBought);
   cards.push({
-    icon: ICON.hint, name: 'Suggerimento <em>(hint)</em>',
-    desc: `Mostra la domanda giusta di un cancello (lo usi toccando il cancello). Ogni suggerimento costa un po' di più. Ne hai: <b>${s.hints}</b>.`,
+    icon: ICON.hint, name: tr('Suggerimento <em>(hint)</em>', 'Hint'),
+    desc: tr(
+      `Mostra la domanda giusta di un cancello (lo usi toccando il cancello). Ogni suggerimento costa un po' di più. Ne hai: <b>${s.hints}</b>.`,
+      `Reveals the right question for one gate (tap the gate to use it). Each hint costs a little more. You have: <b>${s.hints}</b>.`,
+    ),
     owned: false, cost: hc, repeat: true, buy: () => { s.hints += 1; s.hintsBought += 1; },
   });
 
-  body.insertAdjacentHTML('beforeend', `<p class="sheet-note">Hai <b>${ctx.state.coins}</b> ${coin()}. I sensori misurano nuove caratteristiche <em>(features)</em>: più domande per i cancelli.</p>`);
+  body.insertAdjacentHTML('beforeend', tr(
+    `<p class="sheet-note">Hai <b>${ctx.state.coins}</b> ${coin()}. I sensori misurano nuove caratteristiche <em>(features)</em>: più domande per i cancelli.</p>`,
+    `<p class="sheet-note">You have <b>${ctx.state.coins}</b> ${coin()}. Sensors measure new <em>features</em>, unlocking more gate questions.</p>`,
+  ));
   for (const c of cards) {
     const box = document.createElement('div');
     box.className = 'shop-item';
@@ -49,9 +68,9 @@ export function renderSortShop(body, ctx) {
       `<div class="shop-desc">${c.desc}</div>`;
     const btn = document.createElement('button');
     btn.className = 'btn primary';
-    if (c.owned) { btn.textContent = 'Comprato'; btn.disabled = true; }
+    if (c.owned) { btn.textContent = tr('Comprato', 'Owned'); btn.disabled = true; }
     else {
-      btn.innerHTML = `Compra · ${c.cost} ${coin()}`;
+      btn.innerHTML = `${tr('Compra', 'Buy')} · ${c.cost} ${coin()}`;
       btn.disabled = ctx.state.coins < c.cost;
       btn.addEventListener('click', () => { if (ctx.buy(c.cost, c.buy)) ctx.redraw(); });
     }

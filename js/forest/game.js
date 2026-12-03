@@ -1,10 +1,11 @@
 // Minigame "Il bosco" — Part 2 of the Forest duo (La guida dei funghi: k-NN & Feature Axes).
 // Unlocks right after completing La radura (Il gregge misterioso) next door on the map!
 import { spriteImgHTML } from '../weighing/sprites.js';
-import { KNN_LEVELS, KnnGame, KNN_HELP } from './knn.js';
+import { KNN_LEVELS, KnnGame, knnHelpHTML } from './knn.js';
+import { tr, isEn, FOREST_LEVELS_EN } from '../i18n.js';
 
 export function helpHTML() {
-  return KNN_HELP;
+  return knnHelpHTML();
 }
 
 export class ForestGame {
@@ -43,7 +44,7 @@ export class ForestGame {
     clearInterval(this.sub.animTimer);
   }
   refresh() {
-    if (this.active) this.sub.render();
+    if (this.active && this.sub.lv) this.sub.render();
   }
   reset() {
     clearInterval(this.sub.animTimer);
@@ -74,14 +75,15 @@ export class ForestGame {
 
   openLevels() {
     const curIdx = this.sub.li;
-    this.app.openSheet('Il bosco · La guida dei funghi', (body) => {
+    this.app.openSheet(tr('Il bosco · La guida dei funghi', 'The Woods · The Mushroom Guide'), (body) => {
       let html = '<div class="s-levels-grid">';
       KNN_LEVELS.forEach((lv, i) => {
         const open = this.isLevelOpen(i);
         const s = this.st.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
+        const title = isEn() && FOREST_LEVELS_EN[lv.id] ? FOREST_LEVELS_EN[lv.id] : lv.title;
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lv.title}</span>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${title}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';

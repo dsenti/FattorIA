@@ -7,12 +7,27 @@ import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
 import { drawDetailedWolf, drawDetailedSheep, drawDetailedDog } from './art.js';
+import { tr, isEn, HERD_BIAS_EN } from '../i18n.js';
 
 export const BIAS_HELP =
   '<h2>Il pascolo · Opzione 1: Lupo o pecora?</h2>' +
   '<p>Addestra una fototrappola IA a distinguere i <b>lupi</b> da <b>pecore e cani pastori</b>.</p>' +
   '<p>Scegli le foto per il <b>dataset di addestramento</b>. Attenzione alle scorciatoie (<b>bias</b>): se nel tuo dataset i lupi sono solo sulla neve, solo di notte, solo vicini all\'obiettivo o girati da un lato, l\'IA impara quel trucco invece di guardare l\'animale!</p>' +
   '<p>Premi <b>Metti alla prova</b> per scoprire quali errori fa l\'IA nel test reale, poi correggi il dataset.</p>';
+
+export function biasHelpHTML() {
+  return tr(
+    BIAS_HELP,
+    '<h2>The Pasture · Option 1: Wolf or Sheep?</h2>' +
+    '<p>Train a trail-cam AI to tell <b>wolves</b> apart from <b>sheep and sheepdogs</b>.</p>' +
+    '<p>Pick photos for your <b>training dataset</b>. Watch out for shortcuts (<b>bias</b>): if wolves only appear in snow, at night, close-up, or facing one way, the AI learns that shortcut instead of looking at the animal!</p>' +
+    '<p>Tap <b>Test AI</b> to see what mistakes it makes on real mountain photos, then fix your dataset.</p>',
+  );
+}
+
+const biasTitle = (lv) => (isEn() && HERD_BIAS_EN[lv.id] ? HERD_BIAS_EN[lv.id][0] : lv.title);
+const biasStory = (lv) => (isEn() && HERD_BIAS_EN[lv.id] ? HERD_BIAS_EN[lv.id][1] : lv.story);
+const biasHint = (lv) => (isEn() ? 'Balance wolves and safe animals across backgrounds, fur colors, zoom, and direction!' : lv.hint);
 
 // Photo: { id, cls: 'wolf'|'safe', animal: 'wolf'|'sheep'|'dog', bg: 'grass'|'snow'|'night'|'fog',
 //          coat: 'light'|'dark'|'grey', dir: 'L'|'R', zoom: 'close'|'far', scene: 0..3, badLabel?: true }
@@ -279,8 +294,8 @@ export function trainBiasModel(selected) {
   const smooth = (c, tot, k) => (c + 0.55) / (tot + 0.55 * k);
 
   const predict = (p) => {
-    if (!wolves.length) return { pred: 'safe', reason: 'Nel dataset non hai messo nessun lupo!' };
-    if (!safes.length) return { pred: 'wolf', reason: 'Nel dataset hai messo solo lupi!' };
+    if (!wolves.length) return { pred: 'safe', reason: tr('Nel dataset non hai messo nessun lupo!', 'You didn\'t put any wolves in the dataset!') };
+    if (!safes.length) return { pred: 'wolf', reason: tr('Nel dataset hai messo solo lupi!', 'You only put wolves in the dataset!') };
 
     const priorScore = Math.log((wolves.length / n) / (safes.length / n)) * 1.75;
     const bgScore = Math.log(smooth(count(wolves, (x) => x.bg === p.bg), wolves.length, 4) / smooth(count(safes, (x) => x.bg === p.bg), safes.length, 4)) * 1.55;
@@ -300,17 +315,20 @@ export function trainBiasModel(selected) {
 
     let reason = '';
     if (pred !== p.cls) {
-      if (badLabels > 0) reason = 'Foto con etichetta sbagliata hanno confuso l\'IA!';
-      else if (p.animal === 'dog' && !sawDogs) reason = 'L\'IA non ha mai visto cani pastori col collare tra i sicuri!';
+      if (badLabels > 0) reason = tr('Foto con etichetta sbagliata hanno confuso l\'IA!', 'Photos with wrong labels confused the AI!');
+      else if (p.animal === 'dog' && !sawDogs) reason = tr('L\'IA non ha mai visto cani pastori col collare tra i sicuri!', 'The AI never saw collared sheepdogs labeled as safe!');
       else {
-        const bgNames = { snow: 'neve', night: 'notte', grass: 'erba', fog: 'nebbia' };
-        const coatNames = { dark: 'pelo scuro', light: 'pelo chiaro', grey: 'pelo grigio' };
+        const bgNames = isEn() ? { snow: 'snow', night: 'night', grass: 'grass', fog: 'fog' } : { snow: 'neve', night: 'notte', grass: 'erba', fog: 'nebbia' };
+        const coatNames = isEn() ? { dark: 'dark fur', light: 'light fur', grey: 'grey fur' } : { dark: 'pelo scuro', light: 'pelo chiaro', grey: 'pelo grigio' };
+        const sideW = bgScore > 0 ? tr('lupo', 'wolf') : tr('sicuro', 'safe');
+        const sideC = coatScore > 0 ? tr('lupo', 'wolf') : tr('sicuro', 'safe');
+        const sideZ = zoomScore > 0 ? tr('lupo', 'wolf') : tr('sicuro', 'safe');
         const cues = [
-          { mag: Math.abs(priorScore), txt: wolves.length < safes.length ? 'Troppi pochi lupi nel dataset!' : 'Troppo pochi animali sicuri nel dataset!' },
-          { mag: Math.abs(bgScore), txt: `Scorciatoia sullo sfondo: l'IA associa "${bgNames[p.bg]}" a ${bgScore > 0 ? 'lupo' : 'sicuro'}!` },
-          { mag: Math.abs(coatScore), txt: `Scorciatoia sul colore: l'IA associa "${coatNames[p.coat]}" a ${coatScore > 0 ? 'lupo' : 'sicuro'}!` },
-          { mag: Math.abs(zoomScore), txt: `Scorciatoia sullo zoom: l'IA associa "${p.zoom === 'close' ? 'primo piano' : 'lontano'}" a ${zoomScore > 0 ? 'lupo' : 'sicuro'}!` },
-          { mag: Math.abs(dirScore), txt: `Scorciatoia sulla direzione: l'IA guarda da che lato è girato l'animale!` },
+          { mag: Math.abs(priorScore), txt: wolves.length < safes.length ? tr('Troppi pochi lupi nel dataset!', 'Too few wolves in the dataset!') : tr('Troppo pochi animali sicuri nel dataset!', 'Too few safe animals in the dataset!') },
+          { mag: Math.abs(bgScore), txt: tr(`Scorciatoia sullo sfondo: l'IA associa "${bgNames[p.bg]}" a ${sideW}!`, `Background shortcut: AI links "${bgNames[p.bg]}" with ${sideW}!`) },
+          { mag: Math.abs(coatScore), txt: tr(`Scorciatoia sul colore: l'IA associa "${coatNames[p.coat]}" a ${sideC}!`, `Fur-color shortcut: AI links "${coatNames[p.coat]}" with ${sideC}!`) },
+          { mag: Math.abs(zoomScore), txt: tr(`Scorciatoia sullo zoom: l'IA associa "${p.zoom === 'close' ? 'primo piano' : 'lontano'}" a ${sideZ}!`, `Zoom shortcut: AI links "${p.zoom === 'close' ? 'close-up' : 'far shot'}" with ${sideZ}!`) },
+          { mag: Math.abs(dirScore), txt: tr('Scorciatoia sulla direzione: l\'IA guarda da che lato è girato l\'animale!', 'Direction shortcut: AI is using which way the animal faces!') },
         ].sort((a, b) => b.mag - a.mag);
         reason = cues[0].txt;
       }
@@ -507,15 +525,15 @@ export class BiasGame {
 
     // Keep pre-test info subtle (don't spoil every shortcut before testing!)
     const statusBar = picked.length === 0
-      ? `<div class="hb-note">${lv.hint}</div>`
+      ? `<div class="hb-note">${biasHint(lv)}</div>`
       : `<div class="hb-meters">` +
-        `<span class="hb-pill ${wolves === safes && wolves > 0 ? 'ok' : 'warn'}">Lupi: ${wolves} · Sicuri: ${safes}</span>` +
-        `<span class="hb-pill">Sfondo, pelo, zoom e direzione contano!</span>` +
+        `<span class="hb-pill ${wolves === safes && wolves > 0 ? 'ok' : 'warn'}">${tr(`Lupi: ${wolves} · Sicuri: ${safes}`, `Wolves: ${wolves} · Safe: ${safes}`)}</span>` +
+        `<span class="hb-pill">${tr('Sfondo, pelo, zoom e direzione contano!', 'Background, fur, zoom & direction matter!')}</span>` +
         `</div>`;
 
     const albumCards = lv.album.map((p) => {
       const on = this.selected.has(p.id);
-      const lbl = p.cls === 'wolf' ? 'Lupo' : 'Sicuro';
+      const lbl = p.cls === 'wolf' ? tr('Lupo', 'Wolf') : tr('Sicuro', 'Safe');
       return `<button class="hb-card${on ? ' on' : ''}" data-pid="${p.id}" aria-pressed="${on}">` +
         `<canvas class="hb-pic" data-pid="${p.id}"></canvas>` +
         `<span class="hb-lbl ${p.cls}">${lbl}</span></button>`;
@@ -528,24 +546,24 @@ export class BiasGame {
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       const testCards = r.results.map((x, idx) =>
         `<div class="hb-tcard ${x.ok ? 'ok' : 'ko'}"><canvas class="hb-tpic" data-tid="${idx}"></canvas>` +
-        `<span class="hb-tlbl">${x.pred === 'wolf' ? 'IA: Lupo' : 'IA: Sicuro'} ${x.ok ? '✓' : '✗'}</span></div>`,
+        `<span class="hb-tlbl">${x.pred === 'wolf' ? tr('IA: Lupo', 'AI: Wolf') : tr('IA: Sicuro', 'AI: Safe')} ${x.ok ? '✓' : '✗'}</span></div>`,
       ).join('');
       testSection =
-        `<div class="hb-testbox"><div class="hb-thead"><b>Test in montagna: ${r.right}/${r.total}</b>` +
+        `<div class="hb-testbox"><div class="hb-thead"><b>${tr(`Test in montagna: ${r.right}/${r.total}`, `Mountain test: ${r.right}/${r.total}`)}</b>` +
         `<span class="o-stars">${stars}</span>${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>` +
-        `${firstErr ? `<div class="hb-diag">${firstErr.reason}</div>` : '<div class="hb-diag ok">Ottimo! L\'IA riconosce l\'animale senza trucchi!</div>'}` +
+        `${firstErr ? `<div class="hb-diag">${firstErr.reason}</div>` : `<div class="hb-diag ok">${tr('Ottimo! L\'IA riconosce l\'animale senza trucchi!', 'Awesome! The AI recognizes the animal without shortcuts!')}</div>`}` +
         `<div class="hb-tgrid">${testCards}</div></div>`;
     }
 
     const canNext = (this.st.passed.includes(lv.id) || this.host.unlockAll) && this.li < BIAS_LEVELS.length - 1;
     this.mount.innerHTML =
-      `<div class="hb-wrap"><div class="hb-story"><b>${lv.title}</b> · ${lv.story}</div>` +
+      `<div class="hb-wrap"><div class="hb-story"><b>${biasTitle(lv)}</b> · ${biasStory(lv)}</div>` +
       `${testSection}` +
-      `<div class="hb-album-head"><span>Scegli ${lv.budget} foto per addestrare l'IA</span><b>${this.selected.size}/${lv.budget}</b></div>` +
+      `<div class="hb-album-head"><span>${tr(`Scegli ${lv.budget} foto per addestrare l'IA`, `Pick ${lv.budget} photos to train the AI`)}</span><b>${this.selected.size}/${lv.budget}</b></div>` +
       `${statusBar}<div class="hb-grid">${albumCards}</div></div>` +
       `<div class="s-bottom"><div class="s-actions">` +
-      `<button class="btn primary big" id="hb-run" ${this.selected.size === 0 ? 'disabled' : ''}>Metti alla prova</button>` +
-      `<button class="btn olive big" id="hb-next" ${canNext ? '' : 'disabled'}>Avanti</button>` +
+      `<button class="btn primary big" id="hb-run" ${this.selected.size === 0 ? 'disabled' : ''}>${tr('Metti alla prova', 'Test AI')}</button>` +
+      `<button class="btn olive big" id="hb-next" ${canNext ? '' : 'disabled'}>${tr('Avanti', 'Next')}</button>` +
       '</div></div>';
 
     this.mount.querySelectorAll('.hb-pic').forEach((c) => {

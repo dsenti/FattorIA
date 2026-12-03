@@ -8,14 +8,54 @@ import { spriteImgHTML, portrait, onSpritesReady } from '../weighing/sprites.js'
 import { CONFIG } from '../config.js';
 import { CARDS, ROUNDS, VILLAGERS, CHOICES } from './cards.js';
 import { drawRound, score, starsFor, payFor, levelOpen } from './model.js';
+import { tr, isEn, QUIZ_ROUNDS_EN, QUIZ_CARDS_EN } from '../i18n.js';
 
 const SWIPE = 76;   // px to count a swipe on 2-choice rounds
 
+const CHOICES_EN = {
+  no: { label: 'Not AI', short: 'Not AI' },
+  ai: { label: 'AI', short: 'AI' },
+  regole: { label: 'Fixed rules', short: 'Rules' },
+  data: { label: 'Collects data', short: 'Data' },
+  riconosce: { label: 'Recognizes', short: 'Recognizes' },
+  prevede: { label: 'Predicts', short: 'Predicts' },
+  genera: { label: 'Generates', short: 'Generates' },
+};
+const VILLAGER_ROLES_EN = {
+  frutticoltore: 'apple grower',
+  orticoltrice: 'vegetable grower',
+  allevatore: 'dairy farmer',
+  castanicoltore: 'chestnut grower',
+  vignaiola: 'winemaker',
+  meccanico: 'mechanic',
+  sindaco: 'mayor',
+  studentessa: 'student',
+  maestra: 'teacher',
+  giornalista: 'journalist',
+  musicista: 'musician',
+  veterinario: 'veterinarian',
+};
+
+const choiceLabel = (cid) => (isEn() && CHOICES_EN[cid] ? CHOICES_EN[cid].label : (CHOICES[cid]?.label || cid));
+const choiceShort = (cid) => (isEn() && CHOICES_EN[cid] ? CHOICES_EN[cid].short : (CHOICES[cid]?.short || cid));
+const roundTitle = (r) => (isEn() && QUIZ_ROUNDS_EN[r.id] ? QUIZ_ROUNDS_EN[r.id].title : r.title);
+const roundPrompt = (r) => (isEn() && QUIZ_ROUNDS_EN[r.id] ? QUIZ_ROUNDS_EN[r.id].prompt : r.prompt);
+const cardTitle = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][0] : c.title);
+const cardWhy = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][1] : c.why);
+const cardQuote = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][0] : c.quote);
+const villagerRole = (v) => (isEn() && VILLAGER_ROLES_EN[v.role] ? VILLAGER_ROLES_EN[v.role] : v.role);
+
 export function helpHTML() {
-  return '<h2>La piazza: IA o no?</h2>' +
+  return tr(
+    '<h2>La piazza: IA o no?</h2>' +
     '<p>È giorno di mercato in paese: gli abitanti mostrano le loro macchine nuove. Leggi con calma, senza fretta!</p>' +
     '<p><b>IA</b>: ha imparato da esempi (dati) a riconoscere, prevedere o generare. <b>Non IA</b>: segue regole fisse scritte da una persona. Nel giro 3 scopri anche chi <b>raccoglie dati</b> utili all\'IA.</p>' +
-    '<p>Ogni risposta giusta vale <b>1 moneta</b>. Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>';
+    '<p>Ogni risposta giusta vale <b>1 moneta</b>. Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>',
+    '<h2>The Square: AI or Not?</h2>' +
+    '<p>It\'s market day in the village: neighbors show off their new machines. Read carefully, no rush!</p>' +
+    '<p><b>AI</b>: learned from examples (data) to recognize, predict, or generate. <b>Not AI</b>: follows fixed rules written by a person. In Round 3 you also spot machines that <b>collect data</b> for AI.</p>' +
+    '<p>Each right answer earns <b>1 coin</b>. Score at least <b>8 out of 10 (80%)</b> to unlock the next round. Every machine you meet joins your <b>Catalog</b>.</p>',
+  );
 }
 
 export class QuizGame {
@@ -57,7 +97,21 @@ export class QuizGame {
     this.load(i);
   }
   hide() { this.active = false; }
-  refresh() { this.renderCatalogBtn(); }
+  refresh() {
+    this.renderCatalogBtn();
+    if (!this.round || !this.cards) return;
+    if (this.phase === 'card') {
+      this.renderActionButtons();
+      this.renderCard();
+    } else if (this.phase === 'why') {
+      this.el.prompt.textContent = roundPrompt(this.round);
+      this.el.whyNext.textContent = this.ci === this.cards.length - 1
+        ? tr('Vedi risultato', 'See result')
+        : tr('Avanti', 'Next');
+    } else if (this.phase === 'done') {
+      this.renderFinishView();
+    }
+  }
   reset() { this.ri = 0; this.cards = null; this.lastIds = []; }
 
   firstUnpassed() {
@@ -95,13 +149,13 @@ export class QuizGame {
   }
 
   renderActionButtons() {
-    this.el.prompt.textContent = this.round.prompt;
+    this.el.prompt.textContent = roundPrompt(this.round);
     this.el.actions.hidden = false;
     this.el.actions.className = `s-actions q-actions${this.round.choices.length === 3 ? ' three' : ''}`;
     this.el.actions.innerHTML = this.round.choices.map((cid) => {
       const ch = CHOICES[cid];
       const prim = cid === 'ai' || cid === 'riconosce' ? ' primary' : cid === 'data' || cid === 'prevede' ? ' olive' : '';
-      return `<button class="btn big${prim} ${ch.cls}" data-ans="${cid}">${ch.label}</button>`;
+      return `<button class="btn big${prim} ${ch.cls}" data-ans="${cid}">${choiceLabel(cid)}</button>`;
     }).join('');
     this.el.actions.querySelectorAll('[data-ans]').forEach((b) => {
       b.addEventListener('click', () => this.answer(b.dataset.ans));
@@ -116,16 +170,16 @@ export class QuizGame {
     const vImg = portrait(v.sprite, 2);
     const swipeable = this.round.mode === 'binary';
     const sides = swipeable
-      ? '<div class="q-side q-side-no">Non IA</div><div class="q-side q-side-yes">IA</div>'
-      : `<div class="q-round-pill">${this.round.title}</div>`;
+      ? `<div class="q-side q-side-no">${tr('Non IA', 'Not AI')}</div><div class="q-side q-side-yes">${tr('IA', 'AI')}</div>`
+      : `<div class="q-round-pill">${roundTitle(this.round)}</div>`;
     this.el.stage.innerHTML =
       sides +
       `<div class="q-card${swipeable ? '' : ' no-swipe'}" id="q-card">` +
       `<div class="q-vill">${vImg ? `<img class="px q-vill-img" src="${vImg}" alt="">` : ''}` +
-      `<div class="q-vill-say"><div class="q-vill-who">${v.name} <span>· ${v.role}</span></div>` +
-      `<div class="q-vill-quote">“${c.quote}”</div></div></div>` +
+      `<div class="q-vill-say"><div class="q-vill-who">${v.name} <span>· ${villagerRole(v)}</span></div>` +
+      `<div class="q-vill-quote">“${cardQuote(c)}”</div></div></div>` +
       `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 84, 84)}</div>` +
-      `<div class="q-title">${c.title}</div>` +
+      `<div class="q-title">${cardTitle(c)}</div>` +
       '<div class="q-why" hidden></div></div>';
     this.card = this.el.stage.querySelector('#q-card');
     this.el.actions.hidden = false;
@@ -155,19 +209,21 @@ export class QuizGame {
     const card = this.card;
     card.style.transform = '';
     card.classList.add(ok ? 'right' : 'wrong');
-    const rightChoice = CHOICES[c.answer];
-    const saidChoice = CHOICES[said];
+    const rightLbl = choiceLabel(c.answer);
+    const saidLbl = CHOICES[said] ? choiceLabel(said) : '';
     const why = card.querySelector('.q-why');
     why.hidden = false;
-    const wrongNote = !ok && saidChoice ? `<div class="q-said">Hai scelto: ${saidChoice.label}</div>` : '';
+    const wrongNote = !ok && saidLbl ? `<div class="q-said">${tr('Hai scelto:', 'You chose:')} ${saidLbl}</div>` : '';
     const coinPop = ok ? `<span class="q-coin-pop">+1 ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
     why.innerHTML =
-      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightChoice.label}</b>${coinPop}</span>` +
-      `${wrongNote}<div class="q-why-txt">${c.why}</div>`;
+      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightLbl}</b>${coinPop}</span>` +
+      `${wrongNote}<div class="q-why-txt">${cardWhy(c)}</div>`;
 
     this.el.actions.hidden = true;
     this.el.whyNextWrap.hidden = false;
-    this.el.whyNext.textContent = this.ci === this.cards.length - 1 ? 'Vedi risultato' : 'Avanti';
+    this.el.whyNext.textContent = this.ci === this.cards.length - 1
+      ? tr('Vedi risultato', 'See result')
+      : tr('Avanti', 'Next');
     this.renderDots();
   }
 
@@ -190,27 +246,8 @@ export class QuizGame {
       this.st.stars[this.round.id] = Math.max(this.st.stars[this.round.id] || 0, stars);
       this.app.save();
     }
-    const st = [0, 1, 2].map((i) => `<span class="o-star big${i < stars ? ' on' : ''}"></span>`).join('');
-    const reviewHTML = missed.length === 0
-      ? '<div class="q-perfect">Nessun errore: conosci benissimo il mercato!</div>'
-      : '<div class="q-review-title">Rivedi gli errori:</div><div class="q-review-list">' +
-        missed.map(({ card, said }) => {
-          const rightLbl = CHOICES[card.answer].label;
-          const saidLbl = said && CHOICES[said] ? CHOICES[said].label : '—';
-          return `<div class="q-rev-item"><div class="q-rev-head">${spriteImgHTML(`qz_${card.icon}`, 48, 48)}<div><b>${card.title}</b>` +
-            `<div class="q-rev-tags"><span class="q-tag ko">${saidLbl}</span> → <span class="q-tag ok">${rightLbl}</span></div></div></div>` +
-            `<div class="q-rev-why">${card.why}</div></div>`;
-        }).join('') + '</div>';
-
-    this.el.stage.innerHTML =
-      `<div class="q-end-scroll"><div class="q-card q-end"><div class="q-big">${right}/${this.cards.length}</div>` +
-      `<div class="o-stars">${st}</div>` +
-      `${coins ? `<div class="o-coins q-endcoins">+${coins} ${spriteImgHTML('u_coin', 22, 22)}</div>` : ''}` +
-      `<div class="q-best">serie migliore ×${best}</div></div>${reviewHTML}</div>`;
-
-    this.el.prompt.textContent = stars > 0
-      ? 'Giro completato!'
-      : `Riprova: servono almeno ${CONFIG.QUIZ.PASS} risposte giuste (80%).`;
+    this.lastFinish = { right, best, missed, stars, coins };
+    this.renderFinishView();
     this.el.actions.hidden = true;
     this.el.whyNextWrap.hidden = true;
     this.el.result.hidden = false;
@@ -219,6 +256,35 @@ export class QuizGame {
     this.el.next.disabled = !canNext;
     this.el.next.classList.toggle('ready', stars > 0 && !last);
     this.renderDots();
+  }
+
+  renderFinishView() {
+    if (!this.lastFinish) return;
+    const { right, best, missed, stars, coins } = this.lastFinish;
+    const st = [0, 1, 2].map((i) => `<span class="o-star big${i < stars ? ' on' : ''}"></span>`).join('');
+    const reviewHTML = missed.length === 0
+      ? `<div class="q-perfect">${tr('Nessun errore: conosci benissimo il mercato!', 'No mistakes: you know the market inside out!')}</div>`
+      : `<div class="q-review-title">${tr('Rivedi gli errori:', 'Review mistakes:')}</div><div class="q-review-list">` +
+        missed.map(({ card, said }) => {
+          const rightLbl = choiceLabel(card.answer);
+          const saidLbl = said && CHOICES[said] ? choiceLabel(said) : '—';
+          return `<div class="q-rev-item"><div class="q-rev-head">${spriteImgHTML(`qz_${card.icon}`, 48, 48)}<div><b>${cardTitle(card)}</b>` +
+            `<div class="q-rev-tags"><span class="q-tag ko">${saidLbl}</span> → <span class="q-tag ok">${rightLbl}</span></div></div></div>` +
+            `<div class="q-rev-why">${cardWhy(card)}</div></div>`;
+        }).join('') + '</div>';
+
+    this.el.stage.innerHTML =
+      `<div class="q-end-scroll"><div class="q-card q-end"><div class="q-big">${right}/${this.cards.length}</div>` +
+      `<div class="o-stars">${st}</div>` +
+      `${coins ? `<div class="o-coins q-endcoins">+${coins} ${spriteImgHTML('u_coin', 22, 22)}</div>` : ''}` +
+      `<div class="q-best">${tr('serie migliore', 'best streak')} ×${best}</div></div>${reviewHTML}</div>`;
+
+    this.el.prompt.textContent = stars > 0
+      ? tr('Giro completato!', 'Round completed!')
+      : tr(
+        `Riprova: servono almeno ${CONFIG.QUIZ.PASS} risposte giuste (80%).`,
+        `Try again: you need at least ${CONFIG.QUIZ.PASS} correct answers (80%).`,
+      );
   }
 
   renderDots() {
@@ -264,14 +330,14 @@ export class QuizGame {
   }
 
   openLevels() {
-    this.app.openSheet('La piazza', (body) => {
+    this.app.openSheet(tr('La piazza', 'The Square'), (body) => {
       let html = '<div class="s-levels-grid">';
       ROUNDS.forEach((r, i) => {
         const open = levelOpen(this.st, i, ROUNDS, this.unlockAll);
         const s = this.st.stars[r.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === this.ri ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${r.title}</span><span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${roundTitle(r)}</span><span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';
       body.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { this.app.closeSheet(); this.load(Number(b.dataset.i)); }));
@@ -280,20 +346,19 @@ export class QuizGame {
 
   openCatalog() {
     const seen = new Set(this.st.seen || []);
-    this.app.openSheet(`Catalogo delle macchine (${seen.size}/${CARDS.length})`, (body) => {
-      let html = '<p class="sheet-note">Tutte le macchine incontrate al mercato. Gioca tutti e 4 i giri per completare il catalogo!</p>';
+    this.app.openSheet(tr(`Catalogo delle macchine (${seen.size}/${CARDS.length})`, `Machine Catalog (${seen.size}/${CARDS.length})`), (body) => {
+      let html = `<p class="sheet-note">${tr('Tutte le macchine incontrate al mercato. Gioca tutti e 4 i giri per completare il catalogo!', 'Every machine you met at the market. Play all 4 rounds to complete the catalog!')}</p>`;
       ROUNDS.forEach((r, ri) => {
         const list = CARDS.filter((c) => c.lvl === r.lvl);
-        html += `<div class="q-cat-head">Giro ${ri + 1} · ${r.title}</div><div class="q-cat-list">`;
+        html += `<div class="q-cat-head">${tr(`Giro ${ri + 1}`, `Round ${ri + 1}`)} · ${roundTitle(r)}</div><div class="q-cat-list">`;
         for (const c of list) {
           const got = seen.has(c.id);
           if (!got) {
-            html += `<div class="q-cat-card locked"><div class="q-cat-ic">${spriteImgHTML('u_lock', 24, 24)}</div><div><b>???</b><div class="q-cat-why">Ancora da scoprire al mercato</div></div></div>`;
+            html += `<div class="q-cat-card locked"><div class="q-cat-ic">${spriteImgHTML('u_lock', 24, 24)}</div><div><b>???</b><div class="q-cat-why">${tr('Ancora da scoprire al mercato', 'Not discovered at the market yet')}</div></div></div>`;
           } else {
-            const ch = CHOICES[c.answer];
             html += `<div class="q-cat-card"><div class="q-cat-ic">${spriteImgHTML(`qz_${c.icon}`, 48, 48)}</div>` +
-              `<div><div class="q-cat-top"><b>${c.title}</b><span class="q-tag ok">${ch.short}</span></div>` +
-              `<div class="q-cat-why">${c.why}</div></div></div>`;
+              `<div><div class="q-cat-top"><b>${cardTitle(c)}</b><span class="q-tag ok">${choiceShort(c.answer)}</span></div>` +
+              `<div class="q-cat-why">${cardWhy(c)}</div></div></div>`;
           }
         }
         html += '</div>';

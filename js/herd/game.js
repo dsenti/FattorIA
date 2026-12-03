@@ -3,13 +3,22 @@
 //   2. Robot pastore (Reinforcement Learning / Q-learning)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './levels.js';
-import { BiasGame, BIAS_HELP } from './bias.js';
-import { RLGame, RL_HELP } from './rl.js';
+import { BiasGame, biasHelpHTML } from './bias.js';
+import { RLGame, rlHelpHTML } from './rl.js';
+import { tr, isEn, HERD_BIAS_EN, HERD_RL_EN } from '../i18n.js';
 
-const HELPS = { bias: BIAS_HELP, rl: RL_HELP };
+const optLabel = (id) => {
+  if (!isEn()) return HERD_OPTIONS[id].label;
+  return id === 'bias' ? 'Wolf or Sheep?' : 'Sheepdog Robot';
+};
+const levelTitle = (id, lv) => {
+  if (!isEn()) return lv.title;
+  const dict = id === 'bias' ? HERD_BIAS_EN : HERD_RL_EN;
+  return dict[lv.id] ? dict[lv.id][0] : lv.title;
+};
 
 export function helpHTML(opt = 'bias') {
-  return HELPS[opt] || BIAS_HELP;
+  return opt === 'rl' ? rlHelpHTML() : biasHelpHTML();
 }
 
 export class HerdGame {
@@ -59,7 +68,8 @@ export class HerdGame {
     this.sub.rl.stopAnim(true);
   }
   refresh() {
-    if (this.active) this.currentSub().render();
+    this.renderTabs();
+    if (this.active && this.currentSub().lv) this.currentSub().render();
   }
   reset() {
     this.sub.rl.stopAnim(true);
@@ -68,9 +78,8 @@ export class HerdGame {
   renderTabs() {
     if (!this.el.tabs) return;
     this.el.tabs.innerHTML = HERD_OPTION_IDS.map((id) => {
-      const o = HERD_OPTIONS[id];
       const on = this.activeOpt === id;
-      return `<button class="btn opt-tab${on ? ' on' : ''}" data-opt="${id}" aria-selected="${on}">${o.label}</button>`;
+      return `<button class="btn opt-tab${on ? ' on' : ''}" data-opt="${id}" aria-selected="${on}">${optLabel(id)}</button>`;
     }).join('');
     this.el.tabs.querySelectorAll('[data-opt]').forEach((b) => {
       b.addEventListener('click', () => this.openOption(b.dataset.opt));
@@ -121,14 +130,14 @@ export class HerdGame {
     const opt = HERD_OPTIONS[id];
     const st = this.optState(id);
     const curIdx = this.currentSub().li;
-    this.app.openSheet(`Il pascolo · ${opt.label}`, (body) => {
+    this.app.openSheet(`${tr('Il pascolo', 'The Pasture')} · ${optLabel(id)}`, (body) => {
       let html = '<div class="s-levels-grid">';
       opt.levels.forEach((lv, i) => {
         const open = this.isLevelOpen(id, i);
         const s = st.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lv.title}</span>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${levelTitle(id, lv)}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';

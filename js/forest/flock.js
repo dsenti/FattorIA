@@ -1,7 +1,8 @@
 // Minigame "La radura" — Part 1 of the Forest duo (Feature Axes, Groups & Sheep Outliers).
 // Completing La radura unlocks Il bosco (Part 2: KNN Mushrooms) right next door on the map!
 import { spriteImgHTML } from '../weighing/sprites.js';
-import { AnomalyGame, ANOMALY_HELP, ANOMALY_LEVELS } from '../herd/anomaly.js';
+import { AnomalyGame, anomalyHelpHTML, ANOMALY_LEVELS } from '../herd/anomaly.js';
+import { tr, isEn, FLOCK_LEVELS_EN } from '../i18n.js';
 
 export const FLOCK_VERSION = 1;
 export const FLOCK_LEVELS = ANOMALY_LEVELS;
@@ -11,7 +12,7 @@ export function flockComplete(st) {
 }
 
 export function helpHTML() {
-  return ANOMALY_HELP;
+  return anomalyHelpHTML();
 }
 
 export class FlockGame {
@@ -46,7 +47,7 @@ export class FlockGame {
     this.load(i);
   }
   hide() { this.active = false; }
-  refresh() { if (this.active) this.sub.render(); }
+  refresh() { if (this.active && this.sub.lv) this.sub.render(); }
   reset() { /* stateless between reloads */ }
 
   load(i) {
@@ -81,14 +82,15 @@ export class FlockGame {
 
   openLevels() {
     const curIdx = this.sub.li;
-    this.app.openSheet('La radura · Il gregge misterioso', (body) => {
+    this.app.openSheet(tr('La radura · Il gregge misterioso', 'The Clearing · The Mystery Flock'), (body) => {
       let html = '<div class="s-levels-grid">';
       ANOMALY_LEVELS.forEach((lv, i) => {
         const open = this.isLevelOpen(i);
         const s = this.st.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
+        const title = isEn() && FLOCK_LEVELS_EN[lv.id] ? FLOCK_LEVELS_EN[lv.id] : lv.title;
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lv.title}</span>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${title}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';

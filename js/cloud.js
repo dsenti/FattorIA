@@ -4,6 +4,7 @@
 import { CONFIG } from './config.js';
 import { EMOJIS, NOUNS, ADJECTIVES, formatName } from './names.js';
 import { VALLEY_IDS } from './valley.js';
+import { tr } from './i18n.js';
 
 const LOCAL_CLOUD_KEY = 'fattoria.localCloud.v1';
 export const LOCAL_PREVIEW_ADMIN_PASS = 'FATTORIA';
@@ -85,11 +86,11 @@ async function sbFetch(path, { method = 'GET', body = null, timeoutMs = 8000 } =
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
     if (!res.ok) {
-      return { ok: false, error: (data && (data.message || data.error)) || `Errore server (${res.status})` };
+      return { ok: false, error: (data && (data.message || data.error)) || tr(`Errore server (${res.status})`, `Server error (${res.status})`) };
     }
     return { ok: true, data };
   } catch (e) {
-    return { ok: false, error: 'Connessione non raggiungibile. Riprova tra poco.' };
+    return { ok: false, error: tr('Connessione non raggiungibile. Riprova tra poco.', 'Connection unreachable. Try again shortly.') };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -137,8 +138,8 @@ function sortPlayersDesc(list) {
 
 export async function registerAccount(state, pin, { storage } = {}) {
   const cleanPin = String(pin ?? '').trim();
-  if (!isValidPin(cleanPin)) return { ok: false, error: 'Inserisci un codice di 4 cifre (es. 1234).' };
-  if (!state || !state.name) return { ok: false, error: 'Scegli prima un nome animale.' };
+  if (!isValidPin(cleanPin)) return { ok: false, error: tr('Inserisci un codice di 4 cifre (es. 1234).', 'Enter a 4-digit PIN (e.g. 1234).') };
+  if (!state || !state.name) return { ok: false, error: tr('Scegli prima un nome animale.', 'Choose a name first.') };
   const label = formatName(state.name);
   const key = nameKeyFromName(state.name);
 
@@ -158,7 +159,7 @@ export async function registerAccount(state, pin, { storage } = {}) {
 
   const store = readLocalStore(storage);
   const clash = Object.values(store.players).some((p) => p.nameKey === key && p.playerId !== state.playerId);
-  if (clash) return { ok: false, error: 'Questo nome è già stato scelto: provane un altro!' };
+  if (clash) return { ok: false, error: tr('Questo nome è già stato scelto: provane un altro!', 'That name is already taken: try another one!') };
 
   store.players[state.playerId] = {
     playerId: state.playerId,
@@ -181,8 +182,8 @@ export async function registerAccount(state, pin, { storage } = {}) {
 export async function loginAccount(rawName, pin, { storage } = {}) {
   const key = normalizeNameKey(rawName);
   const cleanPin = String(pin ?? '').trim();
-  if (!key) return { ok: false, error: 'Scrivi o scegli il tuo nome animale.' };
-  if (!isValidPin(cleanPin)) return { ok: false, error: 'Il codice deve essere di 4 cifre.' };
+  if (!key) return { ok: false, error: tr('Scrivi o scegli il tuo nome animale.', 'Type or select your player name.') };
+  if (!isValidPin(cleanPin)) return { ok: false, error: tr('Il codice deve essere di 4 cifre.', 'PIN must be 4 digits.') };
 
   if (isOnline() && !storage) {
     return sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
@@ -190,8 +191,8 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
 
   const store = readLocalStore(storage);
   const found = Object.values(store.players).find((p) => p.nameKey === key);
-  if (!found) return { ok: false, error: 'Nome non trovato. Controlla di aver scelto il nome giusto.' };
-  if (found.pin !== cleanPin) return { ok: false, error: 'Codice di 4 cifre errato!' };
+  if (!found) return { ok: false, error: tr('Nome non trovato. Controlla di aver scelto il nome giusto.', 'Name not found. Check you picked the right one.') };
+  if (found.pin !== cleanPin) return { ok: false, error: tr('Codice di 4 cifre errato!', 'Wrong 4-digit PIN!') };
   return {
     ok: true,
     playerId: found.playerId,
@@ -258,7 +259,7 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
     const res = await sbFetch(
       '/rest/v1/board?select=emoji,noun,adj,number,name_label,name_key,coins,total_coins,valley,updated_at&order=total_coins.desc,coins.desc&limit=100',
     );
-    if (!res.ok) return { online: false, note: res.error || 'Classifica non raggiungibile', rows: [] };
+    if (!res.ok) return { online: false, note: res.error || tr('Classifica non raggiungibile', 'Ranking unreachable'), rows: [] };
     const rows = (res.data || []).map((r) => ({
       name: { e: r.emoji, n: r.noun, a: r.adj, num: r.number },
       nameLabel: r.name_label || formatName({ e: r.emoji, n: r.noun, a: r.adj, num: r.number }),
@@ -283,7 +284,10 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
   }));
   return {
     online: false,
-    note: 'Anteprima locale: collega Supabase in js/config.js per condividere la classifica con tutta la classe.',
+    note: tr(
+      'Anteprima locale: collega Supabase in js/config.js per condividere la classifica con tutta la classe.',
+      'Local preview: connect Supabase in js/config.js to share the ranking with the whole class.',
+    ),
     rows,
   };
 }
@@ -300,7 +304,7 @@ export async function adminListPlayers(pass, { storage } = {}) {
     return sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
   }
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
-    return { ok: false, error: `Password errata (in anteprima locale usa: ${LOCAL_PREVIEW_ADMIN_PASS}).` };
+    return { ok: false, error: tr(`Password errata (in anteprima locale usa: ${LOCAL_PREVIEW_ADMIN_PASS}).`, `Wrong password (local preview password: ${LOCAL_PREVIEW_ADMIN_PASS}).`) };
   }
   const store = readLocalStore(storage);
   const players = sortPlayersDesc(Object.values(store.players)).map((p) => ({
@@ -334,11 +338,11 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
   }
 
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
-    return { ok: false, error: 'Password amministratore errata.' };
+    return { ok: false, error: tr('Password amministratore errata.', 'Wrong admin password.') };
   }
   const store = readLocalStore(storage);
   const rec = store.players[playerId];
-  if (!rec) return { ok: false, error: 'Giocatore non trovato.' };
+  if (!rec) return { ok: false, error: tr('Giocatore non trovato.', 'Player not found.') };
   rec.coins = cleanC;
   rec.totalEarned = cleanT;
   rec.valley = cleanV;
@@ -354,7 +358,7 @@ export async function adminDeletePlayer(pass, playerId, { storage } = {}) {
     return sbRpc('admin_delete_player', { p_pass: String(pass ?? ''), p_id: playerId });
   }
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
-    return { ok: false, error: 'Password amministratore errata.' };
+    return { ok: false, error: tr('Password amministratore errata.', 'Wrong admin password.') };
   }
   const store = readLocalStore(storage);
   delete store.players[playerId];

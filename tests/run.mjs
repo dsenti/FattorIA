@@ -28,6 +28,12 @@ import {
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
 } from '../js/cloud.js';
+import {
+  getLang, setLang, tr,
+  VALLEY_EN, FARMERS_EN, QUIZ_ROUNDS_EN, QUIZ_CARDS_EN,
+  SORT_TRUCKS_EN, SORT_SENSORS_EN, SORT_QUESTIONS_EN, SORT_LEVELS_EN,
+  ORCHARD_LEVELS_EN, HERD_BIAS_EN, HERD_RL_EN, FLOCK_LEVELS_EN, FOREST_LEVELS_EN,
+} from '../js/i18n.js';
 
 let passed = 0;
 const pending = [];
@@ -1031,6 +1037,30 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal((await adminDeletePlayer(LOCAL_PREVIEW_ADMIN_PASS, p1.playerId, { storage })).ok, true);
   const board3 = await fetchRanking('', { storage });
   assert.equal(board3.rows.length, 1);
+});
+
+test('i18n: IT/EN language toggle + 100% English content coverage across all stations', () => {
+  assert.equal(getLang(), 'it');
+  assert.equal(tr('Ciao', 'Hello'), 'Ciao');
+  setLang('en');
+  assert.equal(getLang(), 'en');
+  assert.equal(tr('Ciao', 'Hello'), 'Hello');
+  setLang('it');
+  assert.equal(getLang(), 'it');
+
+  for (const it of VALLEY_ITEMS) assert.ok(VALLEY_EN[it.id]?.name && VALLEY_EN[it.id]?.desc, `valley EN: ${it.id}`);
+  for (const f of FARMERS) assert.ok(FARMERS_EN[f.id]?.question && FARMERS_EN[f.id]?.x && FARMERS_EN[f.id]?.y, `farmer EN: ${f.id}`);
+  for (const r of ROUNDS) assert.ok(QUIZ_ROUNDS_EN[r.id]?.title && QUIZ_ROUNDS_EN[r.id]?.prompt, `quiz round EN: ${r.id}`);
+  for (const c of CARDS) assert.ok(QUIZ_CARDS_EN[c.id]?.[0] && QUIZ_CARDS_EN[c.id]?.[1], `quiz card EN: ${c.id}`);
+  for (const tid of Object.keys(TRUCKS)) assert.ok(SORT_TRUCKS_EN[tid], `sort truck EN: ${tid}`);
+  for (const s of SENSORS) assert.ok(SORT_SENSORS_EN[s.id]?.name && SORT_SENSORS_EN[s.id]?.desc, `sort sensor EN: ${s.id}`);
+  for (const q of QUESTIONS) assert.ok(SORT_QUESTIONS_EN[q.id], `sort question EN: ${q.id}`);
+  for (const lv of LEVELS) assert.ok(SORT_LEVELS_EN[lv.id]?.[0] && SORT_LEVELS_EN[lv.id]?.[1], `sort level EN: ${lv.id}`);
+  for (const lv of ORCHARD_LEVELS) assert.ok(ORCHARD_LEVELS_EN[lv.id], `orchard EN: ${lv.id}`);
+  for (const lv of BIAS_LEVELS) assert.ok(HERD_BIAS_EN[lv.id]?.[0] && HERD_BIAS_EN[lv.id]?.[1], `bias EN: ${lv.id}`);
+  for (const lv of RL_LEVELS) assert.ok(HERD_RL_EN[lv.id]?.[0] && HERD_RL_EN[lv.id]?.[1], `rl EN: ${lv.id}`);
+  for (const lv of ANOMALY_LEVELS) assert.ok(FLOCK_LEVELS_EN[lv.id], `flock EN: ${lv.id}`);
+  for (const lv of KNN_LEVELS) assert.ok(FOREST_LEVELS_EN[lv.id], `forest EN: ${lv.id}`);
 });
 
 await Promise.all(pending);

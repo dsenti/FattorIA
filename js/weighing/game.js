@@ -4,7 +4,8 @@ import { fitPixelCanvas, fitSharpCanvas } from '../pixel.js';
 // the two sliders and the result panel.
 import { CONFIG } from '../config.js';
 import { Slider } from '../slider.js';
-import { xLabel, yLabel } from './farmers.js';
+import { xLabel, yLabel, farmerView } from './farmers.js';
+import { tr, isEn } from '../i18n.js';
 import { makeRound, takeUnit, measure, scoreLine, sliderToLine, startSliders, applyLiveLevels, autoFit, lineToSliders, scannerIndex, isSmartScanner, lineToEnds, endsToLine, clampEnds } from './round.js';
 import { clamp } from '../stats.js';
 import { C, FONT } from './draw.js';
@@ -91,6 +92,24 @@ export class WeighingGame {
     this.phase = 'idle';
   }
 
+  renderFarmerHeader() {
+    if (!this.round) return;
+    const f = this.round.farmer;
+    const fv = farmerView(f);
+    this.el.who.textContent = `${fv.person}, ${fv.role}`;
+    if (this.phase !== 'result') this.el.text.textContent = fv.question;
+    this.el.sub.innerHTML =
+      `<span class="chip">${tr('caratteristica <em>(feature)</em>', 'feature')}: ${fv.x} ${this.icon(axisIcon(f, 'x'))}</span>` +
+      `<span class="chip">${tr('obiettivo da prevedere <em>(target)</em>', 'target')}: ${fv.y} ${this.icon(axisIcon(f, 'y'))}</span>`;
+  }
+
+  refresh() {
+    if (!this.round) return;
+    this.lastWords = null;
+    this.renderFarmerHeader();
+    this.updateInfo();
+  }
+
   newRound() {
     const st = this.app.getState();
     this.round = makeRound({ visitNo: st.farmersServed, lastFarmerId: this.lastFarmerId, levels: st.levels });
@@ -114,12 +133,8 @@ export class WeighingGame {
 
     const f = this.round.farmer;
     this.setFace(f);
-    this.el.who.textContent = `${f.person}, ${f.role}`;
-    this.el.text.textContent = f.question;
-    this.el.sub.innerHTML =
-      `<span class="chip">caratteristica <em>(feature)</em>: ${f.x} ${this.icon(axisIcon(f, 'x'))}</span>` +
-      `<span class="chip">obiettivo da prevedere <em>(target)</em>: ${f.y} ${this.icon(axisIcon(f, 'y'))}</span>`;
-    if (!portrait('crate')) onSpritesReady(() => { if (this.round && this.round.farmer === f) { this.setFace(f); this.updateInfo(); this.el.sub.querySelectorAll('.chip')[0] && (this.el.sub.innerHTML = `<span class="chip">caratteristica <em>(feature)</em>: ${f.x} ${this.icon(axisIcon(f, 'x'))}</span><span class="chip">obiettivo da prevedere <em>(target)</em>: ${f.y} ${this.icon(axisIcon(f, 'y'))}</span>`); } });
+    this.renderFarmerHeader();
+    if (!portrait('crate')) onSpritesReady(() => { if (this.round && this.round.farmer === f) { this.setFace(f); this.updateInfo(); this.renderFarmerHeader(); } });
     this.updateInfo();
     const ax = this.round.axes;
     if ((ax.flipX || ax.flipY) && this.app.onAxesFlipped) this.app.onAxesFlipped(ax);
@@ -257,11 +272,17 @@ export class WeighingGame {
   dragWords() {
     const l = this.line;
     const b = l.b;
-    const slope = b > 0.6 ? '↗ ripida in salita' : b > 0.15 ? '↗ in salita' : b >= -0.15 ? '→ quasi piatta'
-      : b >= -0.6 ? '↘ in discesa' : '↘ ripida in discesa';
-    const icpt = l.a > 0.67 ? 'in alto' : l.a > 0.33 ? 'a metà' : 'in basso';
-    const auto = this.round && this.round.smart ? ' · automatico 🤖' : '';
-    return `pendenza <em>(slope)</em>: <b>${slope}</b> · intercetta <em>(intercept)</em>: <b>${icpt}</b>${auto}`;
+    const slope = b > 0.6 ? tr('↗ ripida in salita', '↗ steep uphill')
+      : b > 0.15 ? tr('↗ in salita', '↗ uphill')
+      : b >= -0.15 ? tr('→ quasi piatta', '→ nearly flat')
+      : b >= -0.6 ? tr('↘ in discesa', '↘ downhill')
+      : tr('↘ ripida in discesa', '↘ steep downhill');
+    const icpt = l.a > 0.67 ? tr('in alto', 'high') : l.a > 0.33 ? tr('a metà', 'middle') : tr('in basso', 'low');
+    const auto = this.round && this.round.smart ? tr(' · automatico 🤖', ' · automatic 🤖') : '';
+    return tr(
+      `pendenza <em>(slope)</em>: <b>${slope}</b> · intercetta <em>(intercept)</em>: <b>${icpt}</b>${auto}`,
+      `slope: <b>${slope}</b> · intercept: <b>${icpt}</b>${auto}`,
+    );
   }
 
   // Scanner level 100: the line keeps following the least-squares line of the measured points
@@ -313,23 +334,38 @@ export class WeighingGame {
     this.phase = 'result';
     this.el.controls.hidden = true;
     this.el.result.hidden = false;
-    const titles = ['Proprio no…', 'Mah…', 'Così così', 'Meglio', 'Discreta', 'Bene!', 'Molto bene!',
-      'Ottimo!', 'Quasi perfetta!', 'Bravissimo!', 'Perfetta!'];
+    const titles = isEn()
+      ? ['Not quite…', 'Hmm…', 'So-so', 'Getting there', 'Fair', 'Good!', 'Very good!', 'Great!', 'Almost perfect!', 'Awesome!', 'Perfect!']
+      : ['Proprio no…', 'Mah…', 'Così così', 'Meglio', 'Discreta', 'Bene!', 'Molto bene!', 'Ottimo!', 'Quasi perfetta!', 'Bravissimo!', 'Perfetta!'];
     this.el.resTitle.textContent = `${CONFIG.REACTIONS[res.coins]} ${titles[res.coins]}`;
     this.el.face.textContent = CONFIG.REACTIONS[res.coins];
-    const says = [
-      'Questa retta non mi aiuta proprio.',
-      'Mmh, sul mio raccolto sbaglia parecchio.',
-      'Qualcosa indovina, ma sbaglia ancora tanto.',
-      'Va un po\' meglio, ma si può fare di più.',
-      'Discreta, però sul raccolto intero sbaglia.',
-      'Buona! Sul raccolto intero funziona bene.',
-      'Molto buona, ci siamo quasi.',
-      'Ottima retta, vicina alla migliore!',
-      'Quasi uguale alla retta migliore!',
-      'Bravissimo, praticamente perfetta!',
-      'Perfetta! Proprio quello che mi serviva.',
-    ];
+    const says = isEn()
+      ? [
+        'This line doesn\'t help me at all.',
+        'Hmm, it misses a lot on my full harvest.',
+        'It guesses a few right, but still misses quite a lot.',
+        'A bit better, though we can do much closer.',
+        'Decent, but it still misses on the full harvest.',
+        'Good! It works nicely on the whole harvest.',
+        'Very good, we are really close.',
+        'Great line, very close to the best fit!',
+        'Almost identical to the line of best fit!',
+        'Awesome, practically spot-on!',
+        'Perfect! Exactly what I needed.',
+      ]
+      : [
+        'Questa retta non mi aiuta proprio.',
+        'Mmh, sul mio raccolto sbaglia parecchio.',
+        'Qualcosa indovina, ma sbaglia ancora tanto.',
+        'Va un po\' meglio, ma si può fare di più.',
+        'Discreta, però sul raccolto intero sbaglia.',
+        'Buona! Sul raccolto intero funziona bene.',
+        'Molto buona, ci siamo quasi.',
+        'Ottima retta, vicina alla migliore!',
+        'Quasi uguale alla retta migliore!',
+        'Bravissimo, praticamente perfetta!',
+        'Perfetta! Proprio quello che mi serviva.',
+      ];
     this.el.text.textContent = says[res.coins];
 
     const maxErr = Math.max(res.playerError, res.bestError);
@@ -342,16 +378,31 @@ export class WeighingGame {
     let note;
     if (glitches > 0) {
       note = glitches === 1
-        ? '⚠️ Lo scanner ha sbagliato una misura: è un valore anomalo <em>(outlier)</em>, cerchiato in rosso.'
-        : `⚠️ Lo scanner ha sbagliato ${glitches} misure: sono valori anomali <em>(outlier)</em>, cerchiati in rosso.`;
+        ? tr(
+          '⚠️ Lo scanner ha sbagliato una misura: è un valore anomalo <em>(outlier)</em>, cerchiato in rosso.',
+          '⚠️ The scanner misread 1 item: that\'s an <em>outlier</em>, circled in red.',
+        )
+        : tr(
+          `⚠️ Lo scanner ha sbagliato ${glitches} misure: sono valori anomali <em>(outlier)</em>, cerchiati in rosso.`,
+          `⚠️ The scanner misread ${glitches} items: those are <em>outliers</em>, circled in red.`,
+        );
     } else if (left > 0) {
       if (f.animal) {
-        note = `Nel camion sono rimasti ${left * this.round.unitsPerBox} animali: più dati <em>(data)</em>, retta più sicura.`;
+        note = tr(
+          `Nel camion sono rimasti ${left * this.round.unitsPerBox} animali: più dati <em>(data)</em>, retta più sicura.`,
+          `${left * this.round.unitsPerBox} animals stayed on the truck: more <em>data</em> means a more reliable line.`,
+        );
       } else {
-        note = `Nel camion ${left === 1 ? 'è rimasta 1 cassetta' : `sono rimaste ${left} cassette`}: più dati <em>(data)</em>, retta più sicura.`;
+        note = tr(
+          `Nel camion ${left === 1 ? 'è rimasta 1 cassetta' : `sono rimaste ${left} cassette`}: più dati <em>(data)</em>, retta più sicura.`,
+          `${left === 1 ? '1 crate stayed' : `${left} crates stayed`} on the truck: more <em>data</em> means a more reliable line.`,
+        );
       }
     } else {
-      note = 'I puntini chiari sono il raccolto intero: la paga dipende da quelli, non solo dai tuoi dati.';
+      note = tr(
+        'I puntini chiari sono il raccolto intero: la paga dipende da quelli, non solo dai tuoi dati.',
+        'The light dots are the full harvest: your reward depends on those, not just your sample.',
+      );
     }
     this.el.resNote.innerHTML = note;
 
@@ -387,14 +438,14 @@ export class WeighingGame {
     const k = r.unitsPerBox;
     const ic = (name) => { const u = portrait(name, 2); return u ? `<img class="ic-px" src="${u}" alt="">` : ''; };
     this.el.crates.innerHTML = f.animal
-      ? `${ic(unitSprite(f))} ${r.cratesLeft * k}/${r.cratesTotal * k} · ${r.unloadAll ? 'tutti in un colpo' : `${r.perTrip * k} per viaggio`}`
-      : `${ic(crateSprite(f))} cassette: ${r.cratesLeft}/${r.cratesTotal} · ${r.unloadAll ? 'tutte in un colpo' : `${r.perTrip} per viaggio`}`;
-    this.el.count.innerHTML = `dati <em>(data)</em>: ${r.sample.length}`;
+      ? `${ic(unitSprite(f))} ${r.cratesLeft * k}/${r.cratesTotal * k} · ${r.unloadAll ? tr('tutti in un colpo', 'all at once') : tr(`${r.perTrip * k} per viaggio`, `${r.perTrip * k} per trip`)}`
+      : `${ic(crateSprite(f))} ${tr('cassette:', 'crates:')} ${r.cratesLeft}/${r.cratesTotal} · ${r.unloadAll ? tr('tutte in un colpo', 'all at once') : tr(`${r.perTrip} per viaggio`, `${r.perTrip} per trip`)}`;
+    this.el.count.innerHTML = tr(`dati <em>(data)</em>: ${r.sample.length}`, `data points: ${r.sample.length}`);
     // Scanner 100 fits and locks by itself: sliders and Blocca are disabled.
     const smart = !!r.smart;
     this.el.controls.classList.toggle('smart', smart);
     this.el.lock.disabled = smart || !(this.phase === 'collect' && this.canLock());
-    this.el.lock.textContent = smart ? '🤖 Retta automatica' : 'Blocca la retta 🔒';
+    this.el.lock.textContent = smart ? tr('🤖 Retta automatica', '🤖 Automatic line') : tr('Blocca la retta 🔒', 'Lock the line 🔒');
     if (this.phase === 'collect' || this.phase === 'arriving') {
       this.slope.setEnabled(!smart);
       this.intercept.setEnabled(!smart);
@@ -466,7 +517,11 @@ export class WeighingGame {
         this.el.dragWords.innerHTML = words;
         this.lastWords = words;
         const hint = this.el.dragInfo.querySelector('.drag-hint');
-        if (hint) hint.textContent = this.round.smart ? '🤖 Lo scanner sposta la retta da solo' : '👆 Trascina i due pallini per spostare la retta';
+        if (hint) {
+          hint.textContent = this.round.smart
+            ? tr('🤖 Lo scanner sposta la retta da solo', '🤖 The scanner moves the line automatically')
+            : tr('👆 Trascina i due pallini per spostare la retta', '👆 Drag the two handles to move the line');
+        }
       }
     }
     this.drawScene(now);
@@ -493,16 +548,16 @@ export class WeighingGame {
     this.drawAxes(ctx, { L, R, T, B, W }, f, r.axes || { flipX: false, flipY: false });
 
     const revealing = this.phase === 'reveal' || this.phase === 'result' || this.phase === 'leaving';
-    const tr = revealing ? now - this.phaseT0 : 0;
+    const trAge = revealing ? now - this.phaseT0 : 0;
     const line = revealing ? this.lockedLine : this.line;
 
     ctx.save();
     ctx.beginPath(); ctx.rect(L, T - 6, R - L, B - T + 6); ctx.clip();
 
     if (revealing) {
-      const aH = clamp(tr / CONFIG.REVEAL_HARVEST_MS, 0, 1);
+      const aH = clamp(trAge / CONFIG.REVEAL_HARVEST_MS, 0, 1);
       // residuals to the player's line: flash, then stay faint
-      const tRes = tr - CONFIG.REVEAL_HARVEST_MS;
+      const tRes = trAge - CONFIG.REVEAL_HARVEST_MS;
       if (tRes > 0) {
         let a;
         if (tRes < CONFIG.REVEAL_RESIDUALS_MS) a = 0.25 + 0.45 * (0.5 - 0.5 * Math.cos((tRes / CONFIG.REVEAL_RESIDUALS_MS) * 4 * Math.PI));
@@ -537,7 +592,7 @@ export class WeighingGame {
       ctx.fillStyle = C.soil;
       ctx.beginPath(); ctx.arc(px(d.x), py(d.y), rad, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = C.cream; ctx.lineWidth = 1.2; ctx.stroke();
-      if (revealing && d.glitch && tr > CONFIG.REVEAL_HARVEST_MS) {
+      if (revealing && d.glitch && trAge > CONFIG.REVEAL_HARVEST_MS) {
         ctx.strokeStyle = C.tomato; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.arc(px(d.x), py(d.y), 11, 0, Math.PI * 2); ctx.stroke();
         ctx.setLineDash([]);
@@ -546,7 +601,7 @@ export class WeighingGame {
 
     // best line, drawn from left to right
     if (revealing) {
-      const tb = clamp((tr - CONFIG.REVEAL_HARVEST_MS - 400) / CONFIG.REVEAL_BEST_LINE_MS, 0, 1);
+      const tb = clamp((trAge - CONFIG.REVEAL_HARVEST_MS - 400) / CONFIG.REVEAL_BEST_LINE_MS, 0, 1);
       if (tb > 0) {
         const b = r.best;
         const xe = easeOut(tb);
@@ -597,7 +652,7 @@ export class WeighingGame {
       ctx.fillStyle = 'rgba(91,58,41,0.55)';
       ctx.font = `500 14px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText('Ancora nessun dato: tocca il camion', (L + R) / 2, (T + B) / 2 - 30);
+      ctx.fillText(tr('Ancora nessun dato: tocca il camion', 'No data yet: tap the truck'), (L + R) / 2, (T + B) / 2 - 30);
     }
   }
 
@@ -605,6 +660,7 @@ export class WeighingGame {
   // end, and an arrowhead pointing to "+". A reversed axis ("+" on the left / at the bottom) is
   // drawn in tomato so it stands out.
   drawAxes(ctx, { L, R, T, B }, f, axes) {
+    const fv = farmerView(f);
     const ax = L - 16;            // x of the vertical axis
     const ay = B + 10;            // y of the horizontal axis
     const xIcon = axisIcon(f, 'x'), yIcon = axisIcon(f, 'y');
@@ -645,13 +701,13 @@ export class WeighingGame {
     icon(rightPlus, xIcon, R - 14, row);
     sign(rightPlus ? '+' : '−', R + 4, row);
 
-    // quantity names (unchanged): y at the top, x centred under the axis
+    // quantity names (localized): y at the top, x centred under the axis
     ctx.fillStyle = C.soil;
     ctx.font = `600 13px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText(f.y, L + 2, T - 14);
+    ctx.fillText(fv.y, L + 2, T - 14);
     ctx.textAlign = 'center';
-    ctx.fillText(f.x, (L + R) / 2, row);
+    ctx.fillText(fv.x, (L + R) / 2, row);
     ctx.textBaseline = 'alphabetic';
   }
 
@@ -771,7 +827,7 @@ export class WeighingGame {
     };
     const finale = sc.smart && scAge < 2600;   // keep the level-100 finale readable
     if (!finale && this.truckTappable(now) && r.sample.length === 0 && this.units.length === 0) {
-      hint('← Tocca il camion!', `rgba(217,80,43,${0.6 + 0.4 * Math.sin(now / 250)})`, 14);
+      hint(tr('← Tocca il camion!', '← Tap the truck!'), `rgba(217,80,43,${0.6 + 0.4 * Math.sin(now / 250)})`, 14);
     }
     ctx.textBaseline = 'alphabetic';
   }

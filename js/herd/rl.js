@@ -5,12 +5,26 @@ import { CONFIG } from '../config.js';
 import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, spriteImgHTML } from '../weighing/sprites.js';
 import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawConnectedPuddles, drawCuriosityAura, drawFloatingPopups, drawRobotWithSheep, drawBarnWithHerd, drawFailBadge } from './art.js';
+import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 
 export const RL_HELP =
   '<h2>Il pascolo · Opzione 2: Robot pastore</h2>' +
   '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa la <b>pecora smarrita</b> fino all\'<b>ovile</b> prima che si scarichi la <b>batteria</b>!</p>' +
   '<p>Imposta le <b>penalità</b> (fango e lupi), la <b>curiosità</b> e nei livelli avanzati pianta <b>segnali guida</b>. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
   '<p>Premi <b>Addestra</b> per vedere le frecce imparare, poi premi <b>Prova</b>!</p>';
+
+export function rlHelpHTML() {
+  return tr(
+    RL_HELP,
+    '<h2>The Pasture · Option 2: Sheepdog Robot</h2>' +
+    '<p>A little <b>farm robot</b> has to guide a <b>lost sheep</b> back to the <b>barn</b> before its <b>battery</b> runs out!</p>' +
+    '<p>Adjust <b>penalties</b> (mud and wolves), <b>curiosity</b>, and in later levels plant <b>guide signposts</b>. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
+    '<p>Tap <b>Train</b> to watch the policy arrows learn, then tap <b>Test</b>!</p>',
+  );
+}
+
+const rlTitle = (lv) => (isEn() && HERD_RL_EN[lv.id] ? HERD_RL_EN[lv.id][0] : lv.title);
+const rlHint = (lv) => (isEn() && HERD_RL_EN[lv.id] ? HERD_RL_EN[lv.id][1] : lv.hint);
 
 // Grid chars: '.' grass, 'S' start, 'G' barn with herd (goal), '#' rock wall, 'M' mud, 'W' wolf hazard
 // Every level has a battery limit (steps) and maxMud (0 = must arrive spotless; 1 = tight-battery trade-off where
@@ -368,7 +382,9 @@ export class RLGame {
       const step = Math.max(1, Math.ceil(tiles.length / 4));
       for (let i = 0; i < tiles.length; i += step) this.spawnPopup(tiles[i].x, tiles[i].y, text, kind, big);
     } else if (key === 'eps') {
-      const lbl = val <= 0.15 ? 'Curiosità bassa' : val <= 0.45 ? 'Curiosità media' : 'Curiosità alta';
+      const lbl = val <= 0.15 ? tr('Curiosità bassa', 'Low curiosity')
+        : val <= 0.45 ? tr('Curiosità media', 'Medium curiosity')
+        : tr('Curiosità alta', 'High curiosity');
       this.auraPulse = { radius: this.curiosityRadius(val), label: lbl, t0: performance.now(), dur: 1350 };
       this.ensureFxLoop();
     }
@@ -476,7 +492,7 @@ export class RLGame {
           this.batteryDead = true;
           const last = res.path[res.path.length - 1];
           if (!this.failMarks.some((m) => m.x === last.x && m.y === last.y)) this.failMarks.push({ x: last.x, y: last.y });
-          this.spawnPopup(last.x, last.y, '✕ Batteria!', 'bad', true);
+          this.spawnPopup(last.x, last.y, tr('✕ Batteria!', '✕ Battery!'), 'bad', true);
         }
         if (res.pass) {
           const replay = this.st.passed.includes(this.lv.id);
@@ -503,19 +519,19 @@ export class RLGame {
         this.muddy = true;
         if (this.mudCount > maxMud) {
           if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
-          this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `✕ ${this.params.mud}` : '✕ Fango!', 'bad', true);
+          this.spawnPopup(pos.x, pos.y, this.params.mud < 0 ? `✕ ${this.params.mud}` : tr('✕ Fango!', '✕ Mud!'), 'bad', true);
         } else {
-          this.spawnPopup(pos.x, pos.y, '-2 lavaggio', 'amber', true);
+          this.spawnPopup(pos.x, pos.y, tr('-2 lavaggio', '-2 wash'), 'amber', true);
         }
       }
       if (ch === 'W') {
         this.wolfCaught = true;
         if (!this.failMarks.some((m) => m.x === pos.x && m.y === pos.y)) this.failMarks.push({ x: pos.x, y: pos.y });
-        this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `✕ ${this.params.wolf}` : '✕ Lupo!', 'bad', true);
+        this.spawnPopup(pos.x, pos.y, this.params.wolf < 0 ? `✕ ${this.params.wolf}` : tr('✕ Lupo!', '✕ Wolf!'), 'bad', true);
       }
       if (ch === 'G') {
         if (this.mudCount > maxMud) {
-          this.spawnPopup(pos.x, pos.y, '✕ Sporco!', 'bad', true);
+          this.spawnPopup(pos.x, pos.y, tr('✕ Sporco!', '✕ Muddy!'), 'bad', true);
         } else {
           this.delivered = true;
           this.spawnPopup(pos.x, pos.y, '+20', 'good', true);
@@ -754,20 +770,22 @@ export class RLGame {
     if (!box) return;
     const lv = this.lv;
     if (!this.testRes) {
-      const tInfo = lv.treats > 0 ? ` · Segnali ${this.treats.length}/${lv.treats}` : '';
-      box.innerHTML = `<div class="o-hint"><span>Episodi: ${this.agent.episodes}${tInfo}</span><span class="rl-hint-sub">${lv.hint}</span></div>`;
+      const tInfo = lv.treats > 0 ? ` · ${tr('Segnali', 'Signposts')} ${this.treats.length}/${lv.treats}` : '';
+      box.innerHTML = `<div class="o-hint"><span>${tr('Episodi:', 'Episodes:')} ${this.agent.episodes}${tInfo}</span><span class="rl-hint-sub">${rlHint(lv)}</span></div>`;
     } else {
       const r = this.testRes;
       const msg = r.pass
         ? (r.washFee > 0
-          ? `All'ovile con ${r.battery - r.steps} batteria! (-${r.washFee} lavaggio)`
-          : r.stars === 3 ? `Percorso ottimo: all'ovile in ${r.steps} passi!` : `All'ovile in ${r.steps} passi (minimo: ${r.opt})!`)
-        : r.wolfHit ? '<b style="color:#c93f32">✕</b> Il lupo ha preso la pecora! Aumenta la penalità lupo.'
-          : r.batteryDead ? `<b style="color:#c93f32">✕</b> Batteria scarica (${r.steps}/${r.battery})! Accorcia il giro o riduci Fango.`
+          ? tr(`All'ovile con ${r.battery - r.steps} batteria! (-${r.washFee} lavaggio)`, `Reached the barn with ${r.battery - r.steps} battery left! (-${r.washFee} wash)`)
+          : r.stars === 3
+            ? tr(`Percorso ottimo: all'ovile in ${r.steps} passi!`, `Optimal path: reached the barn in ${r.steps} steps!`)
+            : tr(`All'ovile in ${r.steps} passi (minimo: ${r.opt})!`, `Reached the barn in ${r.steps} steps (best: ${r.opt})!`))
+        : r.wolfHit ? `<b style="color:#c93f32">✕</b> ${tr('Il lupo ha preso la pecora! Aumenta la penalità lupo.', 'The wolf caught the sheep! Increase the wolf penalty.')}`
+          : r.batteryDead ? `<b style="color:#c93f32">✕</b> ${tr(`Batteria scarica (${r.steps}/${r.battery})! Accorcia il giro o riduci Fango.`, `Out of battery (${r.steps}/${r.battery})! Shorten the path or lower Mud penalty.`)}`
             : r.tooMuddy ? ((lv.maxMud || 0) === 0
-              ? '<b style="color:#c93f32">✕</b> Arrivato sporco di fango! Aumenta la penalità fango.'
-              : `<b style="color:#c93f32">✕</b> Troppo fango (${r.mudHits} caselle)! Alza un po' la penalità fango.`)
-              : '<b style="color:#c93f32">✕</b> Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.';
+              ? `<b style="color:#c93f32">✕</b> ${tr('Arrivato sporco di fango! Aumenta la penalità fango.', 'Arrived muddy! Increase the mud penalty.')}`
+              : `<b style="color:#c93f32">✕</b> ${tr(`Troppo fango (${r.mudHits} caselle)! Alza un po' la penalità fango.`, `Too much mud (${r.mudHits} tiles)! Raise the mud penalty a bit.`)}`)
+              : `<b style="color:#c93f32">✕</b> ${tr('Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.', 'Did not reach the barn: train more or raise curiosity.')}`;
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
@@ -786,22 +804,22 @@ export class RLGame {
       '</div></div>';
 
     this.mount.innerHTML =
-      `<div class="rl-stage"><div class="rl-head"><b>${lv.title}</b>` +
-      `<span class="rl-batt" id="rl-batt" title="Batteria robot"><span class="rl-batt-shell"><span class="rl-batt-fill" id="rl-batt-fill"></span></span><span id="rl-batt-txt">${lv.battery}/${lv.battery}</span></span>` +
-      `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? 'Frecce: SI' : 'Frecce: NO'}</button></div>` +
-      `<div class="rl-guide">1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano all'ovile · 3. Premi <b>Prova</b></div>` +
+      `<div class="rl-stage"><div class="rl-head"><b>${rlTitle(lv)}</b>` +
+      `<span class="rl-batt" id="rl-batt" title="${tr('Batteria robot', 'Robot battery')}"><span class="rl-batt-shell"><span class="rl-batt-fill" id="rl-batt-fill"></span></span><span id="rl-batt-txt">${lv.battery}/${lv.battery}</span></span>` +
+      `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? tr('Frecce: SI', 'Arrows: ON') : tr('Frecce: NO', 'Arrows: OFF')}</button></div>` +
+      `<div class="rl-guide">${tr('1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano all\'ovile · 3. Premi <b>Prova</b>', '1. Set penalties & curiosity · 2. Tap <b>Train</b> until arrows lead to the barn · 3. Tap <b>Test</b>')}</div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
-      pills('mud', 'Fango', [[0, '0'], [-2, '-2'], [-6, '-6']]) +
-      pills('wolf', 'Lupo', [[0, '0'], [-5, '-5'], [-18, '-18']]) +
-      pills('eps', 'Curiosità', [[0.1, 'Bassa'], [0.35, 'Media'], [0.7, 'Alta']]) +
+      pills('mud', tr('Fango', 'Mud'), [[0, '0'], [-2, '-2'], [-6, '-6']]) +
+      pills('wolf', tr('Lupo', 'Wolf'), [[0, '0'], [-5, '-5'], [-18, '-18']]) +
+      pills('eps', tr('Curiosità', 'Curiosity'), [[0.1, tr('Bassa', 'Low')], [0.35, tr('Media', 'Med')], [0.7, tr('Alta', 'High')]]) +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="rl-status"></div>` +
       `<div class="s-actions rl-actions">` +
-      `<button class="btn rl-reset-btn" id="rl-reset" aria-label="Azzera IA" title="Azzera IA">${spriteImgHTML('u_restart', 22, 22)}</button>` +
-      `<button class="btn olive big" id="rl-train">Addestra ×5</button>` +
-      `<button class="btn primary big" id="rl-test">Prova</button>` +
-      `<button class="btn big" id="rl-next" disabled>Avanti</button>` +
+      `<button class="btn rl-reset-btn" id="rl-reset" aria-label="${tr('Azzera IA', 'Reset AI')}" title="${tr('Azzera IA', 'Reset AI')}">${spriteImgHTML('u_restart', 22, 22)}</button>` +
+      `<button class="btn olive big" id="rl-train">${tr('Addestra ×5', 'Train ×5')}</button>` +
+      `<button class="btn primary big" id="rl-test">${tr('Prova', 'Test')}</button>` +
+      `<button class="btn big" id="rl-next" disabled>${tr('Avanti', 'Next')}</button>` +
       '</div></div>';
 
     this.canvas = this.mount.querySelector('#rl-canvas');
@@ -820,7 +838,7 @@ export class RLGame {
     }));
     this.mount.querySelector('#rl-qtoggle').addEventListener('click', () => {
       this.showQ = !this.showQ;
-      this.mount.querySelector('#rl-qtoggle').textContent = this.showQ ? 'Frecce: SI' : 'Frecce: NO';
+      this.mount.querySelector('#rl-qtoggle').textContent = this.showQ ? tr('Frecce: SI', 'Arrows: ON') : tr('Frecce: NO', 'Arrows: OFF');
       this.draw();
     });
     this.mount.querySelector('#rl-reset').addEventListener('click', () => this.resetBrain());

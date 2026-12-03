@@ -3,6 +3,8 @@
 // noise: multiplier on the natural spread of this farmer's harvest.
 // TODO(Dominik): check names, questions and add Matese crops or animals the students would enjoy.
 
+import { isEn, FARMERS_EN } from '../i18n.js';
+
 export const FARMERS = [
   {
     id: 'mele', person: 'Gennaro', role: 'frutticoltore', face: '👨‍🌾',
@@ -55,5 +57,6 @@ export const FARMERS = [
   },
 ];
 
-export const xLabel = (f) => `${f.x} ${f.xIcon || f.unit}`;
-export const yLabel = (f) => `${f.y} ${f.yIcon || f.unit}`;
+export const farmerView = (f) => (isEn() && FARMERS_EN[f.id] ? { ...f, ...FARMERS_EN[f.id] } : f);
+export const xLabel = (f) => { const fv = farmerView(f); return `${fv.x} ${f.xIcon || f.unit}`; };
+export const yLabel = (f) => { const fv = farmerView(f); return `${fv.y} ${f.yIcon || f.unit}`; };

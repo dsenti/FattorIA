@@ -8,17 +8,49 @@ import { fitPixelCanvas } from '../pixel.js';
 import { withPixels, blit, size, onSpritesReady, spriteImgHTML } from '../weighing/sprites.js';
 import { ORCHARD_LEVELS, makeEndlessLevel } from './levels.js';
 import { makeDataset, evaluate, evaluateTrainTest, bestScore, starsFor, payFor, clipToSquare, lineHandles, pieceKey, levelOpen } from './model.js';
+import { tr, isEn, ORCHARD_LEVELS_EN } from '../i18n.js';
 
 const MARGIN = 14;
 const HIT = 24;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => 1 - (1 - t) ** 3;
 
+const ORCHARD_HINTS_EN = {
+  meta: 'Drag a straight fence between trees and goats.',
+  storto: 'Your fence can also be slanted.',
+  ripido: 'One rebel goat does not change the best boundary.',
+  angolo: 'Use two straight fences to close off a corner.',
+  striscia: 'Two parallel fences protect the middle strip.',
+  cuneo: 'Two angled fences and a few stray intruders.',
+  vento: 'Some mistakes are unavoidable: think about the test set!',
+  scacchi: 'Two crossing fences split the field into four zones.',
+  isola: 'New! Pick the round fence to enclose an island.',
+  anello: 'A round fence can trap the goats inside!',
+  due_isole: 'Use two round fences for two separate islands.',
+  misto: 'Combine a straight fence and a round fence!',
+};
+const orchardTitle = (lv) => {
+  if (!isEn()) return lv.title;
+  if (lv.endless) return lv.title.replace(/^Infinito/, 'Endless');
+  return ORCHARD_LEVELS_EN[lv.id] || lv.title;
+};
+const orchardHint = (lv) => {
+  if (!isEn()) return lv.hint;
+  if (lv.endless) return 'Check the sample carefully and place your fences!';
+  return ORCHARD_HINTS_EN[lv.id] || lv.hint;
+};
+
 export function helpHTML() {
-  return '<h2>Il frutteto</h2>' +
+  return tr(
+    '<h2>Il frutteto</h2>' +
     '<p>Le capre vogliono la frutta! Trascina sul prato per mettere un recinto dritto (o tondo nei livelli avanzati). Puoi spostare i pallini gialli per sistemarlo con calma, senza cronometro.</p>' +
     '<p>Le zone verdi sono protette per gli alberi, quelle rosse restano alle capre. Quando tocchi <b>Blocca recinti</b> arrivano nuovi alberi e capre del <b>test</b>!</p>' +
-    '<p>Il recinto è un <b>confine di decisione</b> <em>(decision boundary)</em>: divide lo spazio in zone, una per tipo.</p>';
+    '<p>Il recinto è un <b>confine di decisione</b> <em>(decision boundary)</em>: divide lo spazio in zone, una per tipo.</p>',
+    '<h2>The Orchard</h2>' +
+    '<p>The goats want the fruit! Drag across the meadow to place a straight fence (or a round fence in later levels). Drag the yellow handles to adjust it carefully, with no timer.</p>' +
+    '<p>Green zones protect the trees, red zones belong to the goats. When you tap <b>Lock</b>, unseen <b>test</b> trees and goats appear!</p>' +
+    '<p>Each fence is a <b>decision boundary</b>: it splits space into zones, one for each class.</p>',
+  );
 }
 
 export class OrchardGame {
@@ -67,7 +99,7 @@ export class OrchardGame {
   }
 
   hide() { this.active = false; cancelAnimationFrame(this.raf); }
-  refresh() { this.renderBar(); }
+  refresh() { this.renderBar(); if (this.lv) this.renderResult(); }
   reset() { this.li = 0; this.endlessN = 0; this.train = null; this.test = null; }
 
   firstUnpassed() {
@@ -508,7 +540,7 @@ export class OrchardGame {
   renderBar() {
     if (!this.lv) return;
     this.el.levelNo.textContent = this.endlessN > 0 ? `∞ #${this.endlessN}` : `${this.li + 1}/${ORCHARD_LEVELS.length}`;
-    this.el.title.textContent = this.lv.title;
+    this.el.title.textContent = orchardTitle(this.lv);
     let f = '';
     for (let i = 0; i < this.lv.fences; i++) f += `<span class="o-fence${i < this.fences.length ? ' used' : ''}">${spriteImgHTML('u_fence', 22, 22)}</span>`;
     this.el.fences.innerHTML = f;
@@ -526,7 +558,7 @@ export class OrchardGame {
     const last = !this.lv.endless && this.li === ORCHARD_LEVELS.length - 1;
     const passed = this.lv.endless ? !!(this.outcome && this.outcome.pass) : (this.lab.passed.includes(this.lv.id) || this.unlockAll);
     this.el.next.disabled = !passed;
-    this.el.next.textContent = last ? 'Modalità infinita' : 'Avanti';
+    this.el.next.textContent = last ? tr('Modalità infinita', 'Endless mode') : tr('Avanti', 'Next');
     this.el.next.classList.toggle('ready', !!(this.outcome && this.outcome.pass));
   }
 
@@ -534,7 +566,7 @@ export class OrchardGame {
     const R = this.el.result;
     if (!this.outcome) {
       const live = this.fences.length ? evaluate(this.train, this.fences) : null;
-      const pct = live ? `${Math.round(live.score * 100)}% sul campione` : this.lv.hint;
+      const pct = live ? tr(`${Math.round(live.score * 100)}% sul campione`, `${Math.round(live.score * 100)}% on sample`) : orchardHint(this.lv);
       R.innerHTML = `<div class="o-hint"><span>${pct}</span></div>`;
       return;
     }
@@ -544,14 +576,14 @@ export class OrchardGame {
     const stars = [0, 1, 2].map((i) => `<span class="o-star${i < o.stars ? ' on' : ''}"></span>`).join('');
     R.innerHTML =
       `<div class="o-score"><span class="o-lbl">Test</span><div class="o-sbar"><span style="width:${tePct}%" class="${o.pass ? 'pass' : 'fail'}"></span><i style="left:${Math.round(this.lv.pass * 100)}%"></i></div><b>${tePct}%</b></div>` +
-      `<div class="o-row"><span class="o-sub">Campione ${trPct}%</span><span class="o-stars">${stars}</span>` +
+      `<div class="o-row"><span class="o-sub">${tr('Campione', 'Sample')} ${trPct}%</span><span class="o-stars">${stars}</span>` +
       `${o.coins ? `<b class="o-coins">+${o.coins} ${spriteImgHTML('u_coin', 18, 18)}</b>` : ''}` +
       `<span class="o-mark">${spriteImgHTML(o.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>`;
   }
 
   openLevels() {
     const allDone = ORCHARD_LEVELS.every((l) => this.lab.passed.includes(l.id)) || this.unlockAll;
-    this.app.openSheet('Il frutteto', (body) => {
+    this.app.openSheet(tr('Il frutteto', 'The Orchard'), (body) => {
       let html = '<div class="s-levels-grid">';
       ORCHARD_LEVELS.forEach((lv, i) => {
         const open = levelOpen(this.lab, i, ORCHARD_LEVELS, this.unlockAll);
@@ -559,11 +591,11 @@ export class OrchardGame {
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < st ? ' on' : ''}"></span>`).join('');
         const tag = lv.tools.includes('circle') ? '◯' : '▮'.repeat(lv.fences);
         html += `<button class="btn s-lv${this.endlessN === 0 && i === this.li ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lv.title}</span><span class="o-lv-f">${tag}</span>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${orchardTitle(lv)}</span><span class="o-lv-f">${tag}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       html += `<button class="btn s-lv${this.endlessN > 0 ? ' on' : ''}${allDone ? '' : ' closed'}" data-endless="1" ${allDone ? '' : 'disabled'}>` +
-        `<span class="s-lv-no">∞</span><span class="s-lv-t">Infinito</span><span class="o-lv-f">Record ${this.lab.endlessBest || 0}</span>` +
+        `<span class="s-lv-no">∞</span><span class="s-lv-t">${tr('Infinito', 'Endless')}</span><span class="o-lv-f">${tr('Record', 'Best')} ${this.lab.endlessBest || 0}</span>` +
         `<span class="s-lv-b">${allDone ? '' : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       body.innerHTML = html + '</div>';
       body.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { this.app.closeSheet(); this.load(Number(b.dataset.i)); }));
