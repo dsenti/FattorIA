@@ -432,9 +432,7 @@ async function daySummary() {
   const avg = state.dayFarmers ? state.dayCoins / state.dayFarmers : 0;
   const tip = state.levels.scanner + state.levels.belt + state.levels.truck === 0
     ? 'Consiglio: nel negozio 🛒 puoi migliorare scanner, scarico e camion.'
-    : state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS && !state.sort.unlocked
-      ? 'Hai la chiave per Lo smistamento! Inserisci il codice della lezione sulla mappa 🗺️ oppure decora La mia valle nel negozio 🛒.'
-      : 'Dati migliori, macchine nuove o decorazioni per La mia valle? Nel negozio 🛒 decidi tu.';
+    : 'Dati migliori, macchine nuove o decorazioni per La mia valle? Nel negozio 🛒 decidi tu.';
   const html =
     `<h2>🌅 Giornata finita!</h2><p>Giorno ${state.day}: ecco com'è andata.</p>` +
     '<div class="stat-grid">' +
@@ -610,23 +608,17 @@ function flushKeyCelebrations() {
 }
 
 function checkKeyUnlocks(silent = false) {
-  let changed = false;
-  for (let i = 0; i < CONFIG.COURSE_ORDER.length - 1; i++) {
-    const cur = CONFIG.COURSE_ORDER[i];
-    const next = CONFIG.COURSE_ORDER[i + 1];
-    if (!state.keys.includes(next) && stationCompleted(cur)) {
-      const wasUnlocked = STATIONS[next].isUnlocked();
-      state.keys.push(next);
-      // Passing all 4 rounds of La piazza automatically unlocks La pesatura!
-      if (next === 'weigh') state.weighUnlocked = true;
-      changed = true;
-      if (!silent && !wasUnlocked && !pendingKeys.includes(next)) {
-        pendingKeys.push(next);
-      }
-    }
-  }
-  if (changed) {
+  // Only completing all 4 rounds of La piazza awards the automatic Golden Key & unlocks La pesatura.
+  // All later stations (Lo smistamento, Il frutteto, Il pascolo, La radura, Il bosco) unlock strictly
+  // via the lecture passcodes given by the teacher (never an automatic mid-game key popup).
+  if (!state.keys.includes('weigh') && stationCompleted('quiz')) {
+    const wasUnlocked = STATIONS.weigh.isUnlocked();
+    state.keys.push('weigh');
+    state.weighUnlocked = true;
     saveState(state);
+    if (!silent && !wasUnlocked && !pendingKeys.includes('weigh')) {
+      pendingKeys.push('weigh');
+    }
     if (!$('#screen-map').hidden) renderMap();
     flushKeyCelebrations();
   }
@@ -635,13 +627,16 @@ function checkKeyUnlocks(silent = false) {
 function askPasscode(id) {
   const st = STATIONS[id];
   const expected = String(CONFIG.LECTURE_CODES[id] || '').trim().toUpperCase();
+  const hint = id === 'weigh'
+    ? 'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:'
+    : 'Inserisci il <b>codice della lezione</b> dato dal prof per aprire questo lucchetto:';
   return new Promise((resolve) => {
     const m = $('#modal');
     $('#modal-body').innerHTML =
       '<div class="key-celebrate">' +
-        `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${KEY_SVG_BIG}</div>` +
-        '<h2>Nuova stazione!</h2>' +
-        `<p>Hai la chiave d'oro! Inserisci il <b>codice della lezione ${st.lectureNo}</b> per aprire il lucchetto:</p>` +
+        `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${BIG_LOCK_SVG}</div>` +
+        '<h2>Stazione bloccata</h2>' +
+        `<p>${hint}</p>` +
       '</div>' +
       '<form class="code-form" id="code-form">' +
         '<input class="code-input" id="code-input" type="text" placeholder="CODICE" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">' +
@@ -730,19 +725,16 @@ function renderMap() {
   for (const id of Object.keys(STATIONS)) {
     const st = STATIONS[id];
     const open = isStationOpen(id);
-    const hasKey = state.keys.includes(id);
     const el = $(st.placeSel);
     const bigLock = $(st.bigLockSel);
     el.classList.toggle('locked', !open);
     el.classList.toggle('buyable', !open);
     $(st.lockSel).innerHTML = '';
     if (bigLock) {
-      bigLock.innerHTML = open ? '' : hasKey ? BIG_KEY_LOCK_SVG : BIG_LOCK_SVG;
-      bigLock.classList.toggle('key-ready', !open && hasKey);
+      bigLock.innerHTML = open ? '' : BIG_LOCK_SVG;
+      bigLock.classList.remove('key-ready');
     }
-    el.setAttribute('aria-label', open ? st.title
-      : hasKey ? `Stazione pronta: inserisci il codice della lezione ${st.lectureNo}`
-        : 'Stazione bloccata');
+    el.setAttribute('aria-label', open ? st.title : 'Stazione bloccata: inserisci il codice della lezione');
   }
 
   // the valley picture: day or dusk, with the places that are open
@@ -773,14 +765,6 @@ async function openStation(id) {
   const st = STATIONS[id];
   if (!st) return;
   if (!isStationOpen(id)) {
-    if (!state.keys.includes(id)) {
-      if (id === 'weigh') {
-        toast('Completa tutti e 4 i giri de La piazza per aprire questo lucchetto!', 3200);
-      } else {
-        toast('Questa stazione è ancora chiusa! Completa la stazione precedente per conquistare la chiave.', 3200);
-      }
-      return;
-    }
     const ok = await askPasscode(id);
     if (!ok) return;
     st.markUnlocked();

@@ -1127,4 +1127,62 @@ canvas.admin-vcan {
 .admin-vname { font-size: 11px; line-height: 1.15; font-weight: 700; }
 .admin-vcost { font-size: 10.5px; opacity: 0.72; }
 
+/* Teacher admin tabs & Beamer-safe Lecture Passcode cards */
+.admin-tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-tab {
+  min-height: 44px; font-size: 15px; background: var(--cream); color: var(--ink);
+}
+.admin-tab[aria-pressed="true"] {
+  background: #3e6d7d; color: #fff;
+  transform: translateY(var(--u));
+  box-shadow: var(--frame), inset 0 calc(2.5 * var(--u)) 0 0 rgba(16, 36, 46, 0.36);
+}
+.admin-hide-all { flex: none; min-height: 34px; padding: 0 12px; font-size: 13px; }
+.admin-code-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px; margin-top: 8px;
+}
+.admin-code-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  padding: 12px; text-align: left; background: #fff; color: var(--ink);
+  min-height: 118px;
+}
+.admin-code-card.open {
+  background: #fff9e6;
+  box-shadow: var(--frame), inset 0 0 0 2px #c9932c;
+}
+.admin-code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.admin-code-lec {
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700;
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;
+  background: #3e6d7d; color: #fff; padding: 2px 7px;
+}
+.admin-code-action {
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700;
+  font-size: 12px; opacity: 0.72;
+}
+.admin-code-title {
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700;
+  font-size: 18px; line-height: 1.15; margin-top: 2px;
+}
+.admin-code-note {
+  font-size: 12.5px; line-height: 1.3; opacity: 0.8; font-weight: 400;
+}
+.admin-code-box {
+  margin-top: auto; padding: 10px 8px; text-align: center;
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700;
+  font-size: 18px; letter-spacing: 0.16em;
+  background: var(--cream); color: #6e7b82; box-shadow: var(--frame);
+}
+.admin-code-box.revealed {
+  background: var(--gold); color: var(--ink);
+  font-size: 28px; letter-spacing: 0.18em; padding: 12px 8px;
+}
+
+
 

@@ -42,22 +42,42 @@
     <section class="admin-dash" id="admin-dash-view" hidden>
       <div class="banner" id="admin-dash-banner" hidden></div>
 
-      <div class="admin-stats" id="admin-stats">
-        <div class="stat"><b id="st-players">0</b><span>giocatori</span></div>
-        <div class="stat"><b id="st-total">0</b><span>monete guadagnate</span></div>
-        <div class="stat"><b id="st-valley">0</b><span>oggetti valle</span></div>
+      <div class="admin-tabs" role="tablist" aria-label="Sezioni docente">
+        <button class="btn admin-tab" type="button" role="tab" data-admin-tab="ranking" aria-selected="true" aria-pressed="true">🏆 Classifica</button>
+        <button class="btn admin-tab" type="button" role="tab" data-admin-tab="codes" aria-selected="false" aria-pressed="false">🔑 Codici lezione</button>
       </div>
 
-      <div class="admin-toolbar">
-        <input class="acc-input admin-search" id="admin-search" type="search" placeholder="Cerca nome animale…" autocomplete="off">
-      </div>
-
-      <div class="admin-panel">
-        <div class="admin-list-head">
-          <h2>Classifica (per monete guadagnate in tutto)</h2>
-          <span class="admin-count" id="admin-count"></span>
+      <!-- Tab 1: Detailed Ranking & Player Editor -->
+      <div id="admin-tab-ranking">
+        <div class="admin-stats" id="admin-stats">
+          <div class="stat"><b id="st-players">0</b><span>giocatori</span></div>
+          <div class="stat"><b id="st-total">0</b><span>monete guadagnate</span></div>
+          <div class="stat"><b id="st-valley">0</b><span>oggetti valle</span></div>
         </div>
-        <div id="admin-list">Caricamento…</div>
+
+        <div class="admin-toolbar">
+          <input class="acc-input admin-search" id="admin-search" type="search" placeholder="Cerca nome animale…" autocomplete="off">
+        </div>
+
+        <div class="admin-panel">
+          <div class="admin-list-head">
+            <h2>Classifica (per monete guadagnate in tutto)</h2>
+            <span class="admin-count" id="admin-count"></span>
+          </div>
+          <div id="admin-list">Caricamento…</div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Beamer-safe Lecture Passcodes (hidden until clicked!) -->
+      <div id="admin-tab-codes" hidden>
+        <div class="admin-panel">
+          <div class="admin-list-head">
+            <h2>Codici di sblocco per lezione</h2>
+            <button class="btn admin-hide-all" type="button" id="admin-hide-codes">Nascondi tutti</button>
+          </div>
+          <p class="admin-note">Tutti i codici sono nascosti per sicurezza sullo schermo. Tocca una stazione per mostrare il codice alla classe sul proiettore, poi toccala di nuovo per nasconderlo.</p>
+          <div class="admin-code-grid" id="admin-codes-list"></div>
+        </div>
       </div>
     </section>
   </main>

@@ -1,5 +1,6 @@
 // FattorIA Teacher Admin Website: password-protected detailed ranking sorted by totalEarned,
 // with live coin add/subtract (wallet + total rule) and 20-item valley achievement editor.
+import { CONFIG } from './config.js';
 import {
   isOnline, LOCAL_PREVIEW_ADMIN_PASS, applyCoinAdjustment,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer,
@@ -13,12 +14,23 @@ const COIN_SVG =
   '<rect x="11" y="7.5" width="2" height="9" fill="#b87d1a"/>' +
   '</svg>';
 
+const LECTURE_STATIONS = [
+  { id: 'weigh',  lecture: 2, title: 'La pesatura',    note: 'Regressione lineare · si sblocca anche completando La piazza' },
+  { id: 'sort',   lecture: 3, title: 'Lo smistamento', note: 'Alberi decisionali e sensori' },
+  { id: 'lab',    lecture: 4, title: 'Il frutteto',    note: 'Confini di decisione e overfitting' },
+  { id: 'herd',   lecture: 5, title: 'Il pascolo',     note: 'Dataset bilanciati e robot pastore (RL)' },
+  { id: 'flock',  lecture: 6, title: 'La radura',      note: 'Assi, gruppi e anomalie nel gregge' },
+  { id: 'forest', lecture: 7, title: 'Il bosco',       note: 'Classificazione k-NN dei funghi' },
+];
+
 const $ = (sel) => document.querySelector(sel);
 const VALLEY_BY_ID = Object.fromEntries(VALLEY_ITEMS.map((it) => [it.id, it]));
 const SESSION_KEY = 'fattoria.adminPass.session';
 
 let adminPass = '';
 let allPlayers = [];
+let activeTab = 'ranking';
+const revealedCodes = new Set();
 
 function toast(msg, ms = 2600) {
   const t = $('#admin-toast');
@@ -40,6 +52,46 @@ function showModeBanner(el) {
     'Vedi <code>SUPABASE_SETUP.md</code> per attivare la classifica online.';
 }
 
+function renderLectureCodes() {
+  const box = $('#admin-codes-list');
+  if (!box) return;
+  box.innerHTML = LECTURE_STATIONS.map((st) => {
+    const code = String(CONFIG.LECTURE_CODES[st.id] || '').trim().toUpperCase();
+    const shown = revealedCodes.has(st.id);
+    return `<button type="button" class="btn admin-code-card${shown ? ' open' : ''}" data-code-id="${st.id}" aria-expanded="${shown}">` +
+      '<div class="admin-code-head">' +
+        `<span class="admin-code-lec">Lezione ${st.lecture}</span>` +
+        `<span class="admin-code-action">${shown ? 'Nascondi' : 'Mostra codice'}</span>` +
+      '</div>' +
+      `<div class="admin-code-title">${st.title}</div>` +
+      `<div class="admin-code-note">${st.note}</div>` +
+      `<div class="admin-code-box${shown ? ' revealed' : ''}">${shown ? code : '• • • • • •'}</div>` +
+    '</button>';
+  }).join('');
+
+  box.querySelectorAll('[data-code-id]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.codeId;
+      if (revealedCodes.has(id)) revealedCodes.delete(id);
+      else revealedCodes.add(id);
+      renderLectureCodes();
+    });
+  });
+}
+
+function switchAdminTab(tab) {
+  activeTab = tab === 'codes' ? 'codes' : 'ranking';
+  if (activeTab !== 'codes') revealedCodes.clear();
+  $('#admin-tab-ranking').hidden = activeTab !== 'ranking';
+  $('#admin-tab-codes').hidden = activeTab !== 'codes';
+  document.querySelectorAll('[data-admin-tab]').forEach((b) => {
+    const on = b.dataset.adminTab === activeTab;
+    b.setAttribute('aria-selected', String(on));
+    b.setAttribute('aria-pressed', String(on));
+  });
+  if (activeTab === 'codes') renderLectureCodes();
+}
+
 function setAuthed(ok) {
   $('#admin-login-view').hidden = ok;
   $('#admin-dash-view').hidden = !ok;
@@ -48,6 +100,12 @@ function setAuthed(ok) {
   $('#admin-sub').textContent = ok
     ? (isOnline() ? 'Classifica online attiva' : 'Anteprima locale')
     : 'Area docente';
+  if (!ok) {
+    revealedCodes.clear();
+    switchAdminTab('ranking');
+  } else {
+    renderLectureCodes();
+  }
   showModeBanner($('#admin-mode-banner'));
   showModeBanner($('#admin-dash-banner'));
 }
@@ -295,6 +353,14 @@ $('#admin-logout').addEventListener('click', () => {
 });
 
 $('#admin-search').addEventListener('input', () => renderDashboard());
+
+document.querySelectorAll('[data-admin-tab]').forEach((b) => {
+  b.addEventListener('click', () => switchAdminTab(b.dataset.adminTab));
+});
+$('#admin-hide-codes').addEventListener('click', () => {
+  revealedCodes.clear();
+  renderLectureCodes();
+});
 
 // Restore admin session if still open in this tab
 async function bootAdmin() {
