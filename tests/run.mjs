@@ -860,17 +860,22 @@ test('progression: levels require passing every previous level (unless unlocked 
   assert.equal(Q.levelOpen(qst, 1, ROUNDS, false), true);
 });
 
-test('replays: passing an already-completed level awards 0 coins (no coin farming on Cerca/Prova)', () => {
+test('replays: passing an already-completed level awards 0 coins in stations 3-6, while La piazza pays 1 coin per right answer (80% to pass)', () => {
   assert.equal(CONFIG.ORCHARD.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.HERD.REPLAY_FACTOR, 0);
-  assert.equal(CONFIG.QUIZ.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.FLOCK.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.FOREST.REPLAY_FACTOR, 0);
+  assert.equal(CONFIG.QUIZ.PASS, 8, 'La piazza requires 80% (8/10) to advance');
+  assert.equal(CONFIG.QUIZ.REPLAY_FACTOR, 1, 'La piazza pays on replays too');
+  assert.equal(Q.starsFor(7), 0, '7/10 does not pass');
+  assert.equal(Q.starsFor(8), 1, '8/10 (80%) passes with 1 star');
+  assert.equal(Q.starsFor(9), 2, '9/10 passes with 2 stars');
+  assert.equal(Q.starsFor(10), 3, '10/10 passes with 3 stars');
+  assert.equal(Q.payFor(7, false), 7, '1 coin per right answer even under pass mark');
+  assert.equal(Q.payFor(10, true), 10, '1 coin per right answer even on replays');
   assert.ok(O.payFor(ORCHARD_LEVELS[0], 1, 1, false) > 0, 'orchard first pass pays');
   assert.equal(O.payFor(ORCHARD_LEVELS[0], 1, 1, true), 0, 'orchard replay pays 0');
   assert.ok(O.payFor({ ...ORCHARD_LEVELS[0], endless: true }, 1, 1, true) > 0, 'orchard endless still pays');
-  assert.ok(Q.payFor(10, false) > 0, 'quiz first pass pays');
-  assert.equal(Q.payFor(10, true), 0, 'quiz replay pays 0');
 });
 
 test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.js caches every JS file', () => {
@@ -901,7 +906,9 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
   assert.ok(read('js/orchard/game.js').includes('confine di decisione</b> <em>(decision boundary)</em>'), 'orchard key term');
   const sw = read('sw.js');
   for (const f of allJs) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
-  for (const f of ['assets/ui/alpine.png', 'assets/ui/orchard.png', 'assets/ui/cobbles.png']) assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
+  for (const f of ['assets/ui/alpine.png', 'assets/ui/orchard.png', 'assets/ui/cobbles.png', 'assets/ui/piazza-1.png', 'assets/ui/piazza-2.png', 'assets/ui/piazza-3.png', 'assets/ui/piazza-4.png']) {
+    assert.ok(sw.includes(`'${f}'`), `sw.js FILES misses ${f}`);
+  }
 });
 
 test('la mia valle + lecture passcodes: 20 escalating valley items, valid keys/codes, and clean save sanitization', () => {

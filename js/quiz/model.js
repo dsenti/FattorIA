@@ -54,11 +54,10 @@ export function score(cards, answers) {
   return { right, best, missed };
 }
 
-export const starsFor = (right, n = CONFIG.QUIZ.CARDS) => (right >= n ? 3 : right >= n - 2 ? 2 : right >= CONFIG.QUIZ.PASS ? 1 : 0);
+export const starsFor = (right, n = CONFIG.QUIZ.CARDS) => (right >= n ? 3 : right >= n - 1 ? 2 : right >= CONFIG.QUIZ.PASS ? 1 : 0);
 
-export function payFor(right, replay) {
-  if (right < CONFIG.QUIZ.PASS) return 0;
-  return replay ? Math.round(right * CONFIG.QUIZ.REPLAY_FACTOR) : right;
+export function payFor(right) {
+  return Math.max(0, right);
 }
 
 export function levelOpen(st, i, levels, unlockAll = false) {

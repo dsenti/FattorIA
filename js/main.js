@@ -275,17 +275,32 @@ const KEY_SVG_BIG =
   '<path d="M33 35 L52 54" stroke="#fff4c4" stroke-width="2.5" stroke-linecap="round"/>' +
   '</svg>';
 
-const KEY_SVG_SM =
-  '<svg class="coin-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-  '<circle cx="8.5" cy="9" r="5" fill="#f5ca63" stroke="#22313a" stroke-width="2.2"/>' +
-  '<circle cx="8.5" cy="9" r="1.8" fill="#fbf7ef"/>' +
-  '<path d="M12.5 12.5 L21 21 L18.5 23 L16 20.5 L14.5 22 L12.5 20 L14 18.5 L10.5 15 Z" fill="#f5ca63" stroke="#22313a" stroke-width="2" stroke-linejoin="round"/>' +
+const BIG_LOCK_SVG =
+  '<svg class="biglock-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">' +
+  '<path d="M20 28 V20 C20 12 25 8 32 8 C39 8 44 12 44 20 V28" stroke="#22313a" stroke-width="9" stroke-linecap="round"/>' +
+  '<path d="M20 28 V20 C20 12 25 8 32 8 C39 8 44 12 44 20 V28" stroke="#c8d4dc" stroke-width="4" stroke-linecap="round"/>' +
+  '<rect x="11" y="26" width="42" height="32" rx="6" fill="#546670" stroke="#22313a" stroke-width="4"/>' +
+  '<rect x="15" y="30" width="34" height="5" rx="2" fill="#8296a1"/>' +
+  '<rect x="15" y="50" width="34" height="4" rx="2" fill="#3a4952"/>' +
+  '<circle cx="32" cy="40" r="4.5" fill="#22313a"/>' +
+  '<path d="M29.5 42 L34.5 42 L35.5 50 L28.5 50 Z" fill="#22313a"/>' +
   '</svg>';
+
+const BIG_KEY_LOCK_SVG =
+  '<svg class="biglock-svg gold" viewBox="0 0 64 64" fill="none" aria-hidden="true">' +
+  '<path d="M20 28 V20 C20 12 25 8 32 8 C39 8 44 12 44 20 V28" stroke="#22313a" stroke-width="9" stroke-linecap="round"/>' +
+  '<path d="M20 28 V20 C20 12 25 8 32 8 C39 8 44 12 44 20 V28" stroke="#fff0b3" stroke-width="4" stroke-linecap="round"/>' +
+  '<rect x="11" y="26" width="42" height="32" rx="6" fill="#f5ca63" stroke="#22313a" stroke-width="4"/>' +
+  '<rect x="15" y="30" width="34" height="5" rx="2" fill="#fff4c4"/>' +
+  '<rect x="15" y="50" width="34" height="4" rx="2" fill="#c99732"/>' +
+  '<circle cx="32" cy="40" r="4.5" fill="#22313a"/>' +
+  '<path d="M29.5 42 L34.5 42 L35.5 50 L28.5 50 Z" fill="#22313a"/>' +
+  '</svg><span class="biglock-code">CODICE</span>';
 
 const STATIONS = {
   weigh: {
     title: 'La pesatura', prevTitle: 'La piazza',
-    placeSel: '#place-weigh', lockSel: '#place-weigh-lock', screen: 'screen-weigh', lectureNo: 2,
+    placeSel: '#place-weigh', lockSel: '#place-weigh-lock', bigLockSel: '#place-weigh-biglock', screen: 'screen-weigh', lectureNo: 2,
     pitch: 'Gli agricoltori della valle vogliono una retta per prevedere il raccolto dai dati dello scanner.',
     help: () => showHelp(),
     seenHelp: () => state.seenHelp, markSeenHelp: () => { state.seenHelp = true; },
@@ -293,7 +308,7 @@ const STATIONS = {
   },
   sort: {
     title: 'Lo smistamento', prevTitle: 'La pesatura',
-    placeSel: '#place-sort', lockSel: '#place-sort-lock', screen: 'screen-sort', lectureNo: 3,
+    placeSel: '#place-sort', lockSel: '#place-sort-lock', bigLockSel: '#place-sort-biglock', screen: 'screen-sort', lectureNo: 3,
     pitch: 'Qui il raccolto si divide automaticamente nei camion giusti costruendo regole passo dopo passo.',
     help: () => showSortHelp(),
     seenHelp: () => state.sort.seenHelp, markSeenHelp: () => { state.sort.seenHelp = true; },
@@ -301,7 +316,7 @@ const STATIONS = {
   },
   lab: {
     title: 'Il frutteto', prevTitle: 'Lo smistamento',
-    placeSel: '#place-lab', lockSel: '#place-lab-lock', screen: 'screen-lab', lectureNo: 4,
+    placeSel: '#place-lab', lockSel: '#place-lab-lock', bigLockSel: '#place-lab-biglock', screen: 'screen-lab', lectureNo: 4,
     pitch: 'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.',
     help: () => showLabHelp(),
     seenHelp: () => state.lab.seenHelp, markSeenHelp: () => { state.lab.seenHelp = true; },
@@ -309,7 +324,7 @@ const STATIONS = {
   },
   herd: {
     title: 'Il pascolo', prevTitle: 'Il frutteto',
-    placeSel: '#place-barn', lockSel: '#place-barn-lock', screen: 'screen-herd', lectureNo: 5,
+    placeSel: '#place-barn', lockSel: '#place-barn-lock', bigLockSel: '#place-barn-biglock', screen: 'screen-herd', lectureNo: 5,
     pitch: 'Due sfide al pascolo: scegli i dati giusti e guida il robot pastore!',
     help: () => showHerdHelp(),
     seenHelp: () => state.herd.seenHelp, markSeenHelp: () => { state.herd.seenHelp = true; },
@@ -317,7 +332,7 @@ const STATIONS = {
   },
   flock: {
     title: 'La radura', prevTitle: 'Il pascolo',
-    placeSel: '#place-flock', lockSel: '#place-flock-lock', screen: 'screen-flock', lectureNo: 6,
+    placeSel: '#place-flock', lockSel: '#place-flock-lock', bigLockSel: '#place-flock-biglock', screen: 'screen-flock', lectureNo: 6,
     pitch: 'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi!',
     help: () => showFlockHelp(),
     seenHelp: () => state.flock.seenHelp, markSeenHelp: () => { state.flock.seenHelp = true; },
@@ -325,7 +340,7 @@ const STATIONS = {
   },
   forest: {
     title: 'Il bosco', prevTitle: 'La radura',
-    placeSel: '#place-forest', lockSel: '#place-forest-lock', screen: 'screen-forest', lectureNo: 7,
+    placeSel: '#place-forest', lockSel: '#place-forest-lock', bigLockSel: '#place-forest-biglock', screen: 'screen-forest', lectureNo: 7,
     pitch: 'La guida dei funghi del Matese: usa gli assi migliori e il numero giusto di vicini!',
     help: () => showForestHelp(),
     seenHelp: () => state.forest.seenHelp, markSeenHelp: () => { state.forest.seenHelp = true; },
@@ -353,23 +368,38 @@ function stationCompleted(id) {
 const pendingKeys = [];
 let keyWaitTimer = 0;
 
-function celebrateKey(targetId) {
+async function celebrateKey(targetId) {
   const st = STATIONS[targetId];
-  if (!st) return Promise.resolve();
-  return modal(
-    '<div class="key-celebrate">' +
-      '<div class="key-stage" aria-hidden="true">' +
-        '<div class="key-glow"></div>' +
-        '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
-        '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
-        KEY_SVG_BIG +
-      '</div>' +
-      '<h2>Chiave conquistata!</h2>' +
-      `<p>Ottimo lavoro! Hai trovato la chiave d'oro per <b>${st.title}</b>!</p>` +
-      `<p>Torna sulla mappa e inserisci il <b>codice della lezione ${st.lectureNo}</b> per aprire il cancello.</p>` +
-    '</div>',
-    [{ label: 'Fantastico!', value: 'ok', cls: 'primary' }],
-  );
+  if (!st) return;
+  const autoOpen = targetId === 'weigh';
+  const bodyHTML = autoOpen
+    ? '<div class="key-celebrate">' +
+        '<div class="key-stage" aria-hidden="true">' +
+          '<div class="key-glow"></div>' +
+          '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
+          '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
+          KEY_SVG_BIG +
+        '</div>' +
+        '<h2>Chiave conquistata!</h2>' +
+        `<p>Ottimo lavoro! Hai superato tutti e 4 i giri de La piazza e hai sbloccato <b>${st.title}</b>!</p>` +
+        '<p>Torna sulla mappa: il lucchetto si è aperto e la stazione è pronta per te.</p>' +
+      '</div>'
+    : '<div class="key-celebrate">' +
+        '<div class="key-stage" aria-hidden="true">' +
+          '<div class="key-glow"></div>' +
+          '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
+          '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
+          KEY_SVG_BIG +
+        '</div>' +
+        '<h2>Chiave conquistata!</h2>' +
+        '<p>Ottimo lavoro! Hai trovato la chiave d\'oro per la prossima stazione!</p>' +
+        `<p>Torna sulla mappa, tocca il lucchetto dorato e inserisci il <b>codice della lezione ${st.lectureNo}</b>.</p>` +
+      '</div>';
+  const btns = autoOpen
+    ? [{ label: 'Vai alla mappa', value: 'map', cls: 'primary' }, { label: 'Resta qui', value: 'stay' }]
+    : [{ label: 'Fantastico!', value: 'ok', cls: 'primary' }];
+  const choice = await modal(bodyHTML, btns);
+  if (choice === 'map') showScreen('screen-map');
 }
 
 function flushKeyCelebrations() {
@@ -395,9 +425,12 @@ function checkKeyUnlocks(silent = false) {
     const cur = CONFIG.COURSE_ORDER[i];
     const next = CONFIG.COURSE_ORDER[i + 1];
     if (!state.keys.includes(next) && stationCompleted(cur)) {
+      const wasUnlocked = STATIONS[next].isUnlocked();
       state.keys.push(next);
+      // Passing all 4 rounds of La piazza automatically unlocks La pesatura!
+      if (next === 'weigh') state.weighUnlocked = true;
       changed = true;
-      if (!silent && !STATIONS[next].isUnlocked() && !pendingKeys.includes(next)) {
+      if (!silent && !wasUnlocked && !pendingKeys.includes(next)) {
         pendingKeys.push(next);
       }
     }
@@ -417,9 +450,8 @@ function askPasscode(id) {
     $('#modal-body').innerHTML =
       '<div class="key-celebrate">' +
         `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${KEY_SVG_BIG}</div>` +
-        `<h2>${st.title}</h2>` +
-        `<p>${st.pitch}</p>` +
-        `<p>Hai la chiave d'oro! Inserisci il <b>codice della lezione ${st.lectureNo}</b>:</p>` +
+        '<h2>Nuova stazione!</h2>' +
+        `<p>Hai la chiave d'oro! Inserisci il <b>codice della lezione ${st.lectureNo}</b> per aprire il lucchetto:</p>` +
       '</div>' +
       '<form class="code-form" id="code-form">' +
         '<input class="code-input" id="code-input" type="text" placeholder="CODICE" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">' +
@@ -510,12 +542,17 @@ function renderMap() {
     const open = isStationOpen(id);
     const hasKey = state.keys.includes(id);
     const el = $(st.placeSel);
+    const bigLock = $(st.bigLockSel);
     el.classList.toggle('locked', !open);
     el.classList.toggle('buyable', !open);
-    $(st.lockSel).innerHTML = open ? '' : hasKey ? `${KEY_SVG_SM} Chiave · Codice` : `Dopo: ${st.prevTitle}`;
+    $(st.lockSel).innerHTML = '';
+    if (bigLock) {
+      bigLock.innerHTML = open ? '' : hasKey ? BIG_KEY_LOCK_SVG : BIG_LOCK_SVG;
+      bigLock.classList.toggle('key-ready', !open && hasKey);
+    }
     el.setAttribute('aria-label', open ? st.title
-      : hasKey ? `${st.title}, hai la chiave: inserisci il codice della lezione ${st.lectureNo}`
-        : `${st.title}, completa prima ${st.prevTitle}`);
+      : hasKey ? `Stazione pronta: inserisci il codice della lezione ${st.lectureNo}`
+        : 'Stazione bloccata');
   }
 
   // the valley picture: day or dusk, with the places that are open
@@ -547,10 +584,10 @@ async function openStation(id) {
   if (!st) return;
   if (!isStationOpen(id)) {
     if (!state.keys.includes(id)) {
-      if (id === 'sort' && state.farmersServed < CONFIG.WEIGH_KEY_FARMERS) {
-        toast(`Servi almeno ${CONFIG.WEIGH_KEY_FARMERS} agricoltori a La pesatura (${state.farmersServed}/${CONFIG.WEIGH_KEY_FARMERS}) per conquistare la chiave!`, 3400);
+      if (id === 'weigh') {
+        toast('Completa tutti e 4 i giri de La piazza per aprire questo lucchetto!', 3200);
       } else {
-        toast(`Completa prima ${st.prevTitle} per conquistare la chiave d'oro!`, 3200);
+        toast('Questa stazione è ancora chiusa! Completa la stazione precedente per conquistare la chiave.', 3200);
       }
       return;
     }
@@ -585,7 +622,7 @@ function showHelp() {
     '<p>Gli agricoltori della valle vogliono una regola per prevedere una cosa da un\'altra.</p>' +
     '<ol>' +
     '<li><b>Tocca il camion 🚚.</b> L\'agricoltore porta una cassetta sul nastro. Lo scanner misura ogni pezzo: ogni misura è un dato <em>(data)</em>, un puntino nel grafico. Quando il camion è vuoto, riparte da solo.</li>' +
-    '<li><b>Muovi i cursori</b> pendenza <em>(slope)</em> e intercetta <em>(intercept)</em> finché la retta passa vicino ai puntini. Oppure, in Impostazioni ⚙️, scegli <b>Trascina la retta</b> e sposta i due pallini alle sue estremità.</li>' +
+    '<li><b>Trascina la retta 👆</b> spostando con il dito i due pallini alle sue estremità finché la retta passa vicino ai puntini.</li>' +
     '<li><b>Blocca la retta 🔒.</b> L\'agricoltore la prova sul suo raccolto intero. Più piccolo è l\'errore <em>(error)</em>, più monete ti dà (fino a 10 🪙).</li>' +
     '</ol>' +
     '<p>Attenzione: lo scanner a volte sbaglia. Con le monete puoi migliorarlo.</p>',
@@ -845,38 +882,10 @@ function openSettings() {
     body.innerHTML =
       `<div class="settings-row">Il tuo nome nel gioco:<br><b>${formatName(state.name)}</b>` +
       '<button class="btn" id="set-name">Cambia nome</button></div>' +
-      '<div class="settings-row"><b>Come muovi la retta</b>' +
-      '<div class="choice-row" role="radiogroup" aria-label="Come muovi la retta">' +
-      `<button class="btn choice" data-mode="sliders" role="radio" aria-checked="${state.lineMode !== 'drag'}">🎚️ Cursori (pendenza e intercetta)</button>` +
-      `<button class="btn choice" data-mode="drag" role="radio" aria-checked="${state.lineMode === 'drag'}">👆 Trascina la retta</button>` +
-      '</div></div>' +
-      '<div class="settings-row"><b>Modalità test (temporanea)</b><br>' +
-      'Sblocca subito tutti i luoghi sulla mappa e tutti i livelli per provare ogni opzione liberamente.' +
-      `<button class="btn ${state.testMode ? 'primary' : ''}" id="set-test">${state.testMode ? 'Modalità test: ATTIVA ✔' : 'Attiva modalità test'}</button></div>` +
       '<div class="settings-row">I progressi restano solo su questo telefono (o computer). ' +
       'Nella classifica vanno solo il nome del gioco e il punteggio: niente nome vero, niente email.</div>' +
       '<div class="settings-row">Ricomincia da zero: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0, e le stazioni si chiudono di nuovo.' +
       '<button class="btn danger" id="set-reset">Ricomincia</button></div>';
-    body.querySelectorAll('.choice[data-mode]').forEach((b) => b.addEventListener('click', () => {
-      state.lineMode = b.dataset.mode;
-      state.lineModeSet = true;
-      save();
-      body.querySelectorAll('.choice[data-mode]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-      game.applyLineMode();
-    }));
-    body.querySelector('#set-test').addEventListener('click', () => {
-      state.testMode = !state.testMode;
-      save();
-      renderMap();
-      labGame.refresh();
-      herdGame.refresh();
-      quizGame.refresh();
-      flockGame.refresh();
-      forestGame.refresh();
-      closeSheet();
-      openSettings();
-      toast(state.testMode ? 'Modalità test attiva: tutto sbloccato!' : 'Modalità test spenta.');
-    });
     body.querySelector('#set-name').addEventListener('click', async () => {
       const nm = await pickName(true);
       if (nm) { state.name = nm; save(); pushScore(); renderMap(); closeSheet(); openSettings(); }
@@ -888,7 +897,7 @@ function openSettings() {
       ]);
       if (!ok) return;
       pendingKeys.length = 0;
-      const keep = { playerId: state.playerId, name: state.name, lineMode: state.lineMode, lineModeSet: state.lineModeSet, testMode: state.testMode };
+      const keep = { playerId: state.playerId, name: state.name, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG };
       clearState();
       state = { ...defaultState(), ...keep };
       save();
@@ -968,12 +977,17 @@ document.addEventListener('touchmove', (e) => {
   if (e.touches && e.touches.length > 1) e.preventDefault();
 }, { passive: false });
 
-if (new URLSearchParams(location.search).has('debug')) {
+const IS_DEBUG = new URLSearchParams(location.search).has('debug');
+if (IS_DEBUG) {
   state.testMode = true;
   window.fattoriaDebug = {
     game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
     getState: () => state, save, renderMap, openStation, testKeyModal: (id = 'weigh') => celebrateKey(id),
   };
+  installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } });
+} else if (state.testMode) {
+  state.testMode = false;
+  saveState(state);
 }
 
 async function boot() {
@@ -987,7 +1001,6 @@ async function boot() {
   pushScore();
 }
 boot();
-installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } }); // TODO(Dominik): remove before the course
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // When a new version takes over (after a push), reload once so the whole new set of files runs.

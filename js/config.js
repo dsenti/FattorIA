@@ -205,8 +205,8 @@ export const CONFIG = {
   },
 
   // La piazza: IA o no? (lesson 1), open from the start. Untimed, 4 rounds of 10 cards;
-  // PASS right answers pass; coins = right answers on first completion (replays can improve stars without extra coins).
-  QUIZ: { CARDS: 10, PASS: 6, REPLAY_FACTOR: 0 },
+  // PASS right answers (80%) advance to the next round; every right answer earns 1 coin (even on replays).
+  QUIZ: { CARDS: 10, PASS: 8, REPLAY_FACTOR: 1 },
   // La radura: Part 1 of the Forest duo (Feature Axes, Groups & Sheep Outliers).
   // Completing La radura unlocks Il bosco (Part 2: KNN Mushrooms) right next door!
   FLOCK: { UNLOCK_COST: 400, REPLAY_FACTOR: 0 },

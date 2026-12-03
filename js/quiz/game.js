@@ -5,6 +5,7 @@
 // own pace and tap Avanti. Mistakes are reviewed at the end, and discovered machines fill the
 // collectible Catalogo delle macchine.
 import { spriteImgHTML, portrait, onSpritesReady } from '../weighing/sprites.js';
+import { CONFIG } from '../config.js';
 import { CARDS, ROUNDS, VILLAGERS, CHOICES } from './cards.js';
 import { drawRound, score, starsFor, payFor, levelOpen } from './model.js';
 
@@ -14,7 +15,7 @@ export function helpHTML() {
   return '<h2>La piazza: IA o no?</h2>' +
     '<p>È giorno di mercato in paese: gli abitanti mostrano le loro macchine nuove. Leggi con calma, senza fretta!</p>' +
     '<p><b>IA</b>: ha imparato da esempi (dati) a riconoscere, prevedere o generare. <b>Non IA</b>: segue regole fisse scritte da una persona. Nel giro 3 scopri anche chi <b>raccoglie dati</b> utili all\'IA.</p>' +
-    '<p>Dopo ogni risposta leggi il perché e tocca <b>Avanti</b>. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>';
+    '<p>Ogni risposta giusta vale <b>1 moneta</b>. Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>';
 }
 
 export class QuizGame {
@@ -77,6 +78,7 @@ export class QuizGame {
     this.ci = 0;
     this.combo = 0;
     this.phase = 'card';
+    this.el.stage.dataset.piazza = String(i + 1);
     this.el.levelNo.textContent = `${i + 1}/${ROUNDS.length}`;
     this.el.whyNextWrap.hidden = true;
     this.el.result.hidden = true;
@@ -122,7 +124,7 @@ export class QuizGame {
       `<div class="q-vill">${vImg ? `<img class="px q-vill-img" src="${vImg}" alt="">` : ''}` +
       `<div class="q-vill-say"><div class="q-vill-who">${v.name} <span>· ${v.role}</span></div>` +
       `<div class="q-vill-quote">“${c.quote}”</div></div></div>` +
-      `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 96, 96)}</div>` +
+      `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 84, 84)}</div>` +
       `<div class="q-title">${c.title}</div>` +
       '<div class="q-why" hidden></div></div>';
     this.card = this.el.stage.querySelector('#q-card');
@@ -147,6 +149,8 @@ export class QuizGame {
       this.app.save();
       this.renderCatalogBtn();
     }
+    // Every correct answer immediately earns 1 coin, even on repeated rounds.
+    if (ok) this.app.earn({ coins: 1 });
 
     const card = this.card;
     card.style.transform = '';
@@ -156,8 +160,9 @@ export class QuizGame {
     const why = card.querySelector('.q-why');
     why.hidden = false;
     const wrongNote = !ok && saidChoice ? `<div class="q-said">Hai scelto: ${saidChoice.label}</div>` : '';
+    const coinPop = ok ? `<span class="q-coin-pop">+1 ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
     why.innerHTML =
-      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightChoice.label}</b></span>` +
+      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightChoice.label}</b>${coinPop}</span>` +
       `${wrongNote}<div class="q-why-txt">${c.why}</div>`;
 
     this.el.actions.hidden = true;
@@ -184,7 +189,6 @@ export class QuizGame {
       if (!replay) this.st.passed.push(this.round.id);
       this.st.stars[this.round.id] = Math.max(this.st.stars[this.round.id] || 0, stars);
       this.app.save();
-      if (coins > 0) this.app.earn({ coins });
     }
     const st = [0, 1, 2].map((i) => `<span class="o-star big${i < stars ? ' on' : ''}"></span>`).join('');
     const reviewHTML = missed.length === 0
@@ -204,7 +208,9 @@ export class QuizGame {
       `${coins ? `<div class="o-coins q-endcoins">+${coins} ${spriteImgHTML('u_coin', 22, 22)}</div>` : ''}` +
       `<div class="q-best">serie migliore ×${best}</div></div>${reviewHTML}</div>`;
 
-    this.el.prompt.textContent = stars > 0 ? 'Giro completato!' : 'Riprova: servono almeno 6 risposte giuste.';
+    this.el.prompt.textContent = stars > 0
+      ? 'Giro completato!'
+      : `Riprova: servono almeno ${CONFIG.QUIZ.PASS} risposte giuste (80%).`;
     this.el.actions.hidden = true;
     this.el.whyNextWrap.hidden = true;
     this.el.result.hidden = false;
