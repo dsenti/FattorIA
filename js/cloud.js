@@ -62,17 +62,22 @@ function cleanValley(arr) {
 
 // ------------------------------------------------------------------ Supabase HTTP helpers
 async function sbFetch(path, { method = 'GET', body = null, timeoutMs = 8000 } = {}) {
-  const base = CONFIG.SUPABASE_URL.replace(/\/+$/, '');
+  const base = CONFIG.SUPABASE_URL.replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+  const key = String(CONFIG.SUPABASE_ANON_KEY || '').trim();
+  const headers = {
+    apikey: key,
+    'Content-Type': 'application/json',
+  };
+  // Legacy JWT anon keys (eyJ...) use Bearer auth; new sb_publishable_ keys use apikey only.
+  if (key.split('.').length === 3) {
+    headers.Authorization = `Bearer ${key}`;
+  }
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
   try {
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: {
-        apikey: CONFIG.SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: body !== null ? JSON.stringify(body) : undefined,
       signal: ctrl ? ctrl.signal : undefined,
     });
@@ -137,7 +142,7 @@ export async function registerAccount(state, pin, { storage } = {}) {
   const label = formatName(state.name);
   const key = nameKeyFromName(state.name);
 
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('register_player', {
       p_id: state.playerId,
       p_emoji: state.name.e,
@@ -179,7 +184,7 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
   if (!key) return { ok: false, error: 'Scrivi o scegli il tuo nome animale.' };
   if (!isValidPin(cleanPin)) return { ok: false, error: 'Il codice deve essere di 4 cifre.' };
 
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
   }
 
@@ -202,7 +207,7 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
 export async function syncAccount(state, { storage } = {}) {
   if (!state || !state.name || !state.accountSynced) return { ok: false, skipped: true };
 
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('sync_player', {
       p_id: state.playerId,
       p_state: state,
@@ -249,7 +254,7 @@ export async function syncAccount(state, { storage } = {}) {
 
 export async function fetchRanking(myNameKey = '', { storage } = {}) {
   const meKey = normalizeNameKey(myNameKey);
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     const res = await sbFetch(
       '/rest/v1/board?select=emoji,noun,adj,number,name_label,name_key,coins,total_coins,valley,updated_at&order=total_coins.desc,coins.desc&limit=100',
     );
@@ -291,7 +296,7 @@ export async function fetchRegisteredNames({ storage } = {}) {
 // ------------------------------------------------------------------ Teacher Admin API
 
 export async function adminListPlayers(pass, { storage } = {}) {
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
   }
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
@@ -318,7 +323,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
   const cleanT = Math.max(0, Math.round(Number(totalEarned) || 0));
   const cleanV = cleanValley(valley);
 
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('admin_update_player', {
       p_pass: String(pass ?? ''),
       p_id: playerId,
@@ -345,7 +350,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
 }
 
 export async function adminDeletePlayer(pass, playerId, { storage } = {}) {
-  if (isOnline()) {
+  if (isOnline() && !storage) {
     return sbRpc('admin_delete_player', { p_pass: String(pass ?? ''), p_id: playerId });
   }
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {

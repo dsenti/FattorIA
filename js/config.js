@@ -228,9 +228,9 @@ export const CONFIG = {
   WEIGH_KEY_FARMERS: 5,
 
   // ---------------------------------------------------------------- leaderboard
-  // Leave empty to use the local stub. See SUPABASE_SETUP.md.
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  // Connected to Supabase for live accounts, cloud sync, ranking & admin. See SUPABASE_SETUP.md.
+  SUPABASE_URL: 'https://ssrtbuqxkmkgaugigxcy.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_H-yGv0RE1LuM38mSBPacfw_1BngZ_M5',
   // Minimum farmers served before a player appears on the "most precise" board.
   MIN_FARMERS_FOR_PRECISION: 5,
 };
