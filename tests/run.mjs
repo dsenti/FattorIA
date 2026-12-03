@@ -59,16 +59,23 @@ test('shop costs: each track 55, total 165', () => {
 
 test('every name combination formats, with gender agreement', () => {
   for (const a of ADJECTIVES) assert.equal(a.length, 2);
-  for (const n of NOUNS) assert.ok(n.g === 'm' || n.g === 'f');
+  for (const n of NOUNS) { assert.ok(n.g === 'm' || n.g === 'f'); assert.ok(typeof n.e === 'string' && n.e.length > 0); }
+  assert.equal(EMOJIS.length, NOUNS.length, '1-to-1 emoji per noun');
   const nouns = new Set(NOUNS.map((n) => n.w));
   assert.equal(nouns.size, NOUNS.length, 'no duplicate nouns');
-  for (let e = 0; e < EMOJIS.length; e++) for (let n = 0; n < NOUNS.length; n++) for (let a = 0; a < ADJECTIVES.length; a++) {
-    const s = formatName({ e, n, a, num: 42 });
-    assert.ok(s.length > 5);
+  const emojis = new Set(EMOJIS);
+  assert.equal(emojis.size, EMOJIS.length, 'no duplicate emojis');
+  for (let n = 0; n < NOUNS.length; n++) for (let a = 0; a < ADJECTIVES.length; a++) {
+    const s = formatName({ e: n, n, a, num: 42 });
+    assert.ok(s.startsWith(NOUNS[n].e + ' ' + NOUNS[n].w + ' '));
   }
   assert.equal(formatName({ e: 0, n: NOUNS.findIndex((x) => x.w === 'Mucca'), a: 0, num: 27 }), '🐄 Mucca Coraggiosa 27');
   assert.equal(formatName({ e: 16, n: NOUNS.findIndex((x) => x.w === 'Trattore'), a: 0, num: 27 }), '🚜 Trattore Coraggioso 27');
-  for (let i = 0; i < 200; i++) { const c = nameChoices(3); assert.equal(c.length, 3); c.forEach((x) => assert.ok(isValidName(x))); }
+  for (let i = 0; i < 200; i++) {
+    const c = nameChoices(3);
+    assert.equal(c.length, 3);
+    c.forEach((x) => { assert.ok(isValidName(x)); assert.equal(x.e, x.n, 'emoji index always matches noun index'); });
+  }
   assert.ok(!isValidName({ e: 0, n: 0, a: 0, num: 9 }));
   assert.ok(!isValidName({ e: EMOJIS.length, n: 0, a: 0, num: 10 }));
 });

@@ -1,58 +1,44 @@
-// Leaderboard names: emoji + noun + adjective + 2-digit number, picked from curated lists.
-// Names are stored (locally and online) ONLY as list indices, never as text.
-// IMPORTANT: never reorder or delete entries once the online leaderboard is live
-// (stored indices would change meaning). Append new entries at the end only, and
-// update the range checks in SUPABASE_SETUP.md.
-//
-// Curation rules: nouns are farm animals, crops and tools; adjectives are positive or funny.
-// Words with a common insulting or double meaning in Italian slang are deliberately left out
-// (e.g. vacca, maiale, asino, oca, capra, pollo, gallina, coniglio, patata, cetriolo, fico,
-// pera, uccello, passera, carciofo, bufala). Every noun works with every adjective.
+// Leaderboard names: matching emoji + animal/vehicle noun + adjective + 2-digit number.
+// Names are stored (locally and online) as list indices.
+// Every noun has its own exact matching emoji (animals and vehicles only; indices 0..29 fit
+// Supabase check constraints emoji 0..30 and noun 0..60).
+// Curation rules: positive or funny adjectives; Italian slang/double-meaning words avoided.
 
-export const EMOJIS = [
-  '🐄', '🐓', '🐝', '🐞', '🦊', '🐺', '🐴', '🐿️', '🌰', '🍎',
-  '🥕', '🍇', '🎃', '🫒', '🌻', '🌾', '🚜', '🍓', '🦉', '🌽',
-];
-
-// g: 'm' (maschile) or 'f' (femminile)
+// { w: Italian word, g: 'm' (maschile) or 'f' (femminile), e: matching emoji }
 export const NOUNS = [
-  { w: 'Mucca', g: 'f' },
-  { w: 'Carota', g: 'f' },
-  { w: 'Castagna', g: 'f' },
-  { w: 'Oliva', g: 'f' },
-  { w: 'Ape', g: 'f' },
-  { w: 'Coccinella', g: 'f' },
-  { w: 'Rondine', g: 'f' },
-  { w: 'Aquila', g: 'f' },
-  { w: 'Volpe', g: 'f' },
-  { w: 'Nocciola', g: 'f' },
-  { w: 'Spiga', g: 'f' },
-  { w: 'Fragola', g: 'f' },
-  { w: 'Vanga', g: 'f' },
-  { w: 'Carriola', g: 'f' },
-  { w: 'Mela', g: 'f' },
-  { w: 'Lucciola', g: 'f' },
-  { w: 'Ghianda', g: 'f' },
-  { w: 'Trattore', g: 'm' },
-  { w: 'Girasole', g: 'm' },
-  { w: 'Pomodoro', g: 'm' },
-  { w: 'Lupo', g: 'm' },
-  { w: 'Falco', g: 'm' },
-  { w: 'Cavallo', g: 'm' },
-  { w: 'Toro', g: 'm' },
-  { w: 'Riccio', g: 'm' },
-  { w: 'Scoiattolo', g: 'm' },
-  { w: 'Capriolo', g: 'm' },
-  { w: 'Grappolo', g: 'm' },
-  { w: 'Ulivo', g: 'm' },
-  { w: 'Rastrello', g: 'm' },
-  { w: 'Fagiolo', g: 'm' },
-  { w: 'Basilico', g: 'm' },
-  { w: 'Castagno', g: 'm' },
-  { w: 'Mirtillo', g: 'm' },
-  { w: 'Aratro', g: 'm' },
-  { w: 'Covone', g: 'm' },
+  { w: 'Mucca', g: 'f', e: '🐄' },
+  { w: 'Volpe', g: 'f', e: '🦊' },
+  { w: 'Lupo', g: 'm', e: '🐺' },
+  { w: 'Cavallo', g: 'm', e: '🐴' },
+  { w: 'Ape', g: 'f', e: '🐝' },
+  { w: 'Coccinella', g: 'f', e: '🐞' },
+  { w: 'Gufo', g: 'm', e: '🦉' },
+  { w: 'Aquila', g: 'f', e: '🦅' },
+  { w: 'Scoiattolo', g: 'm', e: '🐿️' },
+  { w: 'Riccio', g: 'm', e: '🦔' },
+  { w: 'Cervo', g: 'm', e: '🦌' },
+  { w: 'Pecora', g: 'f', e: '🐑' },
+  { w: 'Orso', g: 'm', e: '🐻' },
+  { w: 'Leone', g: 'm', e: '🦁' },
+  { w: 'Tigre', g: 'f', e: '🐯' },
+  { w: 'Delfino', g: 'm', e: '🐬' },
+  { w: 'Trattore', g: 'm', e: '🚜' },
+  { w: 'Treno', g: 'm', e: '🚂' },
+  { w: 'Bicicletta', g: 'f', e: '🚲' },
+  { w: 'Razzo', g: 'm', e: '🚀' },
+  { w: 'Elicottero', g: 'm', e: '🚁' },
+  { w: 'Barca', g: 'f', e: '⛵' },
+  { w: 'Aereo', g: 'm', e: '✈️' },
+  { w: 'Camion', g: 'm', e: '🚚' },
+  { w: 'Autobus', g: 'm', e: '🚌' },
+  { w: 'Nave', g: 'f', e: '🚢' },
+  { w: 'Panda', g: 'm', e: '🐼' },
+  { w: 'Pinguino', g: 'm', e: '🐧' },
+  { w: 'Tartaruga', g: 'f', e: '🐢' },
+  { w: 'Farfalla', g: 'f', e: '🦋' },
 ];
+
+export const EMOJIS = NOUNS.map((n) => n.e);
 
 // [maschile, femminile]
 export const ADJECTIVES = [
@@ -100,9 +86,10 @@ export const NUMBER_MAX = 99;
 const randInt = (n) => Math.floor(Math.random() * n);
 
 export function randomName() {
+  const idx = randInt(NOUNS.length);
   return {
-    e: randInt(EMOJIS.length),
-    n: randInt(NOUNS.length),
+    e: idx,
+    n: idx,
     a: randInt(ADJECTIVES.length),
     num: NUMBER_MIN + randInt(NUMBER_MAX - NUMBER_MIN + 1),
   };
@@ -133,5 +120,5 @@ export function formatName(nm) {
   if (!isValidName(nm)) return '';
   const noun = NOUNS[nm.n];
   const adj = ADJECTIVES[nm.a][noun.g === 'f' ? 1 : 0];
-  return `${EMOJIS[nm.e]} ${noun.w} ${adj} ${nm.num}`;
+  return `${noun.e} ${noun.w} ${adj} ${nm.num}`;
 }

@@ -262,7 +262,7 @@ export function sanitize(raw) {
   return {
     version: 1,
     playerId: typeof raw.playerId === 'string' && raw.playerId.length >= 32 ? raw.playerId : d.playerId,
-    name: isValidName(raw.name) ? raw.name : null,
+    name: isValidName(raw.name) ? { ...raw.name, e: raw.name.n } : null,
     coins: num(raw.coins, 0) + refund,
     totalEarned: num(raw.totalEarned, 0),
     farmersServed: num(raw.farmersServed, 0),
