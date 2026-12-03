@@ -23,9 +23,23 @@ import * as Q from '../js/quiz/model.js';
 import { flockComplete } from '../js/forest/flock.js';
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
 import { VALLEY_ITEMS } from '../js/valley.js';
+import {
+  isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
+  registerAccount, loginAccount, syncAccount, fetchRanking,
+  adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
+} from '../js/cloud.js';
 
 let passed = 0;
-const test = (name, fn) => { fn(); passed++; console.log('ok  ', name); };
+const pending = [];
+const test = (name, fn) => {
+  const r = fn();
+  if (r && typeof r.then === 'function') {
+    pending.push(r.then(() => { passed++; console.log('ok  ', name); }));
+  } else {
+    passed++;
+    console.log('ok  ', name);
+  }
+};
 
 test('per-level arrays have 11 entries', () => {
   for (const k of ['BELT_BOXES', 'TRUCK_CRATES', 'SCANNER_NOISE', 'SCANNER_GLITCH']) assert.equal(CONFIG[k].length, CONFIG.MAX_LEVEL + 1, k);
@@ -944,5 +958,74 @@ test('la mia valle + lecture passcodes: 20 escalating valley items, valid keys/c
   assert.deepEqual(cleaned.valley, ['girasoli', 'drone', 'satellite']);
 });
 
+test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarned sorting, and admin edits', async () => {
+  assert.ok(isValidPin('0000') && isValidPin('4821') && !isValidPin('123') && !isValidPin('12a4'));
+  const nm1 = { e: 0, n: NOUNS.findIndex((x) => x.w === 'Mucca'), a: 0, num: 27 };
+  const nm2 = { e: 16, n: NOUNS.findIndex((x) => x.w === 'Trattore'), a: 0, num: 44 };
+  assert.equal(nameKeyFromName(nm1), 'mucca coraggiosa 27');
+  assert.equal(normalizeNameKey('🐄  Mucca   Coraggiosa 27 '), 'mucca coraggiosa 27');
+
+  // Exact coin adjustment rule
+  assert.deepEqual(applyCoinAdjustment(50, 200, 30), { coins: 80, totalEarned: 230 }, 'add increases both wallet and total');
+  assert.deepEqual(applyCoinAdjustment(50, 200, -30), { coins: 20, totalEarned: 170 }, 'subtract lowers both when wallet >= amt');
+  assert.deepEqual(applyCoinAdjustment(20, 200, -50), { coins: 0, totalEarned: 150 }, 'subtract clamps wallet at 0 and still subtracts from total');
+  assert.deepEqual(applyCoinAdjustment(0, 40, -100), { coins: 0, totalEarned: 0 }, 'subtract clamps both at 0');
+
+  // In-memory storage adapter for local cloud tests
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+
+  const p1 = { playerId: '11111111-1111-4111-8111-111111111111', name: nm1, coins: 10, totalEarned: 500, farmersServed: 6, valley: ['girasoli', 'mulino'], accountSynced: true, adminRev: 0 };
+  const p2 = { playerId: '22222222-2222-4222-8222-222222222222', name: nm2, coins: 300, totalEarned: 300, farmersServed: 4, valley: ['anatre'], accountSynced: true, adminRev: 0 };
+
+  assert.equal((await registerAccount(p1, '12', { storage })).ok, false, 'short PIN rejected');
+  assert.equal((await registerAccount(p1, '1234', { storage })).ok, true, 'p1 registered');
+  assert.equal((await registerAccount({ ...p2, name: nm1 }, '9999', { storage })).ok, false, 'duplicate name rejected');
+  assert.equal((await registerAccount(p2, '5678', { storage })).ok, true, 'p2 registered');
+
+  // Login from another device (typed lowercase without emoji)
+  assert.equal((await loginAccount('mucca coraggiosa 27', '0000', { storage })).ok, false, 'wrong PIN fails');
+  const logged = await loginAccount('mucca coraggiosa 27', '1234', { storage });
+  assert.equal(logged.ok, true, 'correct name + PIN logs in');
+  assert.equal(logged.coins, 10);
+  assert.equal(logged.totalEarned, 500);
+  assert.deepEqual(logged.valley, ['girasoli', 'mulino']);
+
+  // Ranking sorts by totalEarned DESC (p1 has 10 wallet / 500 total -> ranks #1 ahead of p2 with 300 wallet / 300 total!)
+  const board1 = await fetchRanking('mucca coraggiosa 27', { storage });
+  assert.equal(board1.rows.length, 2);
+  assert.equal(board1.rows[0].nameKey, 'mucca coraggiosa 27', 'sorted by totalEarned, not current wallet');
+  assert.equal(board1.rows[0].coins, 10);
+  assert.equal(board1.rows[0].isMe, true);
+
+  // Admin password check & update re-ranks players + syncs back to student's phone!
+  assert.equal((await adminListPlayers('WRONG', { storage })).ok, false, 'wrong admin password blocked');
+  const adm = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
+  assert.equal(adm.ok, true);
+  assert.equal(adm.players[0].playerId, p1.playerId);
+
+  // Give p2 +400 coins (wallet 700, total 700) and add 'drone' achievement -> p2 jumps to #1!
+  const adj = applyCoinAdjustment(p2.coins, p2.totalEarned, 400);
+  const upd = await adminUpdatePlayer(LOCAL_PREVIEW_ADMIN_PASS, p2.playerId, { ...adj, valley: ['anatre', 'drone'] }, { storage });
+  assert.equal(upd.ok, true);
+  const board2 = await fetchRanking('', { storage });
+  assert.equal(board2.rows[0].nameKey, 'trattore coraggioso 44', 'admin bonus re-ranked p2 to #1');
+  assert.deepEqual(board2.rows[0].valley, ['anatre', 'drone']);
+
+  // When p2's phone syncs next, it picks up adminUpdated=true with teacher's coins & valley!
+  const synced = await syncAccount(p2, { storage });
+  assert.equal(synced.ok, true);
+  assert.equal(synced.adminUpdated, true);
+  assert.equal(synced.coins, 700);
+  assert.equal(synced.totalEarned, 700);
+  assert.deepEqual(synced.valley, ['anatre', 'drone']);
+
+  // Admin delete removes player
+  assert.equal((await adminDeletePlayer(LOCAL_PREVIEW_ADMIN_PASS, p1.playerId, { storage })).ok, true);
+  const board3 = await fetchRanking('', { storage });
+  assert.equal(board3.rows.length, 1);
+});
+
+await Promise.all(pending);
 console.log(`\n${passed} checks passed`);
 

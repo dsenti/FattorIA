@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#557579">
+  <meta name="description" content="FattorIA · Classifica e gestione docente.">
+  <title>FattorIA · Classifica Docente</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/chakra-petch-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="admin-body">
+<div class="admin-shell">
+
+  <header class="topbar admin-topbar">
+    <div class="title-box">
+      <div class="title">FattorIA · Classifica</div>
+      <div class="map-player" id="admin-sub">Area docente</div>
+    </div>
+    <a class="btn admin-top-btn" href="./">Gioco</a>
+    <button class="btn admin-top-btn" id="admin-refresh" hidden>Aggiorna</button>
+    <button class="btn admin-top-btn" id="admin-logout" hidden>Esci</button>
+  </header>
+
+  <main class="admin-main">
+    <!-- Password gate -->
+    <section class="admin-login-wrap" id="admin-login-view">
+      <div class="admin-panel admin-login-card">
+        <h2>Accesso Docente</h2>
+        <p class="admin-note">Inserisci la password amministratore per visualizzare la classifica dettagliata per <b>monete guadagnate in tutto</b> e modificare monete e obiettivi della valle.</p>
+        <div class="banner" id="admin-mode-banner" hidden></div>
+        <form class="code-form" id="admin-login-form">
+          <input class="code-input admin-pass-input" id="admin-pass" type="password" placeholder="PASSWORD" autocomplete="current-password">
+          <div class="code-err" id="admin-login-err" role="alert"></div>
+          <button class="btn primary big" type="submit" id="admin-login-btn">Accedi</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Authenticated dashboard -->
+    <section class="admin-dash" id="admin-dash-view" hidden>
+      <div class="banner" id="admin-dash-banner" hidden></div>
+
+      <div class="admin-stats" id="admin-stats">
+        <div class="stat"><b id="st-players">0</b><span>giocatori</span></div>
+        <div class="stat"><b id="st-total">0</b><span>monete guadagnate</span></div>
+        <div class="stat"><b id="st-valley">0</b><span>oggetti valle</span></div>
+      </div>
+
+      <div class="admin-toolbar">
+        <input class="acc-input admin-search" id="admin-search" type="search" placeholder="Cerca nome animale…" autocomplete="off">
+      </div>
+
+      <div class="admin-panel">
+        <div class="admin-list-head">
+          <h2>Classifica (per monete guadagnate in tutto)</h2>
+          <span class="admin-count" id="admin-count"></span>
+        </div>
+        <div id="admin-list">Caricamento…</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit player modal -->
+  <div class="modal" id="admin-modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-panel admin-edit-card">
+      <div class="modal-body" id="admin-modal-body"></div>
+      <div class="modal-actions" id="admin-modal-actions"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="admin-toast" hidden role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="js/admin.js"></script>
+</body>
+</html>

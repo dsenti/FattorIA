@@ -1,8 +1,11 @@
-// App shell: map, shop, leaderboard, settings, name picker, day summary.
+// App shell: map, shop, leaderboard, settings, account modal, day summary.
 import { CONFIG } from './config.js';
-import { loadState, saveState, clearState, defaultState, averageCoins } from './storage.js';
+import { loadState, saveState, clearState, defaultState, sanitize, averageCoins } from './storage.js';
 import { nameChoices, formatName } from './names.js';
-import { submitScore, fetchBoard } from './leaderboard.js';
+import {
+  registerAccount, loginAccount, syncAccount, fetchRanking, fetchRegisteredNames,
+  nameKeyFromName, normalizeNameKey, isValidPin,
+} from './cloud.js';
 import { WeighingGame } from './weighing/game.js';
 import { drawPreview } from './weighing/previews.js';
 import { scannerOffer, scannerIndex, isSmartScanner } from './weighing/round.js';
@@ -30,6 +33,8 @@ import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/fl
 import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
 import { VALLEY_ITEMS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import { installDebugButton } from './debug.js'; // TODO(Dominik): remove before the course
+
+const VALLEY_BY_ID = Object.fromEntries(VALLEY_ITEMS.map((it) => [it.id, it]));
 
 let state = loadState();
 const $ = (sel) => document.querySelector(sel);
@@ -65,6 +70,7 @@ function save() {
     checkingKeys = true;
     try { checkKeyUnlocks(); } finally { checkingKeys = false; }
   }
+  scheduleSync();
 }
 
 function toast(msg, ms = 2400) {
@@ -75,12 +81,30 @@ function toast(msg, ms = 2400) {
   toast.timer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-function pushScore() {
-  if (!state.name) return;
-  submitScore({
-    playerId: state.playerId, name: state.name, totalCoins: state.totalEarned,
-    avgCoins: averageCoins(state), farmers: state.farmersServed,
-  }).catch(() => {});
+let syncTimer = 0;
+function scheduleSync() {
+  if (!state.name || !state.accountSynced) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { pushScore(true); }, 650);
+}
+
+async function pushScore(immediate = false) {
+  if (!state.name || !state.accountSynced) return;
+  if (!immediate) { scheduleSync(); return; }
+  clearTimeout(syncTimer);
+  try {
+    const res = await syncAccount(state);
+    if (res && res.ok && res.adminUpdated) {
+      state.coins = res.coins;
+      state.totalEarned = res.totalEarned;
+      state.valley = Array.isArray(res.valley) ? res.valley : state.valley;
+      state.adminRev = res.adminRev;
+      saveState(state);
+      renderCoins(false);
+      if (!$('#screen-map').hidden) renderMap();
+      toast('Il prof ha aggiornato le tue monete o la tua valle!', 3200);
+    }
+  } catch (e) { /* offline: retry on next save */ }
 }
 
 // ------------------------------------------------------------ modal
@@ -120,37 +144,203 @@ function closeSheet() {
 $('#sheet-close').addEventListener('click', closeSheet);
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
 
-// ------------------------------------------------------------ name picker
-function pickName(canCancel) {
+// ------------------------------------------------------------ account modal (create or login on another device)
+function resetAllGames() {
+  game.reset();
+  sortGame.reset();
+  labGame.reset();
+  herdGame.reset();
+  quizGame.reset();
+  flockGame.reset();
+  forestGame.reset();
+}
+
+function openAccountModal(canCancel, startTab = 'new') {
   return new Promise((resolve) => {
     const m = $('#modal');
+    let tab = startTab;
+    // Keep existing pre-cloud name as first choice if upgrading a local save
+    let choices = (!canCancel && state.name) ? [state.name, ...nameChoices(2)] : nameChoices(3);
+    let selectedIdx = 0;
+    let knownNames = [];
+    fetchRegisteredNames().then((list) => {
+      knownNames = list;
+      if (tab === 'login') updateSuggestions();
+    }).catch(() => {});
+
+    const updateSuggestions = () => {
+      const box = $('#acc-suggest');
+      const inp = $('#acc-login-name');
+      if (!box || !inp) return;
+      const q = normalizeNameKey(inp.value);
+      const matches = (q
+        ? knownNames.filter((x) => x.nameKey.includes(q) || x.nameLabel.toLowerCase().includes(q))
+        : knownNames
+      ).slice(0, 6);
+      if (!matches.length) {
+        box.innerHTML = knownNames.length
+          ? '<div class="acc-empty">Nessun account corrisponde a questo testo.</div>'
+          : '<div class="acc-empty">Scrivi il tuo nome animale (es. Mucca Coraggiosa 27).</div>';
+        return;
+      }
+      box.innerHTML = matches.map((x) =>
+        `<button type="button" class="btn acc-pick" data-key="${x.nameKey}">${x.nameLabel}</button>`,
+      ).join('');
+      box.querySelectorAll('.acc-pick').forEach((b) => b.addEventListener('click', () => {
+        inp.value = b.textContent;
+        inp.dataset.key = b.dataset.key;
+        $('#acc-login-pin')?.focus();
+      }));
+    };
+
     const render = () => {
-      const choices = nameChoices(3);
-      $('#modal-body').innerHTML =
-        '<h2>Scegli il tuo nome</h2>' +
-        '<p>Nel gioco non usi il tuo vero nome. Scegline uno: lo vedrà la classe nella classifica.</p>';
+      const body = $('#modal-body');
       const acts = $('#modal-actions');
       acts.innerHTML = '';
-      for (const c of choices) {
-        const b = document.createElement('button');
-        b.className = 'btn name-choice';
-        b.textContent = formatName(c);
-        b.addEventListener('click', () => { m.hidden = true; resolve(c); });
-        acts.appendChild(b);
+      const tabBar =
+        '<div class="tabs acc-tabs" role="tablist">' +
+        `<button type="button" class="btn" role="tab" data-atab="new" aria-selected="${tab === 'new'}">Nuovo account</button>` +
+        `<button type="button" class="btn" role="tab" data-atab="login" aria-selected="${tab === 'login'}">Ho già un account</button>` +
+        '</div>';
+
+      if (tab === 'new') {
+        body.innerHTML =
+          '<h2>Benvenuto in FattorIA!</h2>' +
+          tabBar +
+          '<p class="acc-note">Scegli il tuo nome animale e un codice segreto di <b>4 cifre</b>. Questo dispositivo ti ricorderà automaticamente!</p>' +
+          '<div class="acc-choices" id="acc-choices">' +
+          choices.map((c, i) =>
+            `<button type="button" class="btn name-choice" data-ci="${i}" aria-pressed="${i === selectedIdx}">${formatName(c)}</button>`,
+          ).join('') +
+          '</div>' +
+          '<button type="button" class="btn olive acc-reroll" id="acc-reroll">🎲 Altri nomi</button>' +
+          '<div class="acc-field">' +
+            '<label for="acc-pin">Password di 4 cifre</label>' +
+            '<input class="code-input acc-pin" id="acc-pin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">' +
+          '</div>' +
+          '<div class="code-err" id="acc-err" role="alert"></div>';
+
+        body.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => {
+          selectedIdx = Number(b.dataset.ci);
+          body.querySelectorAll('[data-ci]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.ci) === selectedIdx)));
+        }));
+        body.querySelector('#acc-reroll').addEventListener('click', () => {
+          choices = nameChoices(3);
+          selectedIdx = 0;
+          render();
+        });
+
+        const createBtn = document.createElement('button');
+        createBtn.className = 'btn primary';
+        createBtn.textContent = 'Crea account';
+        const doCreate = async () => {
+          const pin = ($('#acc-pin')?.value || '').trim();
+          const err = $('#acc-err');
+          if (!isValidPin(pin)) {
+            err.textContent = 'Inserisci esattamente 4 cifre (es. 1234).';
+            $('#acc-pin')?.focus();
+            return;
+          }
+          createBtn.disabled = true;
+          err.textContent = '';
+          const fresh = canCancel ? { ...defaultState(), testMode: IS_DEBUG } : { ...state };
+          fresh.name = choices[selectedIdx];
+          fresh.accountSynced = true;
+          fresh.adminRev = 0;
+          const res = await registerAccount(fresh, pin);
+          createBtn.disabled = false;
+          if (!res.ok) {
+            err.textContent = res.error || 'Impossibile creare l\'account, riprova.';
+            return;
+          }
+          state = fresh;
+          state.adminRev = res.adminRev || 0;
+          saveState(state);
+          if (canCancel) resetAllGames();
+          m.hidden = true;
+          resolve(true);
+        };
+        createBtn.addEventListener('click', doCreate);
+        $('#acc-pin')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doCreate(); } });
+        acts.appendChild(createBtn);
+      } else {
+        body.innerHTML =
+          '<h2>Accedi al tuo account</h2>' +
+          tabBar +
+          '<p class="acc-note">Scrivi il tuo nome animale (o sceglilo dalla lista) e inserisci le tue <b>4 cifre</b> per caricare i tuoi progressi.</p>' +
+          '<div class="acc-field">' +
+            '<label for="acc-login-name">Il tuo nome animale</label>' +
+            '<input class="acc-input" id="acc-login-name" type="text" placeholder="Es. Mucca Coraggiosa 27" autocomplete="off" spellcheck="false">' +
+          '</div>' +
+          '<div class="acc-suggest" id="acc-suggest"></div>' +
+          '<div class="acc-field">' +
+            '<label for="acc-login-pin">Password di 4 cifre</label>' +
+            '<input class="code-input acc-pin" id="acc-login-pin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">' +
+          '</div>' +
+          '<div class="code-err" id="acc-err" role="alert"></div>';
+
+        $('#acc-login-name').addEventListener('input', updateSuggestions);
+        updateSuggestions();
+
+        const loginBtn = document.createElement('button');
+        loginBtn.className = 'btn primary';
+        loginBtn.textContent = 'Accedi';
+        const doLogin = async () => {
+          const nameVal = $('#acc-login-name')?.value || '';
+          const pin = ($('#acc-login-pin')?.value || '').trim();
+          const err = $('#acc-err');
+          if (!normalizeNameKey(nameVal)) {
+            err.textContent = 'Scrivi o tocca il tuo nome animale.';
+            $('#acc-login-name')?.focus();
+            return;
+          }
+          if (!isValidPin(pin)) {
+            err.textContent = 'Inserisci la password di 4 cifre.';
+            $('#acc-login-pin')?.focus();
+            return;
+          }
+          loginBtn.disabled = true;
+          err.textContent = '';
+          const res = await loginAccount(nameVal, pin);
+          loginBtn.disabled = false;
+          if (!res.ok) {
+            err.textContent = res.error || 'Accesso non riuscito.';
+            return;
+          }
+          const restored = sanitize(res.state || {});
+          restored.playerId = res.playerId || restored.playerId;
+          restored.coins = res.coins ?? restored.coins;
+          restored.totalEarned = res.totalEarned ?? restored.totalEarned;
+          restored.valley = Array.isArray(res.valley) ? res.valley : restored.valley;
+          restored.accountSynced = true;
+          restored.adminRev = res.adminRev || 0;
+          restored.testMode = IS_DEBUG;
+          state = restored;
+          saveState(state);
+          resetAllGames();
+          m.hidden = true;
+          toast(`Bentornato, ${formatName(state.name)}!`, 2600);
+          resolve(true);
+        };
+        loginBtn.addEventListener('click', doLogin);
+        $('#acc-login-pin')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
+        acts.appendChild(loginBtn);
       }
-      const re = document.createElement('button');
-      re.className = 'btn olive';
-      re.textContent = '🎲 Altri nomi';
-      re.addEventListener('click', render);
-      acts.appendChild(re);
+
       if (canCancel) {
-        const x = document.createElement('button');
-        x.className = 'btn';
-        x.textContent = 'Annulla';
-        x.addEventListener('click', () => { m.hidden = true; resolve(null); });
-        acts.appendChild(x);
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'btn';
+        cancelBtn.textContent = 'Annulla';
+        cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
+        acts.appendChild(cancelBtn);
       }
+
+      body.querySelectorAll('[data-atab]').forEach((b) => b.addEventListener('click', () => {
+        tab = b.dataset.atab;
+        render();
+      }));
     };
+
     render();
     m.hidden = false;
   });
@@ -844,33 +1034,51 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
 
 // ------------------------------------------------------------ leaderboard
 function openBoard() {
-  pushScore();
   openSheet('🏆 Classifica', (body) => {
-    let kind = 'rich';
     const draw = async () => {
       body.innerHTML =
-        '<div class="tabs" role="tablist">' +
-        `<button class="btn" role="tab" data-k="rich" aria-selected="${kind === 'rich'}">Più ricchi</button>` +
-        `<button class="btn" role="tab" data-k="precise" aria-selected="${kind === 'precise'}">Più precisi</button>` +
+        '<div class="board-head-row">' +
+          '<p class="sheet-note">Ordinata per monete guadagnate in tutto (spendere nella valle non fa scendere!). Accanto a ogni nome vedi il saldo attuale e gli oggetti della valle.</p>' +
+          '<button class="btn board-refresh" id="board-refresh" type="button">Aggiorna</button>' +
         '</div>' +
-        `<p class="sheet-note">${kind === 'rich' ? 'Monete guadagnate in tutto.' : 'Monete medie per agricoltore (dopo almeno ' + CONFIG.MIN_FARMERS_FOR_PRECISION + ' agricoltori).'}</p>` +
-        '<div id="board-content">…</div>';
-      body.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; draw(); }));
+        '<div id="board-content">Caricamento…</div>';
+      body.querySelector('#board-refresh').addEventListener('click', () => draw());
+      await pushScore(true);
       let res;
-      try { res = await fetchBoard(kind); } catch (e) { res = { online: false, note: 'Classifica non raggiungibile', rows: [] }; }
+      try {
+        res = await fetchRanking(nameKeyFromName(state.name));
+      } catch (e) {
+        res = { online: false, note: 'Classifica non raggiungibile', rows: [] };
+      }
       const box = body.querySelector('#board-content');
       if (!box) return;
-      let html = res.note ? `<div class="banner">📡 ${res.note}. Per ora vedi solo te.</div>` : '';
+      let html = res.note ? `<div class="banner">📡 ${res.note}</div>` : '';
       if (!res.rows.length) {
-        html += kind === 'precise'
-          ? `<p class="sheet-note">Servi almeno ${CONFIG.MIN_FARMERS_FOR_PRECISION} agricoltori per entrare in questa classifica.</p>`
-          : '<p class="sheet-note">Servi il primo agricoltore per entrare in classifica.</p>';
+        html += '<p class="sheet-note">Nessun giocatore ancora in classifica. Gioca la prima stazione!</p>';
       } else {
-        html += '<ol class="board">' + res.rows.map((r, i) =>
-          `<li class="${r.isMe ? 'me' : ''}"><span class="rank">${i + 1}</span><span class="who">${formatName(r.name)}</span>` +
-          `<span class="val">${kind === 'precise' ? fmt1(r.value) : r.value} 🪙</span></li>`).join('') + '</ol>';
+        html += '<ol class="board">' + res.rows.map((r, i) => {
+          const rankCls = i === 0 ? ' r1' : i === 1 ? ' r2' : i === 2 ? ' r3' : '';
+          const vIcons = r.valley.length
+            ? '<div class="board-vlist">' + r.valley.map((vid) => {
+              const info = VALLEY_BY_ID[vid];
+              const lbl = info ? info.name : vid;
+              return `<canvas class="board-vic" data-vid="${vid}" width="44" height="30" title="${lbl}" aria-label="${lbl}"></canvas>`;
+            }).join('') + '</div>'
+            : '';
+          return `<li class="board-row${r.isMe ? ' me' : ''}">` +
+            '<div class="board-main">' +
+              `<span class="rank${rankCls}">${i + 1}</span>` +
+              `<span class="who">${r.nameLabel}${r.isMe ? ' <span class="me-pill">Tu</span>' : ''}</span>` +
+              `<span class="val">${r.coins.toLocaleString('it-IT')} ${svg40(ICON.coin, 15, 'coin-ic')}</span>` +
+            '</div>' +
+            vIcons +
+          '</li>';
+        }).join('') + '</ol>';
       }
       box.innerHTML = html;
+      for (const c of box.querySelectorAll('canvas.board-vic')) {
+        drawValleyPreview(c, c.dataset.vid, 0.35);
+      }
     };
     draw();
   });
@@ -880,35 +1088,41 @@ function openBoard() {
 function openSettings() {
   openSheet('⚙️ Impostazioni', (body) => {
     body.innerHTML =
-      `<div class="settings-row">Il tuo nome nel gioco:<br><b>${formatName(state.name)}</b>` +
-      '<button class="btn" id="set-name">Cambia nome</button></div>' +
-      '<div class="settings-row">I progressi restano solo su questo telefono (o computer). ' +
-      'Nella classifica vanno solo il nome del gioco e il punteggio: niente nome vero, niente email.</div>' +
-      '<div class="settings-row">Ricomincia da zero: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0, e le stazioni si chiudono di nuovo.' +
+      `<div class="settings-row">Account attivo su questo dispositivo:<br><b>${state.name ? formatName(state.name) : '—'}</b>` +
+      '<div class="acc-set-btns">' +
+        '<button class="btn" id="set-switch">Accedi con un altro account</button>' +
+        '<button class="btn olive" id="set-new-acc">Crea nuovo account</button>' +
+      '</div></div>' +
+      '<div class="settings-row">Questo dispositivo ricorda automaticamente il tuo account. ' +
+      'Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.</div>' +
+      '<div class="settings-row">Ricomincia da zero con questo account: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0.' +
       '<button class="btn danger" id="set-reset">Ricomincia</button></div>';
-    body.querySelector('#set-name').addEventListener('click', async () => {
-      const nm = await pickName(true);
-      if (nm) { state.name = nm; save(); pushScore(); renderMap(); closeSheet(); openSettings(); }
+    body.querySelector('#set-switch').addEventListener('click', async () => {
+      closeSheet();
+      const ok = await openAccountModal(true, 'login');
+      if (ok) { renderMap(); renderCoins(false); }
+    });
+    body.querySelector('#set-new-acc').addEventListener('click', async () => {
+      closeSheet();
+      const ok = await openAccountModal(true, 'new');
+      if (ok) { renderMap(); renderCoins(false); }
     });
     body.querySelector('#set-reset').addEventListener('click', async () => {
-      const ok = await modal('<h2>Ricominciare?</h2><p>Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo nome resta lo stesso.</p>', [
+      const ok = await modal('<h2>Ricominciare?</h2><p>Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo account resta lo stesso.</p>', [
         { label: 'Sì, ricomincia', value: true, cls: 'primary' },
         { label: 'No, annulla', value: false },
       ]);
       if (!ok) return;
       pendingKeys.length = 0;
-      const keep = { playerId: state.playerId, name: state.name, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG };
+      const keep = {
+        playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
+        adminRev: state.adminRev, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG,
+      };
       clearState();
       state = { ...defaultState(), ...keep };
       save();
-      pushScore();
-      game.reset();
-      sortGame.reset();
-      labGame.reset();
-      herdGame.reset();
-      quizGame.reset();
-      flockGame.reset();
-      forestGame.reset();
+      pushScore(true);
+      resetAllGames();
       closeSheet();
       renderMap();
       toast('Si ricomincia! 🌱');
@@ -982,7 +1196,7 @@ if (IS_DEBUG) {
   state.testMode = true;
   window.fattoriaDebug = {
     game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
-    getState: () => state, save, renderMap, openStation, testKeyModal: (id = 'weigh') => celebrateKey(id),
+    getState: () => state, save, renderMap, openStation, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
   };
   installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } });
 } else if (state.testMode) {
@@ -993,12 +1207,11 @@ if (IS_DEBUG) {
 async function boot() {
   checkKeyUnlocks(true);
   showScreen('screen-map');
-  if (!state.name) {
-    state.name = await pickName(false);
-    save();
+  if (!state.name || !state.accountSynced) {
+    await openAccountModal(false, 'new');
     renderMap();
   }
-  pushScore();
+  pushScore(true);
 }
 boot();
 

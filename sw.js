@@ -6,10 +6,13 @@ const CACHE = `fattoria-${VERSION}`;
 const FILES = [
   './',
   'index.html',
+  'admin.html',
   'manifest.webmanifest',
   'css/style.css',
   'js/config.js',
   'js/main.js',
+  'js/admin.js',
+  'js/cloud.js',
   'js/names.js',
   'js/storage.js',
   'js/leaderboard.js',

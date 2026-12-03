@@ -1008,3 +1008,123 @@ canvas.valley-preview {
   100% { transform: scale(0.2) translateY(-14px) rotate(90deg); opacity: 0; }
 }
 
+/* ================================================================ ACCOUNT MODAL & CLASSIFICA WITH VALLEY ICONS */
+.acc-tabs { margin: 8px 0 8px; }
+.acc-note { font-size: 13px; line-height: 1.35; margin: 0 0 8px; color: var(--ink); }
+.acc-choices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.acc-choices .name-choice { width: 100%; justify-content: flex-start; text-align: left; }
+.acc-choices .name-choice[aria-pressed="true"] {
+  background: var(--sky); color: #fff;
+  transform: translateY(var(--u));
+  box-shadow: var(--frame), inset 0 calc(2.5 * var(--u)) 0 0 rgba(16, 32, 38, 0.35), inset calc(1.5 * var(--u)) 0 0 0 rgba(16, 32, 38, 0.22);
+}
+.acc-reroll { width: 100%; margin-bottom: 10px; min-height: 38px; font-size: 14px; }
+.acc-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; text-align: left; }
+.acc-field label { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13px; color: var(--ink); }
+.acc-input {
+  width: 100%; padding: 9px 11px; font-size: 15px; font-weight: 600;
+  background: #fff; color: var(--ink); border: 0; box-shadow: var(--frame);
+}
+.acc-pin { letter-spacing: 6px; font-size: 20px; }
+.acc-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; max-height: 118px; overflow-y: auto; padding: 2px; }
+.acc-pick { min-height: 34px; padding: 4px 9px; font-size: 13px; }
+.acc-empty { font-size: 12.5px; opacity: 0.75; }
+.acc-set-btns { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+
+.board-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.board-head-row .sheet-note { margin: 0; flex: 1; }
+.board-refresh { flex: none; min-height: 34px; padding: 0 10px; font-size: 13px; }
+.board-row { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px; padding: 8px 10px !important; }
+.board-main { display: flex; align-items: center; gap: 8px; width: 100%; }
+.board .rank {
+  flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--paper); color: var(--ink); box-shadow: var(--frame);
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13.5px;
+}
+.board .rank.r1 { background: #f5ca63; }
+.board .rank.r2 { background: #d6dde3; }
+.board .rank.r3 { background: #e0a772; }
+.board .who { flex: 1; min-width: 0; font-weight: 700; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board .val { flex: none; display: inline-flex; align-items: center; gap: 4px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 15px; }
+.me-pill {
+  display: inline-block; margin-left: 4px; padding: 0 5px; background: var(--sky); color: #fff;
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-size: 10.5px; font-weight: 700; vertical-align: 1px;
+}
+.board-vlist {
+  display: flex; flex-wrap: wrap; gap: 4px; padding-left: 36px;
+}
+canvas.board-vic {
+  width: 28px; height: 20px; display: block; flex: none;
+  box-shadow: 0 0 0 1.5px var(--ink); image-rendering: pixelated; image-rendering: crisp-edges;
+}
+
+/* ================================================================ TEACHER ADMIN WEBSITE (admin.html) */
+body.admin-body {
+  height: auto; min-height: 100dvh; overflow-y: auto;
+  background: #6c8d7a url('../assets/ui/alpine.png') no-repeat center top / cover fixed;
+}
+.admin-shell { min-height: 100dvh; display: flex; flex-direction: column; }
+.admin-topbar { position: sticky; top: 0; z-index: 8; }
+.admin-top-btn {
+  flex: none; min-height: 36px; padding: 0 12px; font-size: 14px; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.admin-main {
+  flex: 1; width: 100%; max-width: 780px; margin: 0 auto; padding: 16px 12px 40px;
+}
+.admin-login-wrap { display: flex; align-items: center; justify-content: center; min-height: 66dvh; }
+.admin-login-card { width: 100%; max-width: 400px; text-align: center; }
+.admin-panel {
+  background: var(--cream); color: var(--ink); box-shadow: var(--frame), var(--drop);
+  padding: 14px; margin-bottom: 12px;
+}
+.admin-panel h2 { margin: 0 0 8px; font-size: 19px; }
+.admin-note { font-size: 14px; line-height: 1.4; margin: 0 0 10px; }
+.admin-pass-input { text-transform: none; letter-spacing: 1px; }
+.admin-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px;
+}
+.admin-stats .stat { background: var(--cream); box-shadow: var(--frame), var(--drop); }
+.admin-toolbar { margin-bottom: 12px; }
+.admin-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.admin-list-head h2 { margin: 0; font-size: 17px; }
+.admin-count { font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13px; opacity: 0.75; }
+.admin-row { background: #fff !important; box-shadow: var(--frame) !important; margin-bottom: 8px; }
+.admin-row-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.admin-who-col { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 3px; }
+.admin-metrics { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.admin-metric.total { color: #2b5a3a; }
+.admin-metric.wallet { color: #5b4b38; }
+.admin-edit-btn { flex: none; min-height: 36px; padding: 0 12px; font-size: 14px; }
+.admin-no-v { padding-left: 38px; font-size: 12px; opacity: 0.65; }
+
+.admin-body .modal { position: fixed; inset: 0; z-index: 30; }
+.admin-edit-card { width: min(94vw, 560px) !important; max-width: 560px !important; max-height: 90dvh; display: flex; flex-direction: column; }
+.admin-edit-card .modal-body { overflow-y: auto; max-height: 68dvh; text-align: left; }
+.admin-edit-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+.admin-edit-sec { background: #fff; box-shadow: var(--frame); padding: 10px; margin-bottom: 10px; }
+.admin-edit-sec h3 { margin: 0 0 4px; font-family: 'Chakra Petch', system-ui, sans-serif; font-size: 15px; }
+.admin-hint { font-size: 12.5px; line-height: 1.35; opacity: 0.85; margin: 0 0 8px; }
+.admin-quick-deltas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.admin-quick-deltas .btn { min-height: 36px; font-size: 14px; padding: 0 6px; }
+.admin-custom-delta { display: flex; gap: 6px; flex-wrap: wrap; }
+.admin-custom-delta .acc-input { flex: 1; min-width: 120px; }
+.admin-custom-delta .btn { flex: none; min-height: 38px; padding: 0 10px; font-size: 14px; }
+.admin-vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; margin-top: 6px; }
+.admin-vpick {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 4px; min-height: 76px; text-align: center; background: var(--cream);
+}
+.admin-vpick.on {
+  background: #c8ebc9; color: #194726;
+  transform: translateY(var(--u));
+  box-shadow: var(--frame), inset 0 calc(2.5 * var(--u)) 0 0 rgba(25, 71, 38, 0.25);
+}
+canvas.admin-vcan {
+  width: 44px; height: 30px; display: block;
+  box-shadow: 0 0 0 1.5px var(--ink); image-rendering: pixelated; image-rendering: crisp-edges;
+}
+.admin-vname { font-size: 11px; line-height: 1.15; font-weight: 700; }
+.admin-vcost { font-size: 10.5px; opacity: 0.72; }
+
+

@@ -1,0 +1,358 @@
+// Cloud accounts, full-state sync, class ranking, and teacher admin client.
+// Uses Supabase REST/RPC when CONFIG.SUPABASE_URL + CONFIG.SUPABASE_ANON_KEY are set;
+// falls back seamlessly to a localStorage preview store so every flow works offline & locally.
+import { CONFIG } from './config.js';
+import { EMOJIS, NOUNS, ADJECTIVES, formatName } from './names.js';
+import { VALLEY_IDS } from './valley.js';
+
+const LOCAL_CLOUD_KEY = 'fattoria.localCloud.v1';
+export const LOCAL_PREVIEW_ADMIN_PASS = 'FATTORIA';
+
+export function isOnline() {
+  return !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY);
+}
+
+export function isValidPin(pin) {
+  return /^[0-9]{4}$/.test(String(pin ?? '').trim());
+}
+
+// Plain searchable animal name without leading emoji, e.g. "Mucca Coraggiosa 27".
+export function nameText(name) {
+  if (!name) return '';
+  const noun = NOUNS[name.n];
+  const adj = ADJECTIVES[name.a];
+  if (!noun || !adj) return '';
+  return `${noun.w} ${adj[noun.g === 'f' ? 1 : 0]} ${name.num}`;
+}
+
+// Normalized lookup key for case-insensitive login matching, e.g. "mucca coraggiosa 27".
+export function nameKeyFromName(name) {
+  return nameText(name).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function normalizeNameKey(raw) {
+  return String(raw ?? '')
+    .replace(/\p{Extended_Pictographic}/gu, ' ')
+    .replace(/\uFE0F/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+// Admin coin adjustment rule:
+// - Adding (+X): adds X to BOTH current wallet and totalEarned.
+// - Subtracting (-X): subtracts from current wallet down to 0 AND subtracts X from totalEarned down to 0
+//   (so totalEarned always reflects the penalty and re-ranks immediately without negative wallet balance).
+export function applyCoinAdjustment(coins, totalEarned, delta) {
+  const c = Math.max(0, Math.round(Number(coins) || 0));
+  const t = Math.max(0, Math.round(Number(totalEarned) || 0));
+  const d = Math.round(Number(delta) || 0);
+  if (d >= 0) return { coins: c + d, totalEarned: t + d };
+  const sub = -d;
+  return {
+    coins: Math.max(0, c - sub),
+    totalEarned: Math.max(0, t - sub),
+  };
+}
+
+function cleanValley(arr) {
+  if (!Array.isArray(arr)) return [];
+  return [...new Set(arr.filter((id) => VALLEY_IDS.has(id)))];
+}
+
+// ------------------------------------------------------------------ Supabase HTTP helpers
+async function sbFetch(path, { method = 'GET', body = null, timeoutMs = 8000 } = {}) {
+  const base = CONFIG.SUPABASE_URL.replace(/\/+$/, '');
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+  try {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        apikey: CONFIG.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: body !== null ? JSON.stringify(body) : undefined,
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+      return { ok: false, error: (data && (data.message || data.error)) || `Errore server (${res.status})` };
+    }
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, error: 'Connessione non raggiungibile. Riprova tra poco.' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function sbRpc(fnName, params) {
+  const res = await sbFetch(`/rest/v1/rpc/${fnName}`, { method: 'POST', body: params });
+  if (!res.ok) return res;
+  if (res.data && typeof res.data === 'object' && 'ok' in res.data) return res.data;
+  return { ok: true, data: res.data };
+}
+
+// ------------------------------------------------------------------ Local preview store (when Supabase is not configured yet)
+function makeDefaultLocalStore() {
+  return { players: {} };
+}
+
+function readLocalStore(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  if (!storage) return makeDefaultLocalStore();
+  try {
+    const raw = storage.getItem(LOCAL_CLOUD_KEY);
+    if (!raw) return makeDefaultLocalStore();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.players !== 'object') return makeDefaultLocalStore();
+    return parsed;
+  } catch (e) {
+    return makeDefaultLocalStore();
+  }
+}
+
+function writeLocalStore(store, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+  if (!storage) return;
+  try { storage.setItem(LOCAL_CLOUD_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ }
+}
+
+function sortPlayersDesc(list) {
+  return list.slice().sort((a, b) => (
+    (b.totalEarned - a.totalEarned) ||
+    (b.coins - a.coins) ||
+    String(a.updatedAt || '').localeCompare(String(b.updatedAt || ''))
+  ));
+}
+
+// ------------------------------------------------------------------ Public API
+
+export async function registerAccount(state, pin, { storage } = {}) {
+  const cleanPin = String(pin ?? '').trim();
+  if (!isValidPin(cleanPin)) return { ok: false, error: 'Inserisci un codice di 4 cifre (es. 1234).' };
+  if (!state || !state.name) return { ok: false, error: 'Scegli prima un nome animale.' };
+  const label = formatName(state.name);
+  const key = nameKeyFromName(state.name);
+
+  if (isOnline()) {
+    return sbRpc('register_player', {
+      p_id: state.playerId,
+      p_emoji: state.name.e,
+      p_noun: state.name.n,
+      p_adj: state.name.a,
+      p_number: state.name.num,
+      p_name_label: label,
+      p_name_key: key,
+      p_pin: cleanPin,
+      p_state: state,
+    });
+  }
+
+  const store = readLocalStore(storage);
+  const clash = Object.values(store.players).some((p) => p.nameKey === key && p.playerId !== state.playerId);
+  if (clash) return { ok: false, error: 'Questo nome è già stato scelto: provane un altro!' };
+
+  store.players[state.playerId] = {
+    playerId: state.playerId,
+    name: { ...state.name },
+    nameLabel: label,
+    nameKey: key,
+    pin: cleanPin,
+    coins: Math.max(0, state.coins || 0),
+    totalEarned: Math.max(0, state.totalEarned || 0),
+    farmers: Math.max(0, state.farmersServed || 0),
+    valley: cleanValley(state.valley),
+    state: JSON.parse(JSON.stringify(state)),
+    adminRev: 0,
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalStore(store, storage);
+  return { ok: true, playerId: state.playerId, adminRev: 0, local: true };
+}
+
+export async function loginAccount(rawName, pin, { storage } = {}) {
+  const key = normalizeNameKey(rawName);
+  const cleanPin = String(pin ?? '').trim();
+  if (!key) return { ok: false, error: 'Scrivi o scegli il tuo nome animale.' };
+  if (!isValidPin(cleanPin)) return { ok: false, error: 'Il codice deve essere di 4 cifre.' };
+
+  if (isOnline()) {
+    return sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
+  }
+
+  const store = readLocalStore(storage);
+  const found = Object.values(store.players).find((p) => p.nameKey === key);
+  if (!found) return { ok: false, error: 'Nome non trovato. Controlla di aver scelto il nome giusto.' };
+  if (found.pin !== cleanPin) return { ok: false, error: 'Codice di 4 cifre errato!' };
+  return {
+    ok: true,
+    playerId: found.playerId,
+    coins: found.coins,
+    totalEarned: found.totalEarned,
+    valley: cleanValley(found.valley),
+    adminRev: found.adminRev || 0,
+    state: found.state,
+    local: true,
+  };
+}
+
+export async function syncAccount(state, { storage } = {}) {
+  if (!state || !state.name || !state.accountSynced) return { ok: false, skipped: true };
+
+  if (isOnline()) {
+    return sbRpc('sync_player', {
+      p_id: state.playerId,
+      p_state: state,
+      p_admin_rev: state.adminRev || 0,
+    });
+  }
+
+  const store = readLocalStore(storage);
+  const rec = store.players[state.playerId];
+  if (!rec) return { ok: false, error: 'not_found', local: true };
+
+  if ((rec.adminRev || 0) > (state.adminRev || 0)) {
+    const merged = {
+      ...JSON.parse(JSON.stringify(state)),
+      coins: rec.coins,
+      totalEarned: rec.totalEarned,
+      valley: cleanValley(rec.valley),
+      adminRev: rec.adminRev,
+    };
+    rec.farmers = Math.max(0, state.farmersServed || 0);
+    rec.state = merged;
+    rec.updatedAt = new Date().toISOString();
+    writeLocalStore(store, storage);
+    return {
+      ok: true,
+      adminUpdated: true,
+      adminRev: rec.adminRev,
+      coins: rec.coins,
+      totalEarned: rec.totalEarned,
+      valley: cleanValley(rec.valley),
+      local: true,
+    };
+  }
+
+  rec.coins = Math.max(0, state.coins || 0);
+  rec.totalEarned = Math.max(0, state.totalEarned || 0);
+  rec.farmers = Math.max(0, state.farmersServed || 0);
+  rec.valley = cleanValley(state.valley);
+  rec.state = JSON.parse(JSON.stringify(state));
+  rec.updatedAt = new Date().toISOString();
+  writeLocalStore(store, storage);
+  return { ok: true, adminUpdated: false, adminRev: rec.adminRev || 0, local: true };
+}
+
+export async function fetchRanking(myNameKey = '', { storage } = {}) {
+  const meKey = normalizeNameKey(myNameKey);
+  if (isOnline()) {
+    const res = await sbFetch(
+      '/rest/v1/board?select=emoji,noun,adj,number,name_label,name_key,coins,total_coins,valley,updated_at&order=total_coins.desc,coins.desc&limit=100',
+    );
+    if (!res.ok) return { online: false, note: res.error || 'Classifica non raggiungibile', rows: [] };
+    const rows = (res.data || []).map((r) => ({
+      name: { e: r.emoji, n: r.noun, a: r.adj, num: r.number },
+      nameLabel: r.name_label || formatName({ e: r.emoji, n: r.noun, a: r.adj, num: r.number }),
+      nameKey: r.name_key,
+      coins: r.coins || 0,
+      totalEarned: r.total_coins || 0,
+      valley: cleanValley(r.valley),
+      isMe: !!meKey && r.name_key === meKey,
+    }));
+    return { online: true, note: null, rows };
+  }
+
+  const store = readLocalStore(storage);
+  const rows = sortPlayersDesc(Object.values(store.players)).map((p) => ({
+    name: p.name,
+    nameLabel: p.nameLabel || formatName(p.name),
+    nameKey: p.nameKey,
+    coins: p.coins || 0,
+    totalEarned: p.totalEarned || 0,
+    valley: cleanValley(p.valley),
+    isMe: !!meKey && p.nameKey === meKey,
+  }));
+  return {
+    online: false,
+    note: 'Anteprima locale: collega Supabase in js/config.js per condividere la classifica con tutta la classe.',
+    rows,
+  };
+}
+
+export async function fetchRegisteredNames({ storage } = {}) {
+  const res = await fetchRanking('', { storage });
+  return res.rows.map((r) => ({ name: r.name, nameLabel: r.nameLabel, nameKey: r.nameKey }));
+}
+
+// ------------------------------------------------------------------ Teacher Admin API
+
+export async function adminListPlayers(pass, { storage } = {}) {
+  if (isOnline()) {
+    return sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
+  }
+  if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
+    return { ok: false, error: `Password errata (in anteprima locale usa: ${LOCAL_PREVIEW_ADMIN_PASS}).` };
+  }
+  const store = readLocalStore(storage);
+  const players = sortPlayersDesc(Object.values(store.players)).map((p) => ({
+    playerId: p.playerId,
+    name: p.name,
+    nameLabel: p.nameLabel || formatName(p.name),
+    nameKey: p.nameKey,
+    coins: p.coins || 0,
+    totalEarned: p.totalEarned || 0,
+    farmers: p.farmers || 0,
+    valley: cleanValley(p.valley),
+    adminRev: p.adminRev || 0,
+    updatedAt: p.updatedAt,
+  }));
+  return { ok: true, players, local: true };
+}
+
+export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley }, { storage } = {}) {
+  const cleanC = Math.max(0, Math.round(Number(coins) || 0));
+  const cleanT = Math.max(0, Math.round(Number(totalEarned) || 0));
+  const cleanV = cleanValley(valley);
+
+  if (isOnline()) {
+    return sbRpc('admin_update_player', {
+      p_pass: String(pass ?? ''),
+      p_id: playerId,
+      p_coins: cleanC,
+      p_total_coins: cleanT,
+      p_valley: cleanV,
+    });
+  }
+
+  if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
+    return { ok: false, error: 'Password amministratore errata.' };
+  }
+  const store = readLocalStore(storage);
+  const rec = store.players[playerId];
+  if (!rec) return { ok: false, error: 'Giocatore non trovato.' };
+  rec.coins = cleanC;
+  rec.totalEarned = cleanT;
+  rec.valley = cleanV;
+  rec.adminRev = (rec.adminRev || 0) + 1;
+  rec.state = { ...(rec.state || {}), coins: cleanC, totalEarned: cleanT, valley: cleanV, adminRev: rec.adminRev };
+  rec.updatedAt = new Date().toISOString();
+  writeLocalStore(store, storage);
+  return { ok: true, adminRev: rec.adminRev, local: true };
+}
+
+export async function adminDeletePlayer(pass, playerId, { storage } = {}) {
+  if (isOnline()) {
+    return sbRpc('admin_delete_player', { p_pass: String(pass ?? ''), p_id: playerId });
+  }
+  if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
+    return { ok: false, error: 'Password amministratore errata.' };
+  }
+  const store = readLocalStore(storage);
+  delete store.players[playerId];
+  writeLocalStore(store, storage);
+  return { ok: true, local: true };
+}
