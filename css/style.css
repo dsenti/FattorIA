@@ -480,7 +480,13 @@ svg.dim { opacity: 0.4; }
 .q-endcoins { font-size: 22px; }
 .q-best { font-size: 15px; opacity: 0.75; }
 .o-star.big { width: 34px; height: 34px; }
-.q-actions .btn.big { font-size: 19px; }
+.q-actions .btn.big {
+  height: 54px; min-height: 54px; padding: 0 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-size: 18px; line-height: 1.12;
+}
+.q-lbl { display: block; line-height: 1.12; }
+.q-sub { display: block; font-size: 10.5px; font-weight: 600; opacity: 0.82; line-height: 1.05; letter-spacing: 0.01em; }
 .q-no { background: #fff; }
 .f-hearts { display: flex; gap: 2px; line-height: 0; }
 .f-basket { margin-left: auto; }
@@ -507,6 +513,7 @@ svg.dim { opacity: 0.4; }
   .result-title { font-size: 18px; }
   .result-coins { font-size: 21px; }
   .btn.big { min-height: 46px; }
+  .q-actions .btn.big { height: 48px; min-height: 48px; }
 }
 @media (max-width: 380px) {
   #screen-sort .topbar .title, #screen-lab .topbar .title, #screen-herd .topbar .title, #screen-quiz .topbar .title, #screen-flock .topbar .title, #screen-forest .topbar .title { display: none; }
@@ -795,7 +802,8 @@ img.ic-px { height: 1.2em; width: auto; vertical-align: -0.2em; image-rendering:
 /* La piazza (villagers, 3-choice rounds, mistake review, Catalogo) */
 .q-cat-btn { flex: none; min-height: 36px; padding: 0 8px; font-size: 13px; background: var(--cream); }
 .q-prompt { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 4px; color: var(--ink); }
-.q-actions.three .btn.big { font-size: 14.5px; padding: 0 4px; }
+.q-actions.three .btn.big { font-size: 13.5px; padding: 0 3px; }
+.q-actions.three .q-sub { font-size: 10px; }
 .q-round-pill {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
   padding: 4px 12px; font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 13.5px;
@@ -1211,6 +1219,29 @@ canvas.admin-vcan {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 36px; padding: 0 9px; font-size: 13px; flex: none;
 }
+
+/* Compact language flag switcher inside Login / New Account modal */
+.acc-lang-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  margin-bottom: 10px;
+}
+.acc-lang-row .lang-btn {
+  min-height: 36px; font-size: 13.5px; gap: 6px; padding: 0 8px;
+}
+
+/* First-launch welcoming language picker */
+.lang-pick-wrap { text-align: center; padding: 4px 0 2px; }
+.lang-pick-title { margin-bottom: 4px; }
+.lang-pick-sub { font-size: 13.5px; opacity: 0.78; margin: 0 0 14px; }
+.lang-pick-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lang-pick-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-height: 88px; padding: 12px 10px;
+  font-family: 'Chakra Petch', system-ui, sans-serif; font-weight: 700; font-size: 17px;
+  background: var(--cream); color: var(--ink);
+}
+.lang-pick-btn .flag-ic { transform: scale(1.6); margin: 4px 0; }
+
 
 
 

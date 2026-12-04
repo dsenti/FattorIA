@@ -16,44 +16,44 @@ const CHOICES_EN = {
   no: { label: 'Not AI', short: 'Not AI' },
   ai: { label: 'AI', short: 'AI' },
   regole: { label: 'Fixed rules', short: 'Rules' },
-  data: { label: 'Collects data', short: 'Data' },
-  riconosce: { label: 'Recognizes', short: 'Recognizes' },
-  prevede: { label: 'Predicts', short: 'Predicts' },
-  genera: { label: 'Generates', short: 'Generates' },
+  data: { label: 'Collects data', sub: '(no AI)', short: 'Data (no AI)' },
+  riconosce: { label: 'Recognizes', sub: '(classification)', short: 'Recognizes' },
+  prevede: { label: 'Predicts', sub: '(regression)', short: 'Predicts' },
+  genera: { label: 'Creates', sub: '(generative)', short: 'Creates' },
 };
-const VILLAGER_ROLES_EN = {
-  frutticoltore: 'apple grower',
-  orticoltrice: 'vegetable grower',
-  allevatore: 'dairy farmer',
-  castanicoltore: 'chestnut grower',
-  vignaiola: 'winemaker',
-  meccanico: 'mechanic',
-  sindaco: 'mayor',
-  studentessa: 'student',
-  maestra: 'teacher',
-  giornalista: 'journalist',
-  musicista: 'musician',
-  veterinario: 'veterinarian',
+const VILLAGERS_EN = {
+  donato: { name: 'Donato', role: 'Farmer' },
+  assunta: { name: 'Assunta', role: 'Livestock farmer' },
+  carmine: { name: 'Carmine', role: 'Mechanic' },
+  titina: { name: 'Grandma Titina', role: 'Market' },
+  ciro: { name: 'Ciro', role: 'Student' },
 };
 
 const choiceLabel = (cid) => (isEn() && CHOICES_EN[cid] ? CHOICES_EN[cid].label : (CHOICES[cid]?.label || cid));
+const choiceSub = (cid) => (isEn() && CHOICES_EN[cid] ? (CHOICES_EN[cid].sub || '') : (CHOICES[cid]?.sub || ''));
+const choiceFullText = (cid) => {
+  const lbl = choiceLabel(cid);
+  const sub = choiceSub(cid);
+  return sub ? `${lbl} ${sub}` : lbl;
+};
 const choiceShort = (cid) => (isEn() && CHOICES_EN[cid] ? CHOICES_EN[cid].short : (CHOICES[cid]?.short || cid));
 const roundTitle = (r) => (isEn() && QUIZ_ROUNDS_EN[r.id] ? QUIZ_ROUNDS_EN[r.id].title : r.title);
 const roundPrompt = (r) => (isEn() && QUIZ_ROUNDS_EN[r.id] ? QUIZ_ROUNDS_EN[r.id].prompt : r.prompt);
 const cardTitle = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][0] : c.title);
 const cardWhy = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][1] : c.why);
-const cardQuote = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? QUIZ_CARDS_EN[c.id][0] : c.quote);
-const villagerRole = (v) => (isEn() && VILLAGER_ROLES_EN[v.role] ? VILLAGER_ROLES_EN[v.role] : v.role);
+const cardQuote = (c) => (isEn() && QUIZ_CARDS_EN[c.id] ? (QUIZ_CARDS_EN[c.id][2] || QUIZ_CARDS_EN[c.id][0]) : c.quote);
+const villagerName = (id, v) => (isEn() && VILLAGERS_EN[id] ? VILLAGERS_EN[id].name : v.name);
+const villagerRole = (id, v) => (isEn() && VILLAGERS_EN[id] ? VILLAGERS_EN[id].role : v.role);
 
 export function helpHTML() {
   return tr(
     '<h2>La piazza: IA o no?</h2>' +
     '<p>È giorno di mercato in paese: gli abitanti mostrano le loro macchine nuove. Leggi con calma, senza fretta!</p>' +
-    '<p><b>IA</b>: ha imparato da esempi (dati) a riconoscere, prevedere o generare. <b>Non IA</b>: segue regole fisse scritte da una persona. Nel giro 3 scopri anche chi <b>raccoglie dati</b> utili all\'IA.</p>' +
+    '<p><b>IA</b>: ha imparato da esempi (dati) a riconoscere, prevedere o creare. <b>Non IA</b>: segue regole fisse scritte da una persona. Nel giro 3 scopri anche chi <b>raccoglie dati</b> (non IA) utili all\'IA.</p>' +
     '<p>Ogni risposta giusta vale <b>1 moneta</b>. Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>',
     '<h2>The Square: AI or Not?</h2>' +
     '<p>It\'s market day in the village: neighbors show off their new machines. Read carefully, no rush!</p>' +
-    '<p><b>AI</b>: learned from examples (data) to recognize, predict, or generate. <b>Not AI</b>: follows fixed rules written by a person. In Round 3 you also spot machines that <b>collect data</b> for AI.</p>' +
+    '<p><b>AI</b>: learned from examples (data) to recognize, predict, or create. <b>Not AI</b>: follows fixed rules written by a person. In Round 3 you also spot machines that <b>collect data</b> (no AI) for AI.</p>' +
     '<p>Each right answer earns <b>1 coin</b>. Score at least <b>8 out of 10 (80%)</b> to unlock the next round. Every machine you meet joins your <b>Catalog</b>.</p>',
   );
 }
@@ -155,7 +155,9 @@ export class QuizGame {
     this.el.actions.innerHTML = this.round.choices.map((cid) => {
       const ch = CHOICES[cid];
       const prim = cid === 'ai' || cid === 'riconosce' ? ' primary' : cid === 'data' || cid === 'prevede' ? ' olive' : '';
-      return `<button class="btn big${prim} ${ch.cls}" data-ans="${cid}">${choiceLabel(cid)}</button>`;
+      const sub = choiceSub(cid);
+      const inner = `<span class="q-lbl">${choiceLabel(cid)}</span>${sub ? `<span class="q-sub">${sub}</span>` : ''}`;
+      return `<button class="btn big${prim} ${ch.cls}" data-ans="${cid}">${inner}</button>`;
     }).join('');
     this.el.actions.querySelectorAll('[data-ans]').forEach((b) => {
       b.addEventListener('click', () => this.answer(b.dataset.ans));
@@ -166,7 +168,8 @@ export class QuizGame {
   renderCard() {
     if (this.phase === 'done') return;
     const c = this.cards[this.ci];
-    const v = VILLAGERS[c.who] || VILLAGERS.donato;
+    const whoId = VILLAGERS[c.who] ? c.who : 'donato';
+    const v = VILLAGERS[whoId];
     const vImg = portrait(v.sprite, 2);
     const swipeable = this.round.mode === 'binary';
     const sides = swipeable
@@ -176,7 +179,7 @@ export class QuizGame {
       sides +
       `<div class="q-card${swipeable ? '' : ' no-swipe'}" id="q-card">` +
       `<div class="q-vill">${vImg ? `<img class="px q-vill-img" src="${vImg}" alt="">` : ''}` +
-      `<div class="q-vill-say"><div class="q-vill-who">${v.name} <span>· ${villagerRole(v)}</span></div>` +
+      `<div class="q-vill-say"><div class="q-vill-who">${villagerName(whoId, v)} <span>· ${villagerRole(whoId, v)}</span></div>` +
       `<div class="q-vill-quote">“${cardQuote(c)}”</div></div></div>` +
       `<div class="q-ic">${spriteImgHTML(`qz_${c.icon}`, 84, 84)}</div>` +
       `<div class="q-title">${cardTitle(c)}</div>` +
@@ -209,8 +212,8 @@ export class QuizGame {
     const card = this.card;
     card.style.transform = '';
     card.classList.add(ok ? 'right' : 'wrong');
-    const rightLbl = choiceLabel(c.answer);
-    const saidLbl = CHOICES[said] ? choiceLabel(said) : '';
+    const rightLbl = choiceFullText(c.answer);
+    const saidLbl = CHOICES[said] ? choiceFullText(said) : '';
     const why = card.querySelector('.q-why');
     why.hidden = false;
     const wrongNote = !ok && saidLbl ? `<div class="q-said">${tr('Hai scelto:', 'You chose:')} ${saidLbl}</div>` : '';
@@ -266,8 +269,8 @@ export class QuizGame {
       ? `<div class="q-perfect">${tr('Nessun errore: conosci benissimo il mercato!', 'No mistakes: you know the market inside out!')}</div>`
       : `<div class="q-review-title">${tr('Rivedi gli errori:', 'Review mistakes:')}</div><div class="q-review-list">` +
         missed.map(({ card, said }) => {
-          const rightLbl = choiceLabel(card.answer);
-          const saidLbl = said && CHOICES[said] ? choiceLabel(said) : '—';
+          const rightLbl = choiceFullText(card.answer);
+          const saidLbl = said && CHOICES[said] ? choiceFullText(said) : '—';
           return `<div class="q-rev-item"><div class="q-rev-head">${spriteImgHTML(`qz_${card.icon}`, 48, 48)}<div><b>${cardTitle(card)}</b>` +
             `<div class="q-rev-tags"><span class="q-tag ko">${saidLbl}</span> → <span class="q-tag ok">${rightLbl}</span></div></div></div>` +
             `<div class="q-rev-why">${cardWhy(card)}</div></div>`;

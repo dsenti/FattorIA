@@ -4,6 +4,7 @@
 // TODO(Dominik): remove before the course. To remove: delete this file, the import and the
 // installDebugButton() call in main.js, and DEBUG_COINS_BUTTON in config.js.
 import { CONFIG } from './config.js';
+import { tr } from './i18n.js';
 
 export function installDebugButton({ getState, save, renderCoins }) {
   if (!CONFIG.DEBUG_COINS_BUTTON) return;
@@ -16,7 +17,7 @@ export function installDebugButton({ getState, save, renderCoins }) {
     b.type = 'button';
     b.className = 'debug-coins';
     b.textContent = label;
-    b.title = 'Debug: +100 monete (non contano per la classifica)';
+    b.title = tr('Debug: +100 monete (non contano per la classifica)', 'Debug: +100 coins (not counted on leaderboard)');
     b.style.cssText = 'flex:none;min-height:36px;padding:0 6px;margin-right:2px;white-space:nowrap;' +
       'border:2px dashed #D9502B;border-radius:10px;background:#FBF7EF;color:#D9502B;font:700 12px system-ui,sans-serif;';
     b.addEventListener('click', () => {

@@ -116,9 +116,14 @@ export function isValidName(nm) {
     Number.isInteger(nm.num) && nm.num >= NUMBER_MIN && nm.num <= NUMBER_MAX;
 }
 
+import { isEn, NOUNS_EN, ADJECTIVES_EN } from './i18n.js';
+
 export function formatName(nm) {
   if (!isValidName(nm)) return '';
   const noun = NOUNS[nm.n];
+  if (isEn() && NOUNS_EN[nm.n] && ADJECTIVES_EN[nm.a]) {
+    return `${noun.e} ${ADJECTIVES_EN[nm.a]} ${NOUNS_EN[nm.n]} ${nm.num}`;
+  }
   const adj = ADJECTIVES[nm.a][noun.g === 'f' ? 1 : 0];
   return `${noun.e} ${noun.w} ${adj} ${nm.num}`;
 }

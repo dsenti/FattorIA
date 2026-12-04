@@ -33,8 +33,8 @@ import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/fl
 import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
 import { VALLEY_ITEMS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
-  tr, isEn, getLang, setLang, onLangChange, applyStaticDOM,
-  FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN,
+  tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
+  FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN, VEHICLE_NAMES_EN, UNLOADER_NAMES_EN,
 } from './i18n.js';
 import { installDebugButton } from './debug.js'; // TODO(Dominik): remove before the course
 
@@ -163,6 +163,30 @@ function resetAllGames() {
   forestGame.reset();
 }
 
+function openLanguagePicker() {
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    $('#modal-body').innerHTML =
+      '<div class="lang-pick-wrap">' +
+        '<h2 class="lang-pick-title">FattorIA</h2>' +
+        '<p class="lang-pick-sub">Scegli la tua lingua · Choose your language</p>' +
+        '<div class="lang-pick-btns">' +
+          `<button type="button" class="btn lang-pick-btn" data-pick-lang="it">${FLAG_IT_SVG}<span>Italiano</span></button>` +
+          `<button type="button" class="btn lang-pick-btn" data-pick-lang="en">${FLAG_EN_SVG}<span>English</span></button>` +
+        '</div>' +
+      '</div>';
+    $('#modal-actions').innerHTML = '';
+    $('#modal-body').querySelectorAll('[data-pick-lang]').forEach((b) => {
+      b.addEventListener('click', () => {
+        setLang(b.dataset.pickLang);
+        m.hidden = true;
+        resolve(b.dataset.pickLang);
+      });
+    });
+    m.hidden = false;
+  });
+}
+
 function openAccountModal(canCancel, startTab = 'new') {
   return new Promise((resolve) => {
     const m = $('#modal');
@@ -171,10 +195,15 @@ function openAccountModal(canCancel, startTab = 'new') {
     let choices = (!canCancel && state.name) ? [state.name, ...nameChoices(2)] : nameChoices(3);
     let selectedIdx = 0;
     let knownNames = [];
+    let pinDraft = '';
+    let loginNameDraft = '';
+    let loginPinDraft = '';
     fetchRegisteredNames().then((list) => {
       knownNames = list;
       if (tab === 'login') updateSuggestions();
     }).catch(() => {});
+
+    const knownLabel = (x) => (x.name && Number.isInteger(x.name.n) ? formatName(x.name) : x.nameLabel);
 
     const updateSuggestions = () => {
       const box = $('#acc-suggest');
@@ -182,29 +211,45 @@ function openAccountModal(canCancel, startTab = 'new') {
       if (!box || !inp) return;
       const q = normalizeNameKey(inp.value);
       const matches = (q
-        ? knownNames.filter((x) => x.nameKey.includes(q) || x.nameLabel.toLowerCase().includes(q))
+        ? knownNames.filter((x) => {
+          const lbl = knownLabel(x).toLowerCase();
+          return x.nameKey.includes(q) || lbl.includes(q) || normalizeNameKey(lbl).includes(q);
+        })
         : knownNames
       ).slice(0, 6);
       if (!matches.length) {
         box.innerHTML = knownNames.length
           ? `<div class="acc-empty">${tr('Nessun account corrisponde a questo testo.', 'No account matches that name.')}</div>`
-          : `<div class="acc-empty">${tr('Scrivi il tuo nome animale (es. Mucca Coraggiosa 27).', 'Type your player name (e.g. Mucca Coraggiosa 27).')}</div>`;
+          : `<div class="acc-empty">${tr('Scrivi il tuo nome animale (es. Mucca Coraggiosa 27).', 'Type your player name (e.g. Brave Cow 27).')}</div>`;
         return;
       }
       box.innerHTML = matches.map((x) =>
-        `<button type="button" class="btn acc-pick" data-key="${x.nameKey}">${x.nameLabel}</button>`,
+        `<button type="button" class="btn acc-pick" data-key="${x.nameKey}">${knownLabel(x)}</button>`,
       ).join('');
       box.querySelectorAll('.acc-pick').forEach((b) => b.addEventListener('click', () => {
         inp.value = b.textContent;
+        loginNameDraft = inp.value;
         inp.dataset.key = b.dataset.key;
         $('#acc-login-pin')?.focus();
       }));
+    };
+
+    const saveDrafts = () => {
+      if ($('#acc-pin')) pinDraft = $('#acc-pin').value;
+      if ($('#acc-login-name')) loginNameDraft = $('#acc-login-name').value;
+      if ($('#acc-login-pin')) loginPinDraft = $('#acc-login-pin').value;
     };
 
     const render = () => {
       const body = $('#modal-body');
       const acts = $('#modal-actions');
       acts.innerHTML = '';
+      const lang = getLang();
+      const langBar =
+        '<div class="acc-lang-row" role="group" aria-label="Language">' +
+          `<button type="button" class="btn lang-btn" data-acc-lang="it" aria-pressed="${lang === 'it'}">${FLAG_IT_SVG}<span>Italiano</span></button>` +
+          `<button type="button" class="btn lang-btn" data-acc-lang="en" aria-pressed="${lang === 'en'}">${FLAG_EN_SVG}<span>English</span></button>` +
+        '</div>';
       const tabBar =
         '<div class="tabs acc-tabs" role="tablist">' +
         `<button type="button" class="btn" role="tab" data-atab="new" aria-selected="${tab === 'new'}">${tr('Nuovo account', 'New account')}</button>` +
@@ -213,6 +258,7 @@ function openAccountModal(canCancel, startTab = 'new') {
 
       if (tab === 'new') {
         body.innerHTML =
+          langBar +
           `<h2>${tr('Benvenuto in FattorIA!', 'Welcome to FattorIA!')}</h2>` +
           tabBar +
           `<p class="acc-note">${tr('Scegli il tuo nome animale e un codice segreto di <b>4 cifre</b>. Questo dispositivo ti ricorderà automaticamente!', 'Pick your player name and a secret <b>4-digit</b> code. This device will remember you automatically!')}</p>` +
@@ -228,11 +274,18 @@ function openAccountModal(canCancel, startTab = 'new') {
           '</div>' +
           '<div class="code-err" id="acc-err" role="alert"></div>';
 
+        const pinEl = $('#acc-pin');
+        if (pinEl) {
+          pinEl.value = pinDraft;
+          pinEl.addEventListener('input', () => { pinDraft = pinEl.value; });
+        }
+
         body.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => {
           selectedIdx = Number(b.dataset.ci);
           body.querySelectorAll('[data-ci]').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.ci) === selectedIdx)));
         }));
         body.querySelector('#acc-reroll').addEventListener('click', () => {
+          saveDrafts();
           choices = nameChoices(3);
           selectedIdx = 0;
           render();
@@ -273,12 +326,13 @@ function openAccountModal(canCancel, startTab = 'new') {
         acts.appendChild(createBtn);
       } else {
         body.innerHTML =
+          langBar +
           `<h2>${tr('Accedi al tuo account', 'Sign in to your account')}</h2>` +
           tabBar +
           `<p class="acc-note">${tr('Scrivi il tuo nome animale (o sceglilo dalla lista) e inserisci le tue <b>4 cifre</b> per caricare i tuoi progressi.', 'Type your player name (or pick it from the list) and enter your <b>4 digits</b> to load your progress.')}</p>` +
           '<div class="acc-field">' +
             `<label for="acc-login-name">${tr('Il tuo nome animale', 'Your player name')}</label>` +
-            `<input class="acc-input" id="acc-login-name" type="text" placeholder="${tr('Es. Mucca Coraggiosa 27', 'e.g. Mucca Coraggiosa 27')}" autocomplete="off" spellcheck="false">` +
+            `<input class="acc-input" id="acc-login-name" type="text" placeholder="${tr('Es. Mucca Coraggiosa 27', 'e.g. Brave Cow 27')}" autocomplete="off" spellcheck="false">` +
           '</div>' +
           '<div class="acc-suggest" id="acc-suggest"></div>' +
           '<div class="acc-field">' +
@@ -287,7 +341,19 @@ function openAccountModal(canCancel, startTab = 'new') {
           '</div>' +
           '<div class="code-err" id="acc-err" role="alert"></div>';
 
-        $('#acc-login-name').addEventListener('input', updateSuggestions);
+        const nameEl = $('#acc-login-name');
+        const lpinEl = $('#acc-login-pin');
+        if (nameEl) {
+          nameEl.value = loginNameDraft;
+          nameEl.addEventListener('input', () => {
+            loginNameDraft = nameEl.value;
+            updateSuggestions();
+          });
+        }
+        if (lpinEl) {
+          lpinEl.value = loginPinDraft;
+          lpinEl.addEventListener('input', () => { loginPinDraft = lpinEl.value; });
+        }
         updateSuggestions();
 
         const loginBtn = document.createElement('button');
@@ -343,7 +409,14 @@ function openAccountModal(canCancel, startTab = 'new') {
         acts.appendChild(cancelBtn);
       }
 
+      body.querySelectorAll('[data-acc-lang]').forEach((b) => b.addEventListener('click', () => {
+        saveDrafts();
+        setLang(b.dataset.accLang);
+        render();
+      }));
+
       body.querySelectorAll('[data-atab]').forEach((b) => b.addEventListener('click', () => {
+        saveDrafts();
         tab = b.dataset.atab;
         render();
       }));
@@ -873,7 +946,7 @@ const SHOP = [
       ? tr('Robot: svuota tutto il camion in un colpo', 'Robot: unloads the whole truck in one tap')
       : tr(
         `${UNLOADER_NAMES[lv]}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'cassetta' : 'cassette'} per viaggio`,
-        `Level ${lv}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'crate' : 'crates'} per trip`,
+        `${UNLOADER_NAMES_EN[lv]}: ${CONFIG.BELT_BOXES[lv]} ${CONFIG.BELT_BOXES[lv] === 1 ? 'crate' : 'crates'} per trip`,
       )),
   },
   {
@@ -885,7 +958,7 @@ const SHOP = [
     offer: normalOffer,
     effect: (lv) => tr(
       `${VEHICLE_NAMES[lv]}: ${CONFIG.TRUCK_CRATES[lv]} cassette = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} dati`,
-      `${CONFIG.TRUCK_CRATES[lv]} crates = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} data points`,
+      `${VEHICLE_NAMES_EN[lv]}: ${CONFIG.TRUCK_CRATES[lv]} crates = ${CONFIG.TRUCK_CRATES[lv] * CONFIG.UNITS_PER_BOX} data points`,
     ),
   },
 ];
@@ -1285,6 +1358,9 @@ async function boot() {
   checkKeyUnlocks(true);
   showScreen('screen-map');
   if (!state.name || !state.accountSynced) {
+    if (!hasSavedLang()) {
+      await openLanguagePicker();
+    }
     await openAccountModal(false, 'new');
     renderMap();
   }

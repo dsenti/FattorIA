@@ -5,7 +5,7 @@ import { fitPixelCanvas, fitSharpCanvas } from '../pixel.js';
 import { CONFIG } from '../config.js';
 import { Slider } from '../slider.js';
 import { xLabel, yLabel, farmerView } from './farmers.js';
-import { tr, isEn } from '../i18n.js';
+import { tr, isEn, VEHICLE_NAMES_EN, UNLOADER_NAMES_EN, HERDER_NAMES_EN } from '../i18n.js';
 import { makeRound, takeUnit, measure, scoreLine, sliderToLine, startSliders, applyLiveLevels, autoFit, lineToSliders, scannerIndex, isSmartScanner, lineToEnds, endsToLine, clampEnds } from './round.js';
 import { clamp } from '../stats.js';
 import { C, FONT } from './draw.js';
@@ -16,7 +16,8 @@ import { drawPile } from './pile.js';
 import { loadSprites, onSpritesReady, portrait } from './sprites.js';
 import { drawShed, drawBelt, drawVehicleS, drawPileS, drawUnitS, drawScannerS, drawBeamS, drawFitterS, drawUnloaderS, drawLabels, axisIcon, drawIcon, farmerKind, unitSprite, crateSprite } from './scene.js';
 
-const UNLOADER_LABEL = (animal, level) => `${(animal ? HERDER_NAMES : UNLOADER_NAMES)[level]}!`;
+const UNLOADER_LABEL = (animal, level) => `${(isEn() ? (animal ? HERDER_NAMES_EN : UNLOADER_NAMES_EN) : (animal ? HERDER_NAMES : UNLOADER_NAMES))[level]}!`;
+const VEHICLE_LABEL = (level) => `${(isEn() ? VEHICLE_NAMES_EN : VEHICLE_NAMES)[level]}!`;
 
 
 const easeOut = (t) => 1 - (1 - t) ** 3;
@@ -42,8 +43,8 @@ export class WeighingGame {
     };
     loadSprites();
     const s0 = startSliders();
-    this.slope = new Slider($('w-slope'), { value: s0.slope, label: 'pendenza', onInput: () => this.onSlider() });
-    this.intercept = new Slider($('w-intercept'), { value: s0.intercept, label: 'intercetta', onInput: () => this.onSlider() });
+    this.slope = new Slider($('w-slope'), { value: s0.slope, label: tr('pendenza', 'slope'), onInput: () => this.onSlider() });
+    this.intercept = new Slider($('w-intercept'), { value: s0.intercept, label: tr('intercetta', 'intercept'), onInput: () => this.onSlider() });
 
     this.el.lock.addEventListener('click', () => this.lock());
     this.el.next.addEventListener('click', () => this.nextFarmer());
@@ -809,7 +810,7 @@ export class WeighingGame {
     if (sc.smart) drawFinaleFx(ctx, sc.cx, (scTop + ground) / 2, scAge, W, H);
     else drawUpgradeFx(ctx, sc.cx, scTop + (ground - scTop) * 0.35, scAge, `Scanner ${lv.scanner}!`);
     drawUpgradeFx(ctx, idleX, ground - H * 0.45, now - (this.fx.belt ?? -1e9), UNLOADER_LABEL(f.animal, lv.belt));
-    if (!this.truckGone) drawUpgradeFx(ctx, g.truckRear * W * 0.55, H * 0.3, now - (this.fx.truck ?? -1e9), `${VEHICLE_NAMES[r.truckLevel]}!`);
+    if (!this.truckGone) drawUpgradeFx(ctx, g.truckRear * W * 0.55, H * 0.3, now - (this.fx.truck ?? -1e9), VEHICLE_LABEL(r.truckLevel));
 
     // hints (to the right of the pile, which can be tall), outlined so they read over anything
     ctx.textAlign = 'left';

@@ -4,14 +4,22 @@
 
 const LANG_KEY = 'fattoria.lang';
 let currentLang = 'it';
+let savedLangFlag = false;
 const listeners = new Set();
 
 try {
   if (typeof localStorage !== 'undefined') {
     const saved = localStorage.getItem(LANG_KEY);
-    if (saved === 'en' || saved === 'it') currentLang = saved;
+    if (saved === 'en' || saved === 'it') {
+      currentLang = saved;
+      savedLangFlag = true;
+    }
   }
 } catch (e) { /* private mode / node */ }
+
+export function hasSavedLang() {
+  return savedLangFlag;
+}
 
 export function getLang() {
   return currentLang;
@@ -27,8 +35,9 @@ export function tr(it, en) {
 
 export function setLang(lang) {
   const next = lang === 'en' ? 'en' : 'it';
-  if (next === currentLang) return;
+  const changed = next !== currentLang;
   currentLang = next;
+  savedLangFlag = true;
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(LANG_KEY, next);
   } catch (e) { /* ignore */ }
@@ -36,8 +45,10 @@ export function setLang(lang) {
     document.documentElement.lang = next;
   }
   applyStaticDOM();
-  for (const fn of listeners) {
-    try { fn(next); } catch (e) { /* ignore */ }
+  if (changed) {
+    for (const fn of listeners) {
+      try { fn(next); } catch (e) { /* ignore */ }
+    }
   }
 }
 
@@ -82,6 +93,11 @@ export function applyStaticDOM() {
     const el = document.querySelector(sel);
     if (el) el.setAttribute(attr, en ? enTxt : it);
   };
+  const setAllAttr = (sel, attr, it, enTxt) => {
+    for (const el of document.querySelectorAll(sel)) el.setAttribute(attr, en ? enTxt : it);
+  };
+
+  setAttr('meta[name="description"]', 'content', 'FattorIA: il gioco del corso FATE-AI.', 'FattorIA: the FATE-AI course game.');
 
   // Map places & topbar
   setText('#place-quiz .place-name', 'La piazza', 'The Square');
@@ -91,10 +107,18 @@ export function applyStaticDOM() {
   setText('#place-barn .place-name', 'Il pascolo', 'The Pasture');
   setText('#place-flock .place-name', 'La radura', 'The Clearing');
   setText('#place-forest .place-name', 'Il bosco', 'The Woods');
+  setAttr('#map-img', 'alt',
+    'La valle di FattorIA: le montagne del Matese, il villaggio, il fiume e le stazioni',
+    'FattorIA valley: the Matese mountains, village, river, and AI stations');
 
-  setAttr('#btn-shop', 'aria-label', 'Negozio', 'Shop');
+  setAllAttr('.coins', 'aria-label', 'Monete', 'Coins');
+  setAllAttr('#btn-shop, #w-shop, #s-shop', 'aria-label', 'Negozio', 'Shop');
   setAttr('#btn-board', 'aria-label', 'Classifica', 'Ranking');
-  setAttr('#btn-settings', 'aria-label', 'Impostazioni', 'Settings');
+  setAllAttr('#btn-settings, #w-settings, #s-settings, #l-settings, #h-settings, #q-settings, #fl-settings, #f-settings', 'aria-label', 'Impostazioni', 'Settings');
+  setAllAttr('#w-back, #s-back, #l-back, #h-back, #q-back, #fl-back, #f-back', 'aria-label', 'Torna alla mappa', 'Back to map');
+  setAllAttr('#w-help, #s-help, #l-help, #h-help, #q-help, #fl-help, #f-help', 'aria-label', 'Come si gioca', 'How to play');
+  setAllAttr('#s-levels, #o-levels, #h-levels, #fl-levels, #f-levels', 'aria-label', 'Livelli', 'Levels');
+  setAllAttr('#o-retry, #h-restart, #fl-restart, #f-restart', 'aria-label', 'Ricomincia il livello', 'Restart level');
   setAttr('#sheet-close', 'aria-label', 'Chiudi', 'Close');
 
   // Screen titles
@@ -107,10 +131,15 @@ export function applyStaticDOM() {
   setText('#screen-forest .topbar .title', 'Bosco', 'Woods');
 
   // Weighing static UI
+  setAttr('#w-scene', 'aria-label',
+    'Camion, nastro e scanner. Tocca il camion per scaricare una cassetta.',
+    'Truck, conveyor belt, and scanner. Tap the truck to unload a crate.');
   setText('#w-drag-info .drag-hint', '👆 Trascina i due pallini per spostare la retta', '👆 Drag the two handles to move the line');
   const sl = document.querySelectorAll('#screen-weigh .slider-label');
   if (sl[0]) sl[0].innerHTML = en ? 'slope' : 'pendenza <em>(slope)</em>';
   if (sl[1]) sl[1].innerHTML = en ? 'intercept' : 'intercetta <em>(intercept)</em>';
+  setAttr('#w-slope .slider', 'aria-label', 'pendenza', 'slope');
+  setAttr('#w-intercept .slider', 'aria-label', 'intercetta', 'intercept');
   setText('#w-lock', 'Blocca la retta 🔒', 'Lock the line 🔒');
   setHTML('#w-result .result-label', 'Errore <em>(error)</em> medio sul raccolto intero:', 'Average error on the full harvest:');
   const bars = document.querySelectorAll('#w-result .bar-name');
@@ -118,13 +147,29 @@ export function applyStaticDOM() {
   if (bars[1]) bars[1].innerHTML = en ? '<i class="swatch best"></i>line of best fit' : '<i class="swatch best"></i>retta migliore <em>(line of best fit)</em>';
   setText('#w-next', 'Prossimo agricoltore ➜', 'Next farmer ➜');
 
+  // Sorting static UI
+  setAttr('#s-svg', 'aria-label', 'La macchina smistatrice: tramoggia, cancelli, tubi e camion', 'The sorting machine: hopper, gates, pipes, and trucks');
+  setText('#s-try', 'Prova l\'albero', 'Test the tree');
+  setText('#s-deliver', 'Avanti', 'Next');
+
   // Orchard static buttons
   setText('#o-tool-line', 'Dritto', 'Straight');
   setText('#o-tool-circ', 'Tondo', 'Circle');
+  setAttr('#o-fences', 'aria-label', 'Recinti', 'Fences');
+  setAttr('#o-field', 'aria-label', 'Il frutteto: alberi e capre. Trascina per mettere o spostare un recinto.', 'The orchard: trees and goats. Drag to place or move a fence.');
+  setAttr('#o-undo', 'aria-label', 'Annulla recinto', 'Undo fence');
+  setAttr('#o-clear', 'aria-label', 'Pulisci recinti', 'Clear fences');
   setText('#o-lock', 'Blocca', 'Lock');
   setText('#o-next', 'Avanti', 'Next');
 
-  // Quiz static buttons
+  // Pasture tabs aria-label
+  setAttr('#h-opt-tabs', 'aria-label', 'Opzioni Pascolo', 'Pasture options');
+
+  // Quiz static buttons & aria-labels
+  setAttr('#q-levels', 'aria-label', 'Giri', 'Rounds');
+  setAttr('#q-dots', 'aria-label', 'Carte', 'Cards');
+  setAttr('#q-combo', 'aria-label', 'Di fila', 'Streak');
+  setAttr('#q-catalog', 'aria-label', 'Catalogo delle macchine', 'Machine catalog');
   setText('#q-why-next', 'Avanti', 'Next');
   setText('#q-retry', 'Ancora', 'Retry');
   setText('#q-next', 'Avanti', 'Next');
@@ -158,6 +203,35 @@ export function applyStaticDOM() {
 }
 
 // ------------------------------------------------------------------ English content dictionaries
+
+// 1-to-1 English equivalents for js/names.js NOUNS (0..29) and ADJECTIVES (0..35).
+export const NOUNS_EN = [
+  'Cow', 'Fox', 'Wolf', 'Horse', 'Bee', 'Ladybug', 'Owl', 'Eagle', 'Squirrel', 'Hedgehog',
+  'Deer', 'Sheep', 'Bear', 'Lion', 'Tiger', 'Dolphin', 'Tractor', 'Train', 'Bicycle', 'Rocket',
+  'Helicopter', 'Boat', 'Airplane', 'Truck', 'Bus', 'Ship', 'Panda', 'Penguin', 'Turtle', 'Butterfly',
+];
+
+export const ADJECTIVES_EN = [
+  'Brave', 'Fast', 'Wise', 'Cheerful', 'Curious', 'Kind', 'Brilliant', 'Tireless', 'Clever', 'Calm',
+  'Bright', 'Lucky', 'Patient', 'Elegant', 'Genius', 'Bold', 'Lively', 'Smiling', 'Legendary', 'Magnificent',
+  'Precise', 'Generous', 'Singing', 'Dancing', 'Cosmic', 'Supersonic', 'Epic', 'Mysterious', 'Fearless', 'Serene',
+  'Energetic', 'Dreamy', 'Swift', 'Flying', 'Optimistic', 'Scholarly',
+];
+
+export const VEHICLE_NAMES_EN = [
+  'Three-wheeler', 'Pickup truck', 'High-side pickup', 'Flatbed van', 'Mini truck', 'Farm truck',
+  'Tractor & trailer', 'Big tractor & trailer', 'Heavy truck', 'Semi-truck', 'Future truck',
+];
+
+export const UNLOADER_NAMES_EN = [
+  'By hand', 'With Ciro, the son', 'With Ciro & Grandma Titina', 'Hand cart', 'Wheelbarrow', 'Pallet jack',
+  'Forklift', 'Loader tractor', 'Telehandler', 'Robotic arm', 'Autonomous robot',
+];
+
+export const HERDER_NAMES_EN = [
+  'On foot', 'With Ciro, the son', 'With Ciro & Grandma Titina', 'With sheepdog', 'With two dogs',
+  'On horseback', 'By quad bike', 'Quad bike & dog', 'By off-roader', 'With farm drone', 'Sheepdog robot',
+];
 
 export const VALLEY_EN = {
   girasoli: { name: 'Sunflower Field', tier: 'Farm', desc: 'A patch of golden sunflowers swaying in the valley breeze.' },
@@ -196,58 +270,59 @@ export const QUIZ_ROUNDS_EN = {
   giro1: { title: 'Morning Market', prompt: 'Is this machine AI or not?' },
   giro2: { title: 'Tricky Cases', prompt: 'Watch out for tricks: is it AI or not?' },
   giro3: { title: 'Rules, Data, or AI?', prompt: 'Does it follow fixed rules, collect data, or use AI?' },
-  giro4: { title: 'What Kind of AI?', prompt: 'Does this AI recognize, predict, or generate?' },
+  giro4: { title: 'What Kind of AI?', prompt: 'Does this AI recognize, predict, or create?' },
 };
 
+// [title, why, quote]
 export const QUIZ_CARDS_EN = {
-  vite: ['App that spots grapevine disease from a photo', 'It learned from thousands of labeled photos of healthy and sick leaves.'],
-  drone: ['Drone that finds sick plants in the field', 'It recognizes sick plants in images after learning from many examples.'],
-  chat: ['Chatbot that answers questions about the tractor', 'It learned to write answers by reading huge amounts of manuals and texts.'],
-  erbacce: ['Robot that tells weeds apart from crops and pulls them', 'It learned from many photos how to distinguish weeds from seedlings.'],
-  traduttore: ['Automatic translator from Dutch to Italian', 'It learned from millions of translated sentences how to pick the right words.'],
-  viso: ['Phone that unlocks with your face', 'It learned to recognize faces by analyzing many photographs.'],
-  timer: ['Irrigation that turns on every day at 6 AM', 'It only follows a fixed schedule set by a person: it does not learn anything.'],
-  calcolatrice: ['Calculator for adding up market sales', 'It always runs the exact same math operations using fixed rules.'],
-  bilancia: ['Electronic scale for cheese', 'It measures weight and shows a number: it neither learns nor decides.'],
-  recinto: ['Electric fence for the cows', 'It always gives the same pulse to anyone who touches it: no decision-making.'],
-  allarme: ['Barn alarm that rings when the door opens', 'Just one fixed rule written by a person: door open, ring the bell.'],
-  semaforo: ['Timed traffic light in the village', 'It changes color on a fixed timer, even when the road is empty.'],
-  zoppia: ['Camera that detects if a cow is limping', 'It learned from many videos how healthy cows and limping cows walk.'],
-  trappola: ['Trap that photographs insects and counts stink bugs', 'It recognizes stink bugs among other insects in photos: learned from examples.'],
-  tastiera: ['Phone keyboard that suggests the next word', 'It learned from lots of text which word usually follows another.'],
-  musica: ['App that recommends new songs to you', 'It learns from what you and other people listen to in order to pick songs.'],
-  spam: ['Email that moves spam into a folder on its own', 'It learned what to filter from millions of messages marked as spam.'],
-  satellite: ['Crop yield estimate from satellite imagery', 'It learned from past fields and harvests how to predict this year\'s yield.'],
-  gps: ['GPS tractor that follows the line you drew', 'It is automatic, but it follows a fixed GPS path without learning from examples.'],
-  mungitrice: ['Milking machine that stops when milk flow drops', 'It uses a flow sensor and a fixed rule: low flow, shut off.'],
-  serra: ['Greenhouse that opens its windows above 30 °C', 'A fixed rule written by a person: temperature over 30 °C, open up.'],
-  irrigazione_soglia: ['Sprinkler that starts if humidity drops below 20%', 'It compares a reading to a fixed threshold: automatic, but not AI.'],
-  cancello_luce: ['Automatic gate with a safety light beam', 'A simple rule: beam interrupted, stop the motor. No learning involved.'],
-  peso_automatico: ['Mechanical apple sorter with sized holes', 'It only uses the physical size of the holes: no examples, no learning.'],
-  stazione_meteo: ['Weather station recording rain and temperature', 'On its own it does not learn: it collects valuable data that an AI can use later!'],
-  collare: ['Collar that counts a cow\'s daily steps', 'It counts and logs numbers. An AI can later use this data to spot illness.'],
-  sonda_suolo: ['Soil probe recording moisture every hour', 'It measures and stores data over time: the starting point for future AI.'],
-  mappa_gps_log: ['GPS logger saving the tractor\'s routes', 'It records location data, but does not learn or decide anything on its own.'],
-  luce_crepuscolo: ['Courtyard lamp that switches on at dusk', 'It follows a fixed light rule: low light, turn on. It does not collect a dataset.'],
-  frigo_latte: ['Milk cooler with a 4 °C thermostat', 'A fixed rule: above 4 °C cool down, below 4 °C switch off. Not AI.'],
-  conta_uova: ['Mechanical egg counter on the belt', 'It adds one each time an egg passes using a fixed rule: no AI.'],
-  fischietto_timer: ['Electric barn bell on a fixed schedule', 'Just a clock connected to a switch: no learning and no data collection.'],
-  ai_tosse_stalla: ['Microphone that recognizes calf coughs from sound', 'It learned from hours of recordings to tell coughs apart from normal barn noise.'],
-  ai_frutta_matura: ['Robotic arm judging apple ripeness from photos', 'It learned from thousands of images of unripe and ripe apples.'],
-  ai_gelata: ['App that predicts overnight frost from past weather data', 'Here AI uses the data collected by weather stations to make a forecast!'],
-  ai_funghi_app: ['App that identifies plants and mushrooms from photos', 'It learned from huge collections of labeled photos (always check with an expert in the woods!).'],
-  t_foglie: ['AI classifying leaves as healthy or sick from a photo', 'It assigns a category (healthy or sick) to an image: it is recognizing.'],
-  t_api: ['Hive camera telling honeybees apart from hornets', 'It distinguishes between two kinds of insects in photos: that is recognition.'],
-  t_targa: ['System reading arriving trucks\' license plates', 'It recognizes letters and numbers in an image to identify the vehicle.'],
-  t_voce_cani: ['Audio sensor distinguishing sheepdogs from wolves', 'It classifies a sound into the right category: this AI recognizes.'],
-  t_latte_domani: ['AI estimating next week\'s milk production', 'It uses past data to estimate a future amount: it is predicting.'],
-  t_prezzo_mele: ['AI estimating how many apple crates are needed Sunday', 'It forecasts a future number from weather and past sales: it predicts.'],
-  t_guasto_trattore: ['AI warning if a tractor bearing will fail in a few days', 'It estimates an event that hasn\'t happened yet: predictive maintenance.'],
-  t_acqua_campo: ['AI calculating water needs for the coming days', 'From soil and satellite data, it forecasts how much water will be needed.'],
-  t_locandina: ['AI designing a brand-new poster for the village fair', 'It creates a brand-new image from scratch from a description: it generates.'],
-  t_ricetta: ['Chatbot writing new recipes with Matese produce', 'It produces original text word by word: that is generative AI.'],
-  t_jingle: ['AI composing a short original jingle for a video', 'It creates a brand-new melody after learning from many songs: it generates.'],
-  t_lettera: ['AI writing an advertisement flyer for chestnuts', 'It invents and writes a complete new text: this AI generates.'],
+  vite: ['App that spots grapevine disease from a photo', 'It learned from thousands of labeled photos of healthy and sick leaves.', 'Look at this app on my phone!'],
+  drone: ['Drone that finds sick plants in the field', 'It recognizes sick plants in images after learning from many examples.', 'I fly it over the fields every week.'],
+  chat: ['Chatbot that answers questions about the tractor', 'It learned to write answers by reading huge amounts of manuals and texts.', 'I ask it how to fix the tractor!'],
+  erbacce: ['Robot that tells weeds apart from crops and pulls them', 'It learned from many photos how to distinguish weeds from seedlings.', 'It drives between the rows all day by itself.'],
+  traduttore: ['Automatic translator from Dutch to Italian', 'It learned from millions of translated sentences how to pick the right words.', 'Now I can chat with Dutch tourists too!'],
+  viso: ['Phone that unlocks with your face', 'It learned to recognize faces by analyzing many photographs.', 'Just look at it and it unlocks right away.'],
+  timer: ['Irrigation that turns on every day at 6 AM', 'It only follows a fixed schedule set by a person: it does not learn anything.', 'Right on time like clockwork, every morning!'],
+  calcolatrice: ['Calculator for adding up market sales', 'It always runs the exact same math operations using fixed rules.', 'Without this I\'d mess up change at the stall.'],
+  bilancia: ['Electronic scale for cheese', 'It measures weight and shows a number: it neither learns nor decides.', 'Weighs every cheese wheel down to the gram.'],
+  recinto: ['Electric fence for the cows', 'It always gives the same pulse to anyone who touches it: no decision-making.', 'Keeps the cows safely inside the meadow.'],
+  allarme: ['Barn alarm that rings when the door opens', 'Just one fixed rule written by a person: door open, ring the bell.', 'If someone opens the gate, I hear it from the house.'],
+  semaforo: ['Timed traffic light in the village', 'It changes color on a fixed timer, even when the road is empty.', 'At the village crossroads it switches every 40 seconds.'],
+  zoppia: ['Camera that detects if a cow is limping', 'It learned from many videos how healthy cows and limping cows walk.', 'A camera watches them walk through the barn.'],
+  trappola: ['Trap that photographs insects and counts stink bugs', 'It recognizes stink bugs among other insects in photos: learned from examples.', 'It alerts my phone how many stink bugs are around!'],
+  tastiera: ['Phone keyboard that suggests the next word', 'It learned from lots of text which word usually follows another.', 'It almost always guesses what I\'m about to type.'],
+  musica: ['App that recommends new songs to you', 'It learns from what you and other people listen to in order to pick songs.', 'It always finds songs that I like.'],
+  spam: ['Email that moves spam into a folder on its own', 'It learned what to filter from millions of messages marked as spam.', 'Scam emails disappear all by themselves!'],
+  satellite: ['Crop yield estimate from satellite imagery', 'It learned from past fields and harvests how to predict this year\'s yield.', 'From space it estimates how much I\'ll harvest.'],
+  gps: ['GPS tractor that follows the line you drew', 'It is automatic, but it follows a fixed GPS path without learning from examples.', 'Look: the steering wheel turns along the furrow by itself!'],
+  mungitrice: ['Milking machine that stops when milk flow drops', 'It uses a flow sensor and a fixed rule: low flow, shut off.', 'When the cow is done, it switches off automatically.'],
+  serra: ['Greenhouse that opens its windows above 30 °C', 'A fixed rule written by a person: temperature over 30 °C, open up.', 'In summer I don\'t have to run out to open the vents.'],
+  irrigazione_soglia: ['Sprinkler that starts if humidity drops below 20%', 'It compares a reading to a fixed threshold: automatic, but not AI.', 'It only turns on when the soil gets dry.'],
+  cancello_luce: ['Automatic gate with a safety light beam', 'A simple rule: beam interrupted, stop the motor. No learning involved.', 'If the tractor passes through, the gate stops right away.'],
+  peso_automatico: ['Mechanical apple sorter with sized holes', 'It only uses the physical size of the holes: no examples, no learning.', 'Drops big apples in one crate and small ones in another.'],
+  stazione_meteo: ['Weather station recording rain and temperature', 'On its own it does not learn: it collects valuable data that an AI can use later!', 'Logs rain, wind, and sun hour by hour.'],
+  collare: ['Collar that counts a cow\'s daily steps', 'It counts and logs numbers. An AI can later use this data to spot illness.', 'Every cow wears her own step counter around her neck.'],
+  sonda_suolo: ['Soil probe recording moisture every hour', 'It measures and stores data over time: the starting point for future AI.', 'I stick it in the field and it logs readings to a diary.'],
+  mappa_gps_log: ['GPS logger saving the tractor\'s routes', 'It records location data, but does not learn or decide anything on its own.', 'Saves the tractor\'s route onto a USB drive.'],
+  luce_crepuscolo: ['Courtyard lamp that switches on at dusk', 'It follows a fixed light rule: low light, turn on. It does not collect a dataset.', 'As soon as the sun sets, the yard lights up.'],
+  frigo_latte: ['Milk cooler with a 4 °C thermostat', 'A fixed rule: above 4 °C cool down, below 4 °C switch off. Not AI.', 'Always keeps the milk at exactly 4 degrees.'],
+  conta_uova: ['Mechanical egg counter on the belt', 'It adds one each time an egg passes using a fixed rule: no AI.', 'Every egg that rolls by ticks +1.'],
+  fischietto_timer: ['Electric barn bell on a fixed schedule', 'Just a clock connected to a switch: no learning and no data collection.', 'Rings every evening at 6 PM to call the herd in.'],
+  ai_tosse_stalla: ['Microphone that recognizes calf coughs from sound', 'It learned from hours of recordings to tell coughs apart from normal barn noise.', 'Listens to the barn at night and alerts me right away!'],
+  ai_frutta_matura: ['Robotic arm judging apple ripeness from photos', 'It learned from thousands of images of unripe and ripe apples.', 'Picks only the ripe apples and leaves the unripe ones.'],
+  ai_gelata: ['App that predicts overnight frost from past weather data', 'Here AI uses the data collected by weather stations to make a forecast!', 'Uses the last 10 years of data to warn me ahead of time.'],
+  ai_funghi_app: ['App that identifies plants and mushrooms from photos', 'It learned from huge collections of labeled photos (always check with an expert in the woods!).', 'Snap a photo of a mushroom and it suggests the species.'],
+  t_foglie: ['AI classifying leaves as healthy or sick from a photo', 'It assigns a category (healthy or sick) to an image: that is classification.', 'Looks at the photo and tells if the leaf has mildew.'],
+  t_api: ['Hive camera telling honeybees apart from hornets', 'It distinguishes between two kinds of insects in photos: that is classification.', 'Counts the bees and alerts if a hornet shows up.'],
+  t_targa: ['System reading arriving trucks\' license plates', 'It recognizes letters and numbers in an image to identify the vehicle (classification).', 'Reads the co-op trucks\' license plates at the gate.'],
+  t_voce_cani: ['Audio sensor distinguishing sheepdogs from wolves', 'It classifies a sound into the right category: this AI recognizes (classification).', 'Tells from the sound if a dog is barking or a wolf is howling.'],
+  t_latte_domani: ['AI estimating next week\'s milk production', 'It uses past data to estimate a future number: that is prediction (regression).', 'Estimates how many liters of milk we\'ll get next week.'],
+  t_prezzo_mele: ['AI estimating how many apple crates are needed Sunday', 'It forecasts a future number from weather and past sales: prediction (regression).', 'Helps the co-op estimate demand at Sunday\'s market.'],
+  t_guasto_trattore: ['AI warning if a tractor bearing will fail in a few days', 'It predicts a future failure from engine vibrations: predictive maintenance (regression).', 'From engine vibrations it warns me before it breaks down.'],
+  t_acqua_campo: ['AI calculating water needs for the coming days', 'From soil and satellite data, it forecasts how much water will be needed (regression).', 'Calculates how much water the field will need over the next 3 days.'],
+  t_locandina: ['AI designing a brand-new poster for the village fair', 'It creates a brand-new image from scratch from a description: generative AI.', 'I type two lines and it designs the village fair poster!'],
+  t_ricetta: ['Chatbot writing new recipes with Matese produce', 'It creates original text word by word: that is generative AI.', 'I tell it what\'s in my pantry and it writes a brand-new recipe.'],
+  t_jingle: ['AI composing a short original jingle for a video', 'It creates a brand-new melody after learning from many songs: generative AI.', 'It composed a catchy jingle for our farm video!'],
+  t_lettera: ['AI writing an advertisement flyer for chestnuts', 'It invents and creates a complete new text: this is generative AI.', 'Writes a draft announcement to sell our chestnuts.'],
 };
 
 export const SORT_TRUCKS_EN = {

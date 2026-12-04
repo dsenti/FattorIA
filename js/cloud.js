@@ -2,12 +2,29 @@
 // Uses Supabase REST/RPC when CONFIG.SUPABASE_URL + CONFIG.SUPABASE_ANON_KEY are set;
 // falls back seamlessly to a localStorage preview store so every flow works offline & locally.
 import { CONFIG } from './config.js';
-import { EMOJIS, NOUNS, ADJECTIVES, formatName } from './names.js';
+import { EMOJIS, NOUNS, ADJECTIVES, formatName, isValidName } from './names.js';
 import { VALLEY_IDS } from './valley.js';
-import { tr } from './i18n.js';
+import { tr, isEn, NOUNS_EN, ADJECTIVES_EN } from './i18n.js';
 
 const LOCAL_CLOUD_KEY = 'fattoria.localCloud.v1';
 export const LOCAL_PREVIEW_ADMIN_PASS = 'FATTORIA';
+
+const EN_NOUN_TO_IDX = Object.fromEntries(NOUNS_EN.map((w, i) => [w.toLowerCase(), i]));
+const EN_ADJ_TO_IDX = Object.fromEntries(ADJECTIVES_EN.map((w, i) => [w.toLowerCase(), i]));
+
+const SERVER_ERR_EN = {
+  'Il codice deve essere di 4 cifre.': 'PIN must be 4 digits.',
+  'Questo nome è già stato scelto: provane un altro!': 'That name is already taken: try another one!',
+  'Nome non trovato. Controlla di aver scelto il nome giusto.': 'Name not found. Check you picked the right one.',
+  'Codice di 4 cifre errato!': 'Wrong 4-digit PIN!',
+  'Password amministratore errata.': 'Wrong admin password.',
+  'Giocatore non trovato.': 'Player not found.',
+};
+
+function localizeServerError(err) {
+  if (!err || !isEn()) return err;
+  return SERVER_ERR_EN[String(err).trim()] || err;
+}
 
 export function isOnline() {
   return !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY);
@@ -17,7 +34,7 @@ export function isValidPin(pin) {
   return /^[0-9]{4}$/.test(String(pin ?? '').trim());
 }
 
-// Plain searchable animal name without leading emoji, e.g. "Mucca Coraggiosa 27".
+// Plain searchable canonical animal name without leading emoji, e.g. "Mucca Coraggiosa 27".
 export function nameText(name) {
   if (!name) return '';
   const noun = NOUNS[name.n];
@@ -38,6 +55,27 @@ export function normalizeNameKey(raw) {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
+}
+
+// Resolves EITHER an Italian name ("Mucca Coraggiosa 27") OR an English name ("Brave Cow 27")
+// to the canonical database name_key ("mucca coraggiosa 27") so accounts work across languages!
+export function resolveNameKey(raw) {
+  const norm = normalizeNameKey(raw);
+  const parts = norm.split(' ');
+  if (parts.length === 3 && /^\d+$/.test(parts[2])) {
+    const num = Number(parts[2]);
+    // English order: "<Adjective> <Noun> <num>" (or "<Noun> <Adjective> <num>")
+    let a = EN_ADJ_TO_IDX[parts[0]];
+    let n = EN_NOUN_TO_IDX[parts[1]];
+    if (a === undefined || n === undefined) {
+      n = EN_NOUN_TO_IDX[parts[0]];
+      a = EN_ADJ_TO_IDX[parts[1]];
+    }
+    if (a !== undefined && n !== undefined) {
+      return nameKeyFromName({ e: n, n, a, num });
+    }
+  }
+  return norm;
 }
 
 // Admin coin adjustment rule:
@@ -86,7 +124,7 @@ async function sbFetch(path, { method = 'GET', body = null, timeoutMs = 8000 } =
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
     if (!res.ok) {
-      return { ok: false, error: (data && (data.message || data.error)) || tr(`Errore server (${res.status})`, `Server error (${res.status})`) };
+      return { ok: false, error: localizeServerError((data && (data.message || data.error)) || tr(`Errore server (${res.status})`, `Server error (${res.status})`)) };
     }
     return { ok: true, data };
   } catch (e) {
@@ -99,7 +137,10 @@ async function sbFetch(path, { method = 'GET', body = null, timeoutMs = 8000 } =
 async function sbRpc(fnName, params) {
   const res = await sbFetch(`/rest/v1/rpc/${fnName}`, { method: 'POST', body: params });
   if (!res.ok) return res;
-  if (res.data && typeof res.data === 'object' && 'ok' in res.data) return res.data;
+  if (res.data && typeof res.data === 'object' && 'ok' in res.data) {
+    if (!res.data.ok && res.data.error) return { ...res.data, error: localizeServerError(res.data.error) };
+    return res.data;
+  }
   return { ok: true, data: res.data };
 }
 
@@ -180,7 +221,7 @@ export async function registerAccount(state, pin, { storage } = {}) {
 }
 
 export async function loginAccount(rawName, pin, { storage } = {}) {
-  const key = normalizeNameKey(rawName);
+  const key = resolveNameKey(rawName);
   const cleanPin = String(pin ?? '').trim();
   if (!key) return { ok: false, error: tr('Scrivi o scegli il tuo nome animale.', 'Type or select your player name.') };
   if (!isValidPin(cleanPin)) return { ok: false, error: tr('Il codice deve essere di 4 cifre.', 'PIN must be 4 digits.') };
@@ -254,28 +295,31 @@ export async function syncAccount(state, { storage } = {}) {
 }
 
 export async function fetchRanking(myNameKey = '', { storage } = {}) {
-  const meKey = normalizeNameKey(myNameKey);
+  const meKey = resolveNameKey(myNameKey);
   if (isOnline() && !storage) {
     const res = await sbFetch(
       '/rest/v1/board?select=emoji,noun,adj,number,name_label,name_key,coins,total_coins,valley,updated_at&order=total_coins.desc,coins.desc&limit=100',
     );
     if (!res.ok) return { online: false, note: res.error || tr('Classifica non raggiungibile', 'Ranking unreachable'), rows: [] };
-    const rows = (res.data || []).map((r) => ({
-      name: { e: r.emoji, n: r.noun, a: r.adj, num: r.number },
-      nameLabel: r.name_label || formatName({ e: r.emoji, n: r.noun, a: r.adj, num: r.number }),
-      nameKey: r.name_key,
-      coins: r.coins || 0,
-      totalEarned: r.total_coins || 0,
-      valley: cleanValley(r.valley),
-      isMe: !!meKey && r.name_key === meKey,
-    }));
+    const rows = (res.data || []).map((r) => {
+      const nm = { e: r.emoji, n: r.noun, a: r.adj, num: r.number };
+      return {
+        name: nm,
+        nameLabel: isValidName(nm) ? formatName(nm) : (r.name_label || ''),
+        nameKey: r.name_key,
+        coins: r.coins || 0,
+        totalEarned: r.total_coins || 0,
+        valley: cleanValley(r.valley),
+        isMe: !!meKey && r.name_key === meKey,
+      };
+    });
     return { online: true, note: null, rows };
   }
 
   const store = readLocalStore(storage);
   const rows = sortPlayersDesc(Object.values(store.players)).map((p) => ({
     name: p.name,
-    nameLabel: p.nameLabel || formatName(p.name),
+    nameLabel: isValidName(p.name) ? formatName(p.name) : (p.nameLabel || ''),
     nameKey: p.nameKey,
     coins: p.coins || 0,
     totalEarned: p.totalEarned || 0,
@@ -301,7 +345,14 @@ export async function fetchRegisteredNames({ storage } = {}) {
 
 export async function adminListPlayers(pass, { storage } = {}) {
   if (isOnline() && !storage) {
-    return sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
+    const res = await sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
+    if (res.ok && Array.isArray(res.players)) {
+      res.players = res.players.map((p) => ({
+        ...p,
+        nameLabel: isValidName(p.name) ? formatName(p.name) : p.nameLabel,
+      }));
+    }
+    return res;
   }
   if (String(pass ?? '').trim() !== LOCAL_PREVIEW_ADMIN_PASS) {
     return { ok: false, error: tr(`Password errata (in anteprima locale usa: ${LOCAL_PREVIEW_ADMIN_PASS}).`, `Wrong password (local preview password: ${LOCAL_PREVIEW_ADMIN_PASS}).`) };
@@ -310,7 +361,7 @@ export async function adminListPlayers(pass, { storage } = {}) {
   const players = sortPlayersDesc(Object.values(store.players)).map((p) => ({
     playerId: p.playerId,
     name: p.name,
-    nameLabel: p.nameLabel || formatName(p.name),
+    nameLabel: isValidName(p.name) ? formatName(p.name) : (p.nameLabel || ''),
     nameKey: p.nameKey,
     coins: p.coins || 0,
     totalEarned: p.totalEarned || 0,

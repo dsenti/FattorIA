@@ -36,11 +36,11 @@ const knnTitle = (lv) => (isEn() && FOREST_LEVELS_EN[lv.id] ? FOREST_LEVELS_EN[l
 const KNN_HINTS_EN = {
   k_intro: 'Look at the colored neighbor zones and send the forager into the woods!',
   k_overfit: 'With k = 1, errors in the guide create wrong islands: try k = 3 or k = 5!',
-  k_isole: 'With k = 9 the small porcini patches vanish! Lower k.',
+  k_isole: 'With k = 9 the small edible mushroom patches vanish! Lower k.',
   k_pulisci: 'Just like in The Clearing, spot the mislabeled mushrooms: tap up to 3 to remove them!',
   k_misure: 'Cap and Stem don\'t separate these mushrooms: change the X and Y axes!',
   k_gambo_odore: 'Here the mushrooms form 4 patches: find the 2 traits that separate them!',
-  k_cappello_lamelle: 'Stem and Scent mix everything up: find the 2 axes that separate porcini!',
+  k_cappello_lamelle: 'Stem and Scent mix everything up: find the 2 axes that separate edible mushrooms!',
   k_assi_overfit: '1. Find the right axes · 2. With k = 1 errors fool the guide: raise k!',
   k_assi_radure: '1. Find the axes revealing the 2 small clearings · 2. Lower k so they don\'t vanish!',
   k_assi_fascia: '1. Pick the right axes · 2. k = 1 chases errors and k = 9 is too broad: find the balance!',
@@ -481,7 +481,7 @@ export class KnnGame {
         ? tr('Classificato giusto!', 'Classified right!')
         : (cur.pred === 'good'
           ? tr('Ahi! Velenoso nel cestino!', 'Ouch! Poisonous one in the basket!')
-          : tr('Porcino lasciato nel bosco...', 'Good porcino left behind...'));
+          : tr('Porcino lasciato nel bosco...', 'Edible mushroom left behind...'));
       box.innerHTML = `<div class="o-hint"><span>${tr('Fungo', 'Mushroom')} ${this.stepIdx + 1}/${this.evalRes.total}</span><span class="rl-hint-sub">${txt}</span></div>`;
     } else {
       const r = this.evalRes;

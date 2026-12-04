@@ -8,6 +8,7 @@
 //   levels 7-9  polished, several beams / laser grid, antennas, blinking lights, dish
 //   level 10    huge and glowing, gold trim, pulse and sparkles
 import { CONFIG } from '../config.js';
+import { tr } from '../i18n.js';
 
 const C = {
   soil: '#5B3A29', olive: '#6B7F2A', wheat: '#E9D8A6', cream: '#FBF7EF',
@@ -284,13 +285,13 @@ export function drawFinaleFx(ctx, x, y, age, W, H, ms = 2600) {
   ctx.font = `900 ${Math.round(18 * pop)}px system-ui, sans-serif`;
   const ly = Math.max(14, y - 20 - 10 * t);
   ctx.lineWidth = 4; ctx.strokeStyle = C.cream;
-  ctx.strokeText('Livello 100!', x - W * 0.12, ly);
+  ctx.strokeText(tr('Livello 100!', 'Level 100!'), x - W * 0.12, ly);
   ctx.fillStyle = C.tomato;
-  ctx.fillText('Livello 100!', x - W * 0.12, ly);
+  ctx.fillText(tr('Livello 100!', 'Level 100!'), x - W * 0.12, ly);
   ctx.font = '800 12px system-ui, sans-serif';
-  ctx.strokeText('Scanner intelligente', x - W * 0.12, ly + 17);
+  ctx.strokeText(tr('Scanner intelligente', 'Smart Scanner'), x - W * 0.12, ly + 17);
   ctx.fillStyle = C.soil;
-  ctx.fillText('Scanner intelligente', x - W * 0.12, ly + 17);
+  ctx.fillText(tr('Scanner intelligente', 'Smart Scanner'), x - W * 0.12, ly + 17);
   ctx.restore();
 }
 

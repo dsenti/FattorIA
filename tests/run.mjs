@@ -30,6 +30,7 @@ import {
 } from '../js/cloud.js';
 import {
   getLang, setLang, tr,
+  NOUNS_EN, ADJECTIVES_EN, VEHICLE_NAMES_EN, UNLOADER_NAMES_EN, HERDER_NAMES_EN,
   VALLEY_EN, FARMERS_EN, QUIZ_ROUNDS_EN, QUIZ_CARDS_EN,
   SORT_TRUCKS_EN, SORT_SENSORS_EN, SORT_QUESTIONS_EN, SORT_LEVELS_EN,
   ORCHARD_LEVELS_EN, HERD_BIAS_EN, HERD_RL_EN, FLOCK_LEVELS_EN, FOREST_LEVELS_EN,
@@ -1039,19 +1040,51 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(board3.rows.length, 1);
 });
 
-test('i18n: IT/EN language toggle + 100% English content coverage across all stations', () => {
+test('i18n: IT/EN language toggle + 100% English content coverage across all stations', async () => {
   assert.equal(getLang(), 'it');
   assert.equal(tr('Ciao', 'Hello'), 'Ciao');
+  const cowIdx = NOUNS.findIndex((x) => x.w === 'Mucca');
+  const braveIdx = ADJECTIVES.findIndex((x) => x[0] === 'Coraggioso');
+  const nm = { e: cowIdx, n: cowIdx, a: braveIdx, num: 27 };
+  assert.equal(formatName(nm), '🐄 Mucca Coraggiosa 27');
+
   setLang('en');
   assert.equal(getLang(), 'en');
   assert.equal(tr('Ciao', 'Hello'), 'Hello');
+  assert.equal(formatName(nm), '🐄 Brave Cow 27');
+
+  // Cross-language login: account registered in IT can be logged into using EN name (and vice versa)
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  setLang('it');
+  const reg = await registerAccount({ playerId: '33333333-3333-4333-8333-333333333333', name: nm, coins: 42, totalEarned: 42, valley: [] }, '1234', { storage });
+  assert.equal(reg.ok, true);
+  setLang('en');
+  const logEn = await loginAccount('Brave Cow 27', '1234', { storage });
+  assert.equal(logEn.ok, true, 'English player name resolves to canonical account');
+  assert.equal(logEn.coins, 42);
+  const logIt = await loginAccount('Mucca Coraggiosa 27', '1234', { storage });
+  assert.equal(logIt.ok, true, 'Italian player name still logs in while in EN mode');
   setLang('it');
   assert.equal(getLang(), 'it');
+
+  assert.equal(NOUNS_EN.length, NOUNS.length);
+  assert.equal(ADJECTIVES_EN.length, ADJECTIVES.length);
+  assert.equal(VEHICLE_NAMES_EN.length, 11);
+  assert.equal(UNLOADER_NAMES_EN.length, 11);
+  assert.equal(HERDER_NAMES_EN.length, 11);
+
+  // Quiz button subtitles in IT
+  assert.equal(CHOICES.data.sub, '(no AI)');
+  assert.equal(CHOICES.riconosce.sub, '(classification)');
+  assert.equal(CHOICES.prevede.sub, '(regression)');
+  assert.equal(CHOICES.genera.label, 'Crea');
+  assert.equal(CHOICES.genera.sub, '(generative)');
 
   for (const it of VALLEY_ITEMS) assert.ok(VALLEY_EN[it.id]?.name && VALLEY_EN[it.id]?.desc, `valley EN: ${it.id}`);
   for (const f of FARMERS) assert.ok(FARMERS_EN[f.id]?.question && FARMERS_EN[f.id]?.x && FARMERS_EN[f.id]?.y, `farmer EN: ${f.id}`);
   for (const r of ROUNDS) assert.ok(QUIZ_ROUNDS_EN[r.id]?.title && QUIZ_ROUNDS_EN[r.id]?.prompt, `quiz round EN: ${r.id}`);
-  for (const c of CARDS) assert.ok(QUIZ_CARDS_EN[c.id]?.[0] && QUIZ_CARDS_EN[c.id]?.[1], `quiz card EN: ${c.id}`);
+  for (const c of CARDS) assert.ok(QUIZ_CARDS_EN[c.id]?.[0] && QUIZ_CARDS_EN[c.id]?.[1] && QUIZ_CARDS_EN[c.id]?.[2], `quiz card EN (title+why+quote): ${c.id}`);
   for (const tid of Object.keys(TRUCKS)) assert.ok(SORT_TRUCKS_EN[tid], `sort truck EN: ${tid}`);
   for (const s of SENSORS) assert.ok(SORT_SENSORS_EN[s.id]?.name && SORT_SENSORS_EN[s.id]?.desc, `sort sensor EN: ${s.id}`);
   for (const q of QUESTIONS) assert.ok(SORT_QUESTIONS_EN[q.id], `sort question EN: ${q.id}`);

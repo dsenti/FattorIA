@@ -16,11 +16,11 @@ export const VILLAGERS = {
 
 export const CHOICES = {
   no: { id: 'no', label: 'Non IA', short: 'Non IA', cls: 'q-no' },
-  data: { id: 'data', label: 'Raccoglie dati', short: 'Dati', cls: 'q-data' },
+  data: { id: 'data', label: 'Raccoglie dati', sub: '(no AI)', short: 'Dati', cls: 'q-data' },
   ai: { id: 'ai', label: 'IA', short: 'IA', cls: 'q-yes' },
-  riconosce: { id: 'riconosce', label: 'Riconosce', short: 'Riconosce', cls: 'q-rec' },
-  prevede: { id: 'prevede', label: 'Prevede', short: 'Prevede', cls: 'q-prev' },
-  genera: { id: 'genera', label: 'Genera', short: 'Genera', cls: 'q-gen' },
+  riconosce: { id: 'riconosce', label: 'Riconosce', sub: '(classification)', short: 'Riconosce', cls: 'q-rec' },
+  prevede: { id: 'prevede', label: 'Prevede', sub: '(regression)', short: 'Prevede', cls: 'q-prev' },
+  genera: { id: 'genera', label: 'Crea', sub: '(generative)', short: 'Crea', cls: 'q-gen' },
 };
 
 export const ROUNDS = [
@@ -58,7 +58,7 @@ export const ROUNDS = [
     mode: 'task',
     lvl: 4,
     choices: ['riconosce', 'prevede', 'genera'],
-    prompt: 'Questa IA riconosce, prevede o genera?',
+    prompt: 'Questa IA riconosce, prevede o crea?',
   },
 ];
 
