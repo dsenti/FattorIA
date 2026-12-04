@@ -895,7 +895,7 @@ function showHelp() {
       '<li><b>Trascina la retta 👆</b> spostando con il dito i due pallini alle sue estremità finché la retta passa vicino ai puntini.</li>' +
       '<li><b>Blocca la retta 🔒.</b> L\'agricoltore la prova sul suo raccolto intero. Più piccolo è l\'errore <em>(error)</em>, più monete ti dà (fino a 10 🪙).</li>' +
       '</ol>' +
-      '<p>Attenzione: lo scanner a volte sbaglia. Con le monete puoi migliorarlo.</p>',
+      '<p>Attenzione: all\'inizio lo scanner a volte sbaglia. Apri il <b>negozio 🛒</b> in alto per comprare migliorie: scanner più preciso, scarico più veloce e camion più grandi!</p>',
       '<h2>⚖️ The Weighing Station</h2>' +
       '<p>The valley\'s farmers want a rule to predict one measurement from another.</p>' +
       '<ol>' +
@@ -903,7 +903,7 @@ function showHelp() {
       '<li><b>Drag the line 👆</b> by moving the two handles at its ends until the line runs close to the dots.</li>' +
       '<li><b>Lock the line 🔒.</b> The farmer tests it on the whole harvest. The smaller the <em>error</em>, the more coins you earn (up to 10 🪙).</li>' +
       '</ol>' +
-      '<p>Watch out: the scanner sometimes makes noisy measurements. Spend coins to upgrade it.</p>',
+      '<p>Watch out: at first the scanner sometimes makes noisy measurements. Open the <b>shop 🛒</b> at the top to buy upgrades: a more accurate scanner, faster unloader, and bigger trucks!</p>',
     ),
     gotIt(),
   );

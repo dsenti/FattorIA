@@ -888,19 +888,23 @@ test('progression: levels require passing every previous level (unless unlocked 
   assert.equal(Q.levelOpen(qst, 1, ROUNDS, false), true);
 });
 
-test('replays: passing an already-completed level awards 0 coins in stations 3-6, while La piazza pays 1 coin per right answer (80% to pass)', () => {
+test('replays: passing an already-completed level awards 0 coins in stations 3-6, while La piazza pays 0.5 coins per right answer rounded down at end (80% to pass)', () => {
   assert.equal(CONFIG.ORCHARD.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.HERD.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.FLOCK.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.FOREST.REPLAY_FACTOR, 0);
   assert.equal(CONFIG.QUIZ.PASS, 8, 'La piazza requires 80% (8/10) to advance');
+  assert.equal(CONFIG.QUIZ.COINS_PER_RIGHT, 0.5, 'La piazza pays 0.5 coins per right answer');
   assert.equal(CONFIG.QUIZ.REPLAY_FACTOR, 1, 'La piazza pays on replays too');
   assert.equal(Q.starsFor(7), 0, '7/10 does not pass');
   assert.equal(Q.starsFor(8), 1, '8/10 (80%) passes with 1 star');
   assert.equal(Q.starsFor(9), 2, '9/10 passes with 2 stars');
   assert.equal(Q.starsFor(10), 3, '10/10 passes with 3 stars');
-  assert.equal(Q.payFor(7, false), 7, '1 coin per right answer even under pass mark');
-  assert.equal(Q.payFor(10, true), 10, '1 coin per right answer even on replays');
+  assert.equal(Q.payFor(0), 0, '0 right -> 0 coins');
+  assert.equal(Q.payFor(1), 0, '1 right -> floor(0.5) = 0 coins');
+  assert.equal(Q.payFor(7, false), 3, '7 right -> floor(3.5) = 3 coins');
+  assert.equal(Q.payFor(9, false), 4, '9 right -> floor(4.5) = 4 coins');
+  assert.equal(Q.payFor(10, true), 5, '10 right -> floor(5.0) = 5 coins even on replays');
   assert.ok(O.payFor(ORCHARD_LEVELS[0], 1, 1, false) > 0, 'orchard first pass pays');
   assert.equal(O.payFor(ORCHARD_LEVELS[0], 1, 1, true), 0, 'orchard replay pays 0');
   assert.ok(O.payFor({ ...ORCHARD_LEVELS[0], endless: true }, 1, 1, true) > 0, 'orchard endless still pays');

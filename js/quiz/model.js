@@ -57,7 +57,7 @@ export function score(cards, answers) {
 export const starsFor = (right, n = CONFIG.QUIZ.CARDS) => (right >= n ? 3 : right >= n - 1 ? 2 : right >= CONFIG.QUIZ.PASS ? 1 : 0);
 
 export function payFor(right) {
-  return Math.max(0, right);
+  return Math.floor(Math.max(0, right) * CONFIG.QUIZ.COINS_PER_RIGHT);
 }
 
 export function levelOpen(st, i, levels, unlockAll = false) {

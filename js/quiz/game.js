@@ -50,11 +50,11 @@ export function helpHTML() {
     '<h2>La piazza: IA o no?</h2>' +
     '<p>È giorno di mercato in paese: gli abitanti mostrano le loro macchine nuove. Leggi con calma, senza fretta!</p>' +
     '<p><b>IA</b>: ha imparato da esempi (dati) a riconoscere, prevedere o creare. <b>Non IA</b>: segue regole fisse scritte da una persona. Nel giro 3 scopri anche chi <b>raccoglie dati</b> (non IA) utili all\'IA.</p>' +
-    '<p>Ogni risposta giusta vale <b>1 moneta</b>. Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>',
+    '<p>Alla fine del giro guadagni <b>0,5 monete</b> per ogni risposta giusta (arrotondate per difetto, fino a 5 monete). Fai almeno <b>8 su 10 (80%)</b> per passare al giro successivo. Ogni macchina scoperta entra nel <b>Catalogo</b>.</p>',
     '<h2>The Square: AI or Not?</h2>' +
     '<p>It\'s market day in the village: neighbors show off their new machines. Read carefully, no rush!</p>' +
     '<p><b>AI</b>: learned from examples (data) to recognize, predict, or create. <b>Not AI</b>: follows fixed rules written by a person. In Round 3 you also spot machines that <b>collect data</b> (no AI) for AI.</p>' +
-    '<p>Each right answer earns <b>1 coin</b>. Score at least <b>8 out of 10 (80%)</b> to unlock the next round. Every machine you meet joins your <b>Catalog</b>.</p>',
+    '<p>At the end of the round you earn <b>0.5 coins</b> per right answer (rounded down, up to 5 coins). Score at least <b>8 out of 10 (80%)</b> to unlock the next round. Every machine you meet joins your <b>Catalog</b>.</p>',
   );
 }
 
@@ -206,8 +206,6 @@ export class QuizGame {
       this.app.save();
       this.renderCatalogBtn();
     }
-    // Every correct answer immediately earns 1 coin, even on repeated rounds.
-    if (ok) this.app.earn({ coins: 1 });
 
     const card = this.card;
     card.style.transform = '';
@@ -217,9 +215,8 @@ export class QuizGame {
     const why = card.querySelector('.q-why');
     why.hidden = false;
     const wrongNote = !ok && saidLbl ? `<div class="q-said">${tr('Hai scelto:', 'You chose:')} ${saidLbl}</div>` : '';
-    const coinPop = ok ? `<span class="q-coin-pop">+1 ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
     why.innerHTML =
-      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightLbl}</b>${coinPop}</span>` +
+      `<span class="q-verdict">${spriteImgHTML(ok ? 'u_yes' : 'u_noRed', 22, 22)}<b>${rightLbl}</b></span>` +
       `${wrongNote}<div class="q-why-txt">${cardWhy(c)}</div>`;
 
     this.el.actions.hidden = true;
@@ -249,6 +246,7 @@ export class QuizGame {
       this.st.stars[this.round.id] = Math.max(this.st.stars[this.round.id] || 0, stars);
       this.app.save();
     }
+    if (coins > 0) this.app.earn({ coins });
     this.lastFinish = { right, best, missed, stars, coins };
     this.renderFinishView();
     this.el.actions.hidden = true;
