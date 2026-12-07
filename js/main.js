@@ -44,6 +44,11 @@ const valleyInfo = (it) => {
   return en ? { ...it, ...en } : it;
 };
 
+const URL_PARAMS = new URLSearchParams(location.search);
+const IS_DEBUG = URL_PARAMS.has('debug');
+const IS_GUEST_PARAM = IS_DEBUG && (URL_PARAMS.has('guest') || URL_PARAMS.get('debug') === 'guest');
+let guestMode = false;
+
 let state = loadState();
 const $ = (sel) => document.querySelector(sel);
 const fmt1 = (v) => (isEn() ? v.toFixed(1) : v.toFixed(1).replace('.', ','));
@@ -73,12 +78,14 @@ function renderCoins(animate) {
 
 let checkingKeys = false;
 function save() {
-  if (!saveState(state)) toast(tr('Attenzione: non riesco a salvare i progressi su questo browser.', 'Warning: could not save progress in this browser.'));
+  if (!guestMode) {
+    if (!saveState(state)) toast(tr('Attenzione: non riesco a salvare i progressi su questo browser.', 'Warning: could not save progress in this browser.'));
+  }
   if (!checkingKeys) {
     checkingKeys = true;
     try { checkKeyUnlocks(); } finally { checkingKeys = false; }
   }
-  scheduleSync();
+  if (!guestMode) scheduleSync();
 }
 
 function toast(msg, ms = 2400) {
@@ -91,13 +98,13 @@ function toast(msg, ms = 2400) {
 
 let syncTimer = 0;
 function scheduleSync() {
-  if (!state.name || !state.accountSynced) return;
+  if (guestMode || !state.name || !state.accountSynced) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { pushScore(true); }, 650);
 }
 
 async function pushScore(immediate = false) {
-  if (!state.name || !state.accountSynced) return;
+  if (guestMode || !state.name || !state.accountSynced) return;
   if (!immediate) { scheduleSync(); return; }
   clearTimeout(syncTimer);
   try {
@@ -161,6 +168,15 @@ function resetAllGames() {
   quizGame.reset();
   flockGame.reset();
   forestGame.reset();
+}
+
+function enterGuestMode(silent = false) {
+  guestMode = true;
+  state = { ...defaultState(), testMode: IS_DEBUG };
+  pendingKeys.length = 0;
+  resetAllGames();
+  renderCoins(false);
+  if (!silent) toast(tr('Modalità ospite: i progressi non vengono salvati.', 'Guest mode: progress will not be saved.'), 2800);
 }
 
 function openLanguagePicker() {
@@ -314,6 +330,7 @@ function openAccountModal(canCancel, startTab = 'new') {
             err.textContent = res.error || tr('Impossibile creare l\'account, riprova.', 'Could not create account, please try again.');
             return;
           }
+          guestMode = false;
           state = fresh;
           state.adminRev = res.adminRev || 0;
           saveState(state);
@@ -389,6 +406,7 @@ function openAccountModal(canCancel, startTab = 'new') {
           restored.accountSynced = true;
           restored.adminRev = res.adminRev || 0;
           restored.testMode = IS_DEBUG;
+          guestMode = false;
           state = restored;
           saveState(state);
           resetAllGames();
@@ -399,6 +417,19 @@ function openAccountModal(canCancel, startTab = 'new') {
         loginBtn.addEventListener('click', doLogin);
         $('#acc-login-pin')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
         acts.appendChild(loginBtn);
+      }
+
+      if (IS_DEBUG) {
+        const guestBtn = document.createElement('button');
+        guestBtn.className = 'btn guest-btn';
+        guestBtn.id = 'acc-guest';
+        guestBtn.textContent = tr('👤 Gioca come ospite (non salvato)', '👤 Play as guest (not saved)');
+        guestBtn.addEventListener('click', () => {
+          enterGuestMode();
+          m.hidden = true;
+          resolve(true);
+        });
+        acts.appendChild(guestBtn);
       }
 
       if (canCancel) {
@@ -701,7 +732,7 @@ function checkKeyUnlocks(silent = false) {
     const wasUnlocked = STATIONS.weigh.isUnlocked();
     state.keys.push('weigh');
     state.weighUnlocked = true;
-    saveState(state);
+    if (!guestMode) saveState(state);
     if (!silent && !wasUnlocked && !pendingKeys.includes('weigh')) {
       pendingKeys.push('weigh');
     }
@@ -807,7 +838,9 @@ function showScreen(id) {
 }
 
 function renderMap() {
-  const who = state.name ? formatName(state.name) : '';
+  const who = guestMode
+    ? tr('👤 Ospite (non salvato)', '👤 Guest (not saved)')
+    : (state.name ? formatName(state.name) : '');
   const stats = state.farmersServed > 0
     ? tr(
       ` · ${state.farmersServed} agricoltori · media ${fmt1(averageCoins(state))} 🪙`,
@@ -1205,6 +1238,21 @@ function openSettings() {
     const drawSettings = () => {
       $('#sheet-title').textContent = tr('⚙️ Impostazioni', '⚙️ Settings');
       const lang = getLang();
+      const activeAcc = guestMode
+        ? tr('👤 Ospite (progressi non salvati)', '👤 Guest (progress not saved)')
+        : (state.name ? formatName(state.name) : '—');
+      const guestBtnHTML = IS_DEBUG && !guestMode
+        ? `<button class="btn guest-btn" id="set-guest">${tr('👤 Gioca come ospite (non salvato)', '👤 Play as guest (not saved)')}</button>`
+        : '';
+      const deviceNote = guestMode
+        ? tr(
+          'Sei in modalità ospite: puoi provare tutte le stazioni senza account, ma i progressi non vengono salvati né inviati alla classifica.',
+          'You are in guest mode: you can try every station without an account, and your progress will not be saved or sent to the ranking.',
+        )
+        : tr(
+          'Questo dispositivo ricorda automaticamente il tuo account. Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.',
+          'This device remembers your account automatically. On another device you can sign in using your player name and 4-digit passcode. No real name or email needed.',
+        );
       body.innerHTML =
         '<div class="lang-row">' +
           `<div class="lang-label">${tr('Lingua / Language', 'Language / Lingua')}</div>` +
@@ -1213,12 +1261,23 @@ function openSettings() {
             `<button type="button" class="btn lang-btn" data-lang="en" aria-pressed="${lang === 'en'}">${FLAG_EN_SVG}<span>English</span></button>` +
           '</div>' +
         '</div>' +
-        `<div class="settings-row">${tr('Account attivo su questo dispositivo:', 'Active account on this device:')}<br><b>${state.name ? formatName(state.name) : '—'}</b>` +
+        `<div class="settings-row">${tr('Account attivo su questo dispositivo:', 'Active account on this device:')}<br><b>${activeAcc}</b>` +
         '<div class="acc-set-btns">' +
           `<button class="btn" id="set-switch">${tr('Accedi con un altro account', 'Sign in to another account')}</button>` +
           `<button class="btn olive" id="set-new-acc">${tr('Crea nuovo account', 'Create new account')}</button>` +
+          guestBtnHTML +
         '</div></div>' +
-        `<div class="settings-row">${tr('Questo dispositivo ricorda automaticamente il tuo account. Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.', 'This device remembers your account automatically. On another device you can sign in using your player name and 4-digit passcode. No real name or email needed.')}</div>` +
+        `<div class="settings-row">${deviceNote}</div>` +
+        '<div class="settings-row collab-row">' +
+          `<div class="collab-text">${tr(
+            'Questo progetto è stato realizzato in collaborazione tra <b>Agroscope</b> e <b>NeurIPS Foundation</b>.',
+            'This project was created as a collaboration between <b>Agroscope</b> and the <b>NeurIPS Foundation</b>.',
+          )}</div>` +
+          '<div class="collab-logos">' +
+            `<img class="collab-logo collab-agroscope" src="assets/ui/agroscope-logo.png?v=${VERSION}" alt="Agroscope">` +
+            `<img class="collab-logo collab-neurips" src="assets/ui/neurips-logo.svg?v=${VERSION}" alt="NeurIPS Foundation">` +
+          '</div>' +
+        '</div>' +
         `<div class="settings-row">${tr('Ricomincia da zero con questo account: monete, migliorie, chiavi, decorazioni della valle e agricoltori serviti tornano a 0.', 'Start over from scratch with this account: coins, upgrades, keys, valley items, and farmers served reset to 0.')}` +
         `<button class="btn danger" id="set-reset">${tr('Ricomincia', 'Reset progress')}</button></div>`;
 
@@ -1238,6 +1297,11 @@ function openSettings() {
         const ok = await openAccountModal(true, 'new');
         if (ok) { renderMap(); renderCoins(false); }
       });
+      body.querySelector('#set-guest')?.addEventListener('click', () => {
+        enterGuestMode();
+        closeSheet();
+        renderMap();
+      });
       body.querySelector('#set-reset').addEventListener('click', async () => {
         const ok = await modal(
           `<h2>${tr('Ricominciare?', 'Start over?')}</h2><p>${tr('Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo account resta lo stesso.', 'You will lose all coins, keys, decorations, and upgrades. Your account stays the same.')}</p>`,
@@ -1248,15 +1312,19 @@ function openSettings() {
         );
         if (!ok) return;
         pendingKeys.length = 0;
-        const keep = {
-          playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
-          adminRev: state.adminRev, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG,
-        };
-        clearState();
-        state = { ...defaultState(), ...keep };
-        save();
-        pushScore(true);
-        resetAllGames();
+        if (guestMode) {
+          enterGuestMode(true);
+        } else {
+          const keep = {
+            playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
+            adminRev: state.adminRev, lineMode: 'drag', lineModeSet: false, testMode: IS_DEBUG,
+          };
+          clearState();
+          state = { ...defaultState(), ...keep };
+          save();
+          pushScore(true);
+          resetAllGames();
+        }
         closeSheet();
         renderMap();
         toast(tr('Si ricomincia! 🌱', 'Fresh start! 🌱'));
@@ -1339,13 +1407,12 @@ document.addEventListener('touchmove', (e) => {
   if (e.touches && e.touches.length > 1) e.preventDefault();
 }, { passive: false });
 
-const IS_DEBUG = new URLSearchParams(location.search).has('debug');
 if (IS_DEBUG) {
   state.testMode = true;
   window.fattoriaDebug = {
     game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
     getState: () => state, save, renderMap, openStation, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
-    setLang, getLang,
+    setLang, getLang, isGuest: () => guestMode, enterGuestMode,
   };
   installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } });
 } else if (state.testMode) {
@@ -1357,6 +1424,14 @@ async function boot() {
   applyStaticDOM();
   checkKeyUnlocks(true);
   showScreen('screen-map');
+  if (IS_GUEST_PARAM) {
+    if (!hasSavedLang()) {
+      await openLanguagePicker();
+    }
+    enterGuestMode();
+    renderMap();
+    return;
+  }
   if (!state.name || !state.accountSynced) {
     if (!hasSavedLang()) {
       await openLanguagePicker();

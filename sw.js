@@ -89,6 +89,8 @@ const FILES = [
   'assets/icon.svg',
   'assets/icon-192.png',
   'assets/icon-512.png',
+  'assets/ui/agroscope-logo.png',
+  'assets/ui/neurips-logo.svg',
 ];
 
 self.addEventListener('install', (e) => {
