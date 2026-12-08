@@ -1289,6 +1289,312 @@ canvas.admin-vcan {
   font-size: 14px;
 }
 
+/* ================================================================ STATIONS 4-7 REWORKED & NEW GAMES */
+/* Station 4 · Tab 1: Dataset Curation (yellow selection, ramping counter, 3D flip cards) */
+.bias-story {
+  flex: none;
+  margin: 0 10px 4px;
+  padding: 6px 9px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.bias-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bias-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 3px 2px;
+}
+.bias-card {
+  position: relative;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.1s ease, box-shadow 0.14s ease;
+}
+.bias-card:active { transform: scale(0.97); }
+.bias-can {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  display: block;
+  background: #86bdd9;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.bias-tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.25;
+  padding: 2px 4px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bias-tag.w { background: #fae0d8; color: #8f3a2a; }
+.bias-tag.s { background: #e0f0dc; color: #2b5a3a; }
+.bias-tag.ok { background: #d8f2d4; color: #1d5a2b; }
+.bias-tag.err { background: #fad4cc; color: #8f2419; }
+.bias-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: rgba(34, 49, 58, 0.35);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+}
+.bias-card.sel .bias-check {
+  background: #f5ca63;
+  box-shadow: 0 0 0 1.5px #22313a;
+}
+.bias-card.sel .bias-check::after {
+  content: '✓';
+  display: block;
+  color: #22313a;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 16px;
+  text-align: center;
+}
+.bias-card.test { cursor: default; height: 100%; }
+.bias-card.test.ok { outline: 2.5px solid #4ca362; }
+.bias-card.test.err { outline: 2.5px solid #c93f32; }
+
+.bias-counter {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 12.5px;
+  text-align: center;
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  box-shadow: var(--frame);
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.bias-counter.tier-ok { background: #e1f2dc; color: #24572f; }
+.bias-counter.tier-warn { background: #fde9c4; color: #8c4e08; }
+.bias-counter.tier-max { background: #f8d4cc; color: #9c2b1e; }
+.bias-counter.over-flash {
+  background: #c93f32 !important;
+  color: #fff !important;
+  animation: qshake 0.35s steps(4);
+}
+.bias-card.sel {
+  z-index: 2;
+  outline: 3.5px solid #f5ca63;
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px #22313a, 0 0 12px rgba(245, 202, 99, 0.72) !important;
+  background: #fff8de !important;
+}
+.bias-sec-head {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--cream);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  margin: 5px 0 3px;
+}
+.bias-sec-head.sel-head { color: #f5ca63; }
+.bias-sec-head.unsel-head { opacity: 0.78; }
+.bias-grid.unsel-group .bias-card { opacity: 0.56; filter: saturate(0.65); }
+.bias-diag {
+  padding: 7px 9px;
+  margin: 8px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.32;
+  box-shadow: var(--frame);
+}
+.bias-diag.err { background: #fce2db; color: #8c2a1d; }
+.bias-diag.ok { background: #e1f2dc; color: #24572f; }
+
+/* 3D Flip-Card Test Reveal */
+.bias-flip-wrap {
+  perspective: 650px;
+  min-height: 82px;
+}
+.bias-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.48s cubic-bezier(0.22, 0.85, 0.32, 1);
+}
+.bias-flip-wrap.flipped .bias-flip-inner { transform: rotateY(180deg); }
+.bias-flip-back, .bias-flip-front {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  width: 100%;
+}
+.bias-flip-back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #3e6d7d, #2b4c57);
+  color: #f5ca63;
+  box-shadow: var(--frame);
+  border-radius: 6px;
+}
+.bias-qmark {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 900;
+  font-size: 30px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.bias-flip-front { transform: rotateY(180deg); }
+
+/* Station 4 · Tab 2: Foggy Orchard Scout tools */
+.sc-tools { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; padding: 4px 10px 6px; flex: none; }
+.sc-tool { min-height: 36px; font-size: 12.5px; padding: 0 6px; }
+.sc-tool.on { background: var(--gold); color: var(--ink); font-weight: 700; }
+.sc-field-wrap { flex: 1; min-height: 0; }
+
+/* Station 5 · Tab 2: Stakes & Threshold */
+.stk-story {
+  flex: none;
+  margin: 4px 10px 6px;
+  padding: 7px 10px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: var(--frame);
+  font-size: 12.5px;
+  line-height: 1.32;
+}
+.stk-chart-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 130px;
+  margin: 0 10px 6px;
+  box-shadow: var(--frame);
+  background: #fbf7ef;
+}
+.stk-chart-wrap canvas { width: 100%; height: 100%; display: block; }
+.stk-ctrl {
+  flex: none;
+  margin: 0 10px 6px;
+  padding: 8px 10px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame);
+}
+.stk-readout { font-size: 13px; text-align: center; margin-bottom: 6px; }
+.stk-range { width: 100%; accent-color: #c93f32; height: 26px; cursor: pointer; }
+.stk-ends {
+  display: flex; justify-content: space-between; gap: 6px;
+  font-size: 11px; font-weight: 700; opacity: 0.85;
+}
+
+/* Station 5 · Tab 3: Smart Greenhouse */
+.gh-wrap {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  padding: 2px 10px 4px; gap: 5px; overflow-y: auto;
+}
+.gh-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 12px; background: var(--cream); color: var(--ink); padding: 4px 8px; box-shadow: var(--frame);
+}
+.gh-shop-btn { min-height: 30px; padding: 0 9px; font-size: 12px; background: var(--gold); color: var(--ink); font-weight: 700; }
+.gh-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.gh-day {
+  background: #fff; color: var(--ink); box-shadow: var(--frame); padding: 3px 2px; text-align: center;
+  font-size: 10px; line-height: 1.2; display: flex; flex-direction: column; align-items: center;
+}
+.gh-day.now { background: #fff4c4; outline: 2px solid #c9932c; }
+.gh-shock {
+  margin-top: 2px; padding: 1px 2px; font-size: 8.5px; font-weight: 800; line-height: 1.05;
+  border-radius: 3px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gh-shock.warn { background: #fde4b8; color: #8c4e08; }
+.gh-shock.hit { background: #c93f32; color: #fff; }
+.gh-canvas-wrap {
+  position: relative;
+  flex: 1; min-height: 112px; max-height: 165px; box-shadow: var(--frame); background: #7ec0de;
+}
+.gh-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+.gh-weights {
+  background: var(--cream); color: var(--ink); box-shadow: var(--frame); padding: 6px 8px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.gh-wrow { display: grid; grid-template-columns: 108px 1fr 20px; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.gh-range { width: 100%; accent-color: #3e6d7d; height: 22px; }
+.gh-wval { text-align: right; font-family: 'Chakra Petch', system-ui, sans-serif; }
+.gh-up-item { display: flex; flex-direction: column; gap: 6px; }
+.gh-up-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+
+/* Station 6 · Tab 2: Sensor Detective */
+.sn-grid {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 6px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start;
+}
+.sn-card {
+  position: relative;
+  background: #fff; color: var(--ink); box-shadow: var(--frame); padding: 6px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.sn-card.off { background: #dfe5e8; opacity: 0.72; }
+.sn-ch-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11.5px; }
+.sn-toggle { min-height: 24px; min-width: 0; padding: 0 7px; font-size: 10.5px; }
+.sn-toggle.off { background: #c93f32; color: #fff; }
+.sn-can { width: 100%; height: 96px; display: block; cursor: pointer; touch-action: none; }
+
+/* Station 6 · Tab 3: Harvest Feature Lab */
+.hv-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 4px; gap: 5px; }
+.hv-row { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--cream); }
+.hv-pills { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.hv-ax { min-height: 28px; min-width: 0; padding: 0 7px; font-size: 11px; }
+.hv-ax.on, .hv-norm.on { background: #3e6d7d; color: #fff; }
+.hv-norm-row { display: flex; }
+.hv-norm { flex: 1; min-height: 32px; font-size: 12.5px; }
+.hv-canvas-wrap { position: relative; flex: 1; min-height: 140px; box-shadow: var(--frame); background: #fbf7ef; }
+.hv-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+
+/* Station 7 · Tab 1: Model Capacity Trees */
+.cap-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px 10px 4px; gap: 6px; }
+.cap-bar {
+  display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700;
+  background: var(--cream); color: var(--ink); padding: 4px 8px; box-shadow: var(--frame);
+}
+.cap-leg { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.dot-tr, .dot-te { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.dot-tr { background: #5B3A29; }
+.dot-te { background: #2e86ab; }
+.cap-canvas-wrap { position: relative; flex: 1; min-height: 165px; box-shadow: var(--frame); background: #fbf7ef; }
+.cap-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+.cap-pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cap-pill { min-height: 38px; min-width: 0; padding: 0 4px; font-size: 12px; }
+.cap-pill.on { background: var(--gold); color: var(--ink); font-weight: 700; }
+
+
 
 
 

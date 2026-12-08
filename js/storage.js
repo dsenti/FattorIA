@@ -4,11 +4,11 @@ import { isValidName } from './names.js';
 import { LEVELS, LEVELS_VERSION } from './sorting/levels.js';
 import { SENSORS, QUESTION_IDS } from './sorting/questions.js';
 import { compile } from './sorting/tree.js';
-import { ORCHARD_LEVELS, ORCHARD_LEVELS_VERSION } from './orchard/levels.js';
+import { LAB_OPTIONS, LAB_OPTION_IDS, LAB_VERSION } from './orchard/game.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS, HERD_LEVELS_VERSION } from './herd/levels.js';
 import { CARDS as QUIZ_CARDS, ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz/cards.js';
-import { FLOCK_LEVELS, FLOCK_VERSION } from './forest/flock.js';
-import { FOREST_LEVELS, FOREST_VERSION } from './forest/levels.js';
+import { FLOCK_OPTIONS, FLOCK_OPTION_IDS, FLOCK_VERSION } from './forest/flock.js';
+import { FOREST_OPTIONS, FOREST_OPTION_IDS, FOREST_VERSION } from './forest/game.js';
 import { VALLEY_IDS } from './valley.js';
 
 const VALID_KEYS = new Set(['weigh', 'sort', 'lab', 'herd', 'flock', 'forest']);
@@ -88,9 +88,7 @@ function defaultLevels(version) {
   };
 }
 
-export function defaultLab() {
-  return { ...defaultLevels(ORCHARD_LEVELS_VERSION), endlessBest: 0 };
-}
+export const defaultLab = () => defaultMultiOption(LAB_VERSION, LAB_OPTION_IDS);
 
 export function defaultQuiz() {
   return { ...defaultLevels(QUIZ_VERSION), seen: [] };
@@ -108,9 +106,11 @@ function defaultMultiOption(version, optIds) {
   };
 }
 
-export const defaultHerd = () => defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS);
-export const defaultFlock = () => defaultLevels(FLOCK_VERSION);
-export const defaultForest = () => defaultLevels(FOREST_VERSION);
+export function defaultHerd() {
+  return { ...defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS), ghUpgrades: { radar: 0, sensor: 0, solar: 0, drip: 0 } };
+}
+export const defaultFlock = () => defaultMultiOption(FLOCK_VERSION, FLOCK_OPTION_IDS);
+export const defaultForest = () => defaultMultiOption(FOREST_VERSION, FOREST_OPTION_IDS);
 
 function sanitizeLevels(raw, version, levels) {
   const d = defaultLevels(version);
@@ -134,12 +134,7 @@ function sanitizeLevels(raw, version, levels) {
   };
 }
 
-export function sanitizeLab(raw) {
-  const base = sanitizeLevels(raw, ORCHARD_LEVELS_VERSION, ORCHARD_LEVELS);
-  const same = raw && raw.levelsVersion === ORCHARD_LEVELS_VERSION && !('boards' in raw);
-  const eb = same && Number.isInteger(raw.endlessBest) && raw.endlessBest > 0 ? raw.endlessBest : 0;
-  return { ...base, endlessBest: eb };
-}
+export const sanitizeLab = (raw) => sanitizeMultiOption(raw, LAB_VERSION, LAB_OPTIONS, LAB_OPTION_IDS);
 
 const QUIZ_CARD_IDS = new Set(QUIZ_CARDS.map((c) => c.id));
 export function sanitizeQuiz(raw) {
@@ -179,34 +174,56 @@ function sanitizeMultiOption(raw, version, optMap, optIds) {
   };
 }
 
-export const sanitizeHerd = (raw) => sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
+export function sanitizeHerd(raw) {
+  const base = sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
+  const src = raw && raw.ghUpgrades && typeof raw.ghUpgrades === 'object' ? raw.ghUpgrades : {};
+  const clampUp = (v) => (Number.isInteger(v) ? Math.max(0, Math.min(3, v)) : 0);
+  return {
+    ...base,
+    ghUpgrades: {
+      radar: clampUp(src.radar),
+      sensor: clampUp(src.sensor),
+      solar: clampUp(src.solar),
+      drip: clampUp(src.drip),
+    },
+  };
+}
 
 export function sanitizeFlock(raw, legacyHerd) {
-  if (raw && typeof raw === 'object') return sanitizeLevels(raw, FLOCK_VERSION, FLOCK_LEVELS);
+  if (raw && typeof raw === 'object') {
+    if (!raw.options && Array.isArray(raw.passed)) {
+      return sanitizeMultiOption({
+        levelsVersion: FLOCK_VERSION,
+        unlocked: raw.unlocked === true,
+        option: 'flock',
+        options: { flock: { passed: raw.passed, stars: raw.stars, current: raw.current } },
+        seenHelp: raw.seenHelp === true,
+      }, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
+    }
+    return sanitizeMultiOption(raw, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
+  }
   const legacy = legacyHerd && legacyHerd.options && legacyHerd.options.anomaly;
   if (!legacy) return defaultFlock();
-  return sanitizeLevels({
+  return sanitizeMultiOption({
     levelsVersion: FLOCK_VERSION,
     unlocked: legacyHerd.unlocked === true,
-    passed: legacy.passed,
-    stars: legacy.stars,
-    current: legacy.current,
+    option: 'flock',
+    options: { flock: legacy },
     seenHelp: false,
-  }, FLOCK_VERSION, FLOCK_LEVELS);
+  }, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
 }
 
 export function sanitizeForest(raw) {
-  if (raw && typeof raw === 'object' && raw.options && raw.options.knn) {
-    return sanitizeLevels({
+  if (raw && typeof raw === 'object' && !raw.options && Array.isArray(raw.passed)) {
+    return sanitizeMultiOption({
       levelsVersion: FOREST_VERSION,
       unlocked: raw.unlocked === true,
-      passed: raw.options.knn.passed,
-      stars: raw.options.knn.stars,
-      current: raw.options.knn.current,
-      seenHelp: false,
-    }, FOREST_VERSION, FOREST_LEVELS);
+      option: 'trees',
+      options: { knn: { passed: raw.passed, stars: raw.stars, current: raw.current } },
+      seenHelp: raw.seenHelp === true,
+    }, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
   }
-  return sanitizeLevels(raw, FOREST_VERSION, FOREST_LEVELS);
+  return sanitizeMultiOption(raw, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
 }
 
 const LEVEL_GATES = new Map(LEVELS.map((lv) => [lv.id, compile(lv.tree).gates.length]));

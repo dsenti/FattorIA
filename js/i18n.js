@@ -107,6 +107,13 @@ export function applyStaticDOM() {
   setText('#place-barn .place-name', 'Il pascolo', 'The Pasture');
   setText('#place-flock .place-name', 'La radura', 'The Clearing');
   setText('#place-forest .place-name', 'Il bosco', 'The Woods');
+  setAttr('#place-quiz', 'aria-label', 'La piazza', 'The Square');
+  setAttr('#place-weigh', 'aria-label', 'La pesatura', 'Weighing');
+  setAttr('#place-sort', 'aria-label', 'Lo smistamento', 'Sorting');
+  setAttr('#place-lab', 'aria-label', 'Il frutteto', 'The Orchard');
+  setAttr('#place-barn', 'aria-label', 'Il pascolo', 'The Pasture');
+  setAttr('#place-flock', 'aria-label', 'La radura', 'The Clearing');
+  setAttr('#place-forest', 'aria-label', 'Il bosco', 'The Woods');
   setAttr('#map-img', 'alt',
     'La valle di FattorIA: le montagne del Matese, il villaggio, il fiume e le stazioni',
     'FattorIA valley: the Matese mountains, village, river, and AI stations');
@@ -117,8 +124,8 @@ export function applyStaticDOM() {
   setAllAttr('#btn-settings, #w-settings, #s-settings, #l-settings, #h-settings, #q-settings, #fl-settings, #f-settings', 'aria-label', 'Impostazioni', 'Settings');
   setAllAttr('#w-back, #s-back, #l-back, #h-back, #q-back, #fl-back, #f-back', 'aria-label', 'Torna alla mappa', 'Back to map');
   setAllAttr('#w-help, #s-help, #l-help, #h-help, #q-help, #fl-help, #f-help', 'aria-label', 'Come si gioca', 'How to play');
-  setAllAttr('#s-levels, #o-levels, #h-levels, #fl-levels, #f-levels', 'aria-label', 'Livelli', 'Levels');
-  setAllAttr('#o-retry, #h-restart, #fl-restart, #f-restart', 'aria-label', 'Ricomincia il livello', 'Restart level');
+  setAllAttr('#s-levels, #o-levels, #l-levels, #h-levels, #fl-levels, #f-levels', 'aria-label', 'Livelli', 'Levels');
+  setAllAttr('#o-retry, #l-restart, #h-restart, #fl-restart, #f-restart', 'aria-label', 'Ricomincia il livello', 'Restart level');
   setAttr('#sheet-close', 'aria-label', 'Chiudi', 'Close');
 
   // Screen titles
@@ -152,18 +159,11 @@ export function applyStaticDOM() {
   setText('#s-try', 'Prova l\'albero', 'Test the tree');
   setText('#s-deliver', 'Avanti', 'Next');
 
-  // Orchard static buttons
-  setText('#o-tool-line', 'Dritto', 'Straight');
-  setText('#o-tool-circ', 'Tondo', 'Circle');
-  setAttr('#o-fences', 'aria-label', 'Recinti', 'Fences');
-  setAttr('#o-field', 'aria-label', 'Il frutteto: alberi e capre. Trascina per mettere o spostare un recinto.', 'The orchard: trees and goats. Drag to place or move a fence.');
-  setAttr('#o-undo', 'aria-label', 'Annulla recinto', 'Undo fence');
-  setAttr('#o-clear', 'aria-label', 'Pulisci recinti', 'Clear fences');
-  setText('#o-lock', 'Blocca', 'Lock');
-  setText('#o-next', 'Avanti', 'Next');
-
-  // Pasture tabs aria-label
-  setAttr('#h-opt-tabs', 'aria-label', 'Opzioni Pascolo', 'Pasture options');
+  // Station tabs aria-labels
+  setAttr('#l-opt-tabs', 'aria-label', 'Attività Frutteto', 'Orchard activities');
+  setAttr('#h-opt-tabs', 'aria-label', 'Attività Pascolo', 'Pasture activities');
+  setAttr('#fl-opt-tabs', 'aria-label', 'Attività Radura', 'Clearing activities');
+  setAttr('#f-opt-tabs', 'aria-label', 'Attività Bosco', 'Woods activities');
 
   // Quiz static buttons & aria-labels
   setAttr('#q-levels', 'aria-label', 'Giri', 'Rounds');
@@ -422,7 +422,7 @@ export const HERD_RL_EN = {
   r_fango: ['The Mud', 'With Mud = 0 the robot walks right through and gets dirty: raise the mud penalty!'],
   r_lupo: ['Watch Out for the Wolf', 'The wolf blocks the shortcut: raise the wolf penalty to keep the sheep safe!'],
   r_batteria: ['Low Battery!', 'The dry detour drains the battery, while the swamp is too muddy: find the right mud penalty!'],
-  r_ponte: ['The Narrow Bridge', 'With low curiosity the robot misses the clean crossing: turn up curiosity!'],
+  r_ponte: ['The Narrow Bridge', 'Mud in the center and wolf below: raise both penalties to take the clean path!'],
   r_biscotto: ['Guide Signposts', 'Tap an empty tile along the way to place 1 guide signpost for the robot!'],
   r_burrone: ['Wolf Ridge', 'Classic cliff-walking problem: keep the wolf penalty high to stay safe!'],
   r_bivio: ['Balance the Penalties', 'Wolf on the right, dry detour too long: max out Wolf penalty and balance Mud!'],

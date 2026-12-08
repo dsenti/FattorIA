@@ -1,24 +1,25 @@
-// Minigame 4: Il pascolo — host screen for its playable options:
-//   1. Lupo o pecora? (Dataset Bias & Shortcut Learning)
-//   2. Robot pastore (Reinforcement Learning / Q-learning)
+// Station 5: Il pascolo — Loss Functions & Optimization (3 tabs):
+//   1. Robot pastore / Sheepdog Robot (RL Penalties)
+//   2. Soglia e rischi / Stakes & Threshold (Asymmetric Classification & Over/Under Loss)
+//   3. Serra intelligente / Smart Greenhouse (Multi-Factor Loss + Upgrades Shop)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './levels.js';
-import { BiasGame, biasHelpHTML } from './bias.js';
 import { RLGame, rlHelpHTML } from './rl.js';
-import { tr, isEn, HERD_BIAS_EN, HERD_RL_EN } from '../i18n.js';
+import { StakesGame, stakesHelpHTML } from './stakes.js';
+import { GreenhouseGame, greenhouseHelpHTML } from './greenhouse.js';
+import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 
-const optLabel = (id) => {
-  if (!isEn()) return HERD_OPTIONS[id].label;
-  return id === 'bias' ? 'Wolf or Sheep?' : 'Sheepdog Robot';
-};
+const optLabel = (id) => (isEn() ? HERD_OPTIONS[id].labelEn : HERD_OPTIONS[id].label);
 const levelTitle = (id, lv) => {
   if (!isEn()) return lv.title;
-  const dict = id === 'bias' ? HERD_BIAS_EN : HERD_RL_EN;
-  return dict[lv.id] ? dict[lv.id][0] : lv.title;
+  if (id === 'rl') return HERD_RL_EN[lv.id] ? HERD_RL_EN[lv.id][0] : lv.title;
+  return lv.titleEn || lv.title;
 };
 
-export function helpHTML(opt = 'bias') {
-  return opt === 'rl' ? rlHelpHTML() : biasHelpHTML();
+export function helpHTML(opt = 'rl') {
+  if (opt === 'stakes') return stakesHelpHTML();
+  if (opt === 'greenhouse') return greenhouseHelpHTML();
+  return rlHelpHTML();
 }
 
 export class HerdGame {
@@ -31,8 +32,9 @@ export class HerdGame {
       badge: $('h-count'), restart: $('h-restart'), mount: $('h-mount'),
     };
     this.sub = {
-      bias: new BiasGame(this.el.mount, this),
       rl: new RLGame(this.el.mount, this),
+      stakes: new StakesGame(this.el.mount, this),
+      greenhouse: new GreenhouseGame(this.el.mount, this),
     };
     this.el.levels.addEventListener('click', () => this.openLevels());
     this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));
@@ -41,7 +43,7 @@ export class HerdGame {
 
   get herd() { return this.app.getState().herd; }
   get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
-  get activeOpt() { return HERD_OPTIONS[this.herd.option] ? this.herd.option : 'bias'; }
+  get activeOpt() { return HERD_OPTIONS[this.herd.option] ? this.herd.option : 'rl'; }
   currentSub() { return this.sub[this.activeOpt]; }
 
   optState(id) {
@@ -66,6 +68,7 @@ export class HerdGame {
   hide() {
     this.active = false;
     this.sub.rl.stopAnim(true);
+    this.sub.greenhouse.stopAnim();
   }
   refresh() {
     this.renderTabs();
@@ -73,6 +76,7 @@ export class HerdGame {
   }
   reset() {
     this.sub.rl.stopAnim(true);
+    this.sub.greenhouse.stopAnim();
   }
 
   renderTabs() {
@@ -88,6 +92,7 @@ export class HerdGame {
 
   openOption(id) {
     this.sub.rl.stopAnim(true);
+    this.sub.greenhouse.stopAnim();
     this.herd.option = id;
     this.app.save();
     this.renderTabs();

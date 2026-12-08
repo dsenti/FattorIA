@@ -153,7 +153,7 @@
     </div>
   </section>
 
-  <!-- ============================================================ ORCHARD (minigame 3) -->
+  <!-- ============================================================ ORCHARD / TRAIN-TEST (station 4 — 2 tabs) -->
   <section id="screen-lab" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="l-back" aria-label="Torna alla mappa"></button>
@@ -162,29 +162,16 @@
       <button class="btn icon" id="l-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="l-settings" aria-label="Impostazioni"></button>
     </header>
+    <div class="opt-tabs" id="l-opt-tabs" role="tablist" aria-label="Opzioni Frutteto"></div>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="o-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="o-level-no">1/12</span></button>
-      <div class="o-title" id="o-title"></div>
-      <div class="o-fences" id="o-fences" aria-label="Recinti"></div>
-      <button class="btn icon g-restart" id="o-retry" aria-label="Rigioca il livello"></button>
+      <button class="btn s-levels" id="l-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="l-level-no">1/10</span></button>
+      <div class="h-count" id="l-count"></div>
+      <button class="btn icon g-restart" id="l-restart" aria-label="Ricomincia il livello"></button>
     </div>
-    <div class="o-tools" id="o-tools" hidden>
-      <button class="btn o-tool" id="o-tool-line" aria-pressed="true">Dritto</button>
-      <button class="btn o-tool" id="o-tool-circ" aria-pressed="false">Tondo</button>
-    </div>
-    <div class="o-field-wrap"><canvas id="o-field" aria-label="Il frutteto: alberi e capre. Trascina per mettere o spostare un recinto."></canvas></div>
-    <div class="s-bottom">
-      <div class="o-result" id="o-result"></div>
-      <div class="s-actions">
-        <button class="btn" id="o-undo" aria-label="Annulla recinto">↶</button>
-        <button class="btn" id="o-clear" aria-label="Pulisci recinti">✕</button>
-        <button class="btn primary big" id="o-lock" disabled>Blocca</button>
-        <button class="btn primary big" id="o-next" hidden disabled>Avanti</button>
-      </div>
-    </div>
+    <div class="opt-mount" id="l-mount"></div>
   </section>
 
-  <!-- ============================================================ PASTURE (minigame 4 — 3 options) -->
+  <!-- ============================================================ PASTURE (station 5 — 3 loss tabs) -->
   <section id="screen-herd" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="h-back" aria-label="Torna alla mappa"></button>
@@ -231,7 +218,7 @@
     </div>
   </section>
 
-  <!-- ============================================================ LA RADURA (Part 1: sheep outliers & axes) -->
+  <!-- ============================================================ LA RADURA (station 6 — 3 general data tabs) -->
   <section id="screen-flock" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="fl-back" aria-label="Torna alla mappa"></button>
@@ -240,6 +227,7 @@
       <button class="btn icon" id="fl-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="fl-settings" aria-label="Impostazioni"></button>
     </header>
+    <div class="opt-tabs" id="fl-opt-tabs" role="tablist" aria-label="Opzioni Radura"></div>
     <div class="s-levelbar">
       <button class="btn s-levels" id="fl-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="fl-level-no">1/9</span></button>
       <div class="h-count" id="fl-count"></div>
@@ -248,7 +236,7 @@
     <div class="opt-mount" id="fl-mount"></div>
   </section>
 
-  <!-- ============================================================ IL BOSCO (Part 2: KNN mushrooms) -->
+  <!-- ============================================================ IL BOSCO (station 7 — 2 capacity & overfitting tabs) -->
   <section id="screen-forest" class="screen" hidden>
     <header class="topbar">
       <button class="btn icon" id="f-back" aria-label="Torna alla mappa"></button>
@@ -257,8 +245,9 @@
       <button class="btn icon" id="f-help" aria-label="Come si gioca"></button>
       <button class="btn icon" id="f-settings" aria-label="Impostazioni"></button>
     </header>
+    <div class="opt-tabs" id="f-opt-tabs" role="tablist" aria-label="Opzioni Bosco"></div>
     <div class="s-levelbar">
-      <button class="btn s-levels" id="f-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="f-level-no">1/12</span></button>
+      <button class="btn s-levels" id="f-levels" aria-label="Livelli"><span class="g-levels-ic"></span><span id="f-level-no">1/8</span></button>
       <div class="h-count" id="f-count"></div>
       <button class="btn icon g-restart" id="f-restart" aria-label="Ricomincia il livello"></button>
     </div>

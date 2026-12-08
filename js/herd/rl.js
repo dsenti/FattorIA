@@ -8,17 +8,17 @@ import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawCon
 import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 
 export const RL_HELP =
-  '<h2>Il pascolo · Opzione 2: Robot pastore</h2>' +
+  '<h2>Il pascolo · Robot pastore</h2>' +
   '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa la <b>pecora smarrita</b> fino all\'<b>ovile</b> prima che si scarichi la <b>batteria</b>!</p>' +
-  '<p>Imposta le <b>penalità</b> (fango e lupi), la <b>curiosità</b> e nei livelli avanzati pianta <b>segnali guida</b>. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
+  '<p>Imposta la <b>funzione di perdita (penalità)</b> per fango e lupi, e nei livelli avanzati pianta <b>segnali guida</b>. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
   '<p>Premi <b>Addestra</b> per vedere le frecce imparare, poi premi <b>Prova</b>!</p>';
 
 export function rlHelpHTML() {
   return tr(
     RL_HELP,
-    '<h2>The Pasture · Option 2: Sheepdog Robot</h2>' +
+    '<h2>The Pasture · Sheepdog Robot</h2>' +
     '<p>A little <b>farm robot</b> has to guide a <b>lost sheep</b> back to the <b>barn</b> before its <b>battery</b> runs out!</p>' +
-    '<p>Adjust <b>penalties</b> (mud and wolves), <b>curiosity</b>, and in later levels plant <b>guide signposts</b>. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
+    '<p>Tune the <b>loss function (penalties)</b> for mud and wolves, and in later levels plant <b>guide signposts</b>. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
     '<p>Tap <b>Train</b> to watch the policy arrows learn, then tap <b>Test</b>!</p>',
   );
 }
@@ -33,7 +33,7 @@ export const RL_LEVELS = [
   {
     id: 'r_prato', title: 'Ritorno all\'ovile', treats: 0, battery: 10, maxMud: 0,
     hint: 'Premi Addestra e guarda le frecce guidare il robot verso l\'ovile prima che finisca la batteria!',
-    defaults: { mud: -2, wolf: -5, eps: 0.35 },
+    defaults: { mud: -2, wolf: -5, eps: 0.45 },
     grid: [
       '....G',
       '.....',
@@ -45,7 +45,7 @@ export const RL_LEVELS = [
   {
     id: 'r_fango', title: 'Il fango', treats: 0, battery: 10, maxMud: 0,
     hint: 'Con Fango = 0 il robot ci passa dentro e arriva sporco: alza la penalità fango!',
-    defaults: { mud: 0, wolf: -5, eps: 0.35 },
+    defaults: { mud: 0, wolf: -5, eps: 0.45 },
     grid: [
       '....G',
       '.MMM.',
@@ -56,20 +56,20 @@ export const RL_LEVELS = [
   },
   {
     id: 'r_lupo', title: 'Attento al lupo', treats: 0, battery: 11, maxMud: 0,
-    hint: 'Il lupo blocca la via corta: serve una forte penalità lupo per salvare la pecora!',
-    defaults: { mud: -2, wolf: 0, eps: 0.35 },
+    hint: 'Il passaggio corto passa proprio dal lupo: alza la penalità lupo per salvare la pecora!',
+    defaults: { mud: -2, wolf: 0, eps: 0.45 },
     grid: [
-      '..#..G',
-      '..#...',
-      '..W...',
       '......',
-      'S.....',
+      '.####.',
+      'S.W..G',
+      '.####.',
+      '......',
     ],
   },
   {
     id: 'r_batteria', title: 'Batteria corta!', treats: 0, battery: 9, maxMud: 1,
     hint: 'Il giro asciutto scarica la batteria, ma la palude è troppo sporca: trova la penalità fango giusta!',
-    defaults: { mud: -6, wolf: -18, eps: 0.35 },
+    defaults: { mud: -6, wolf: -18, eps: 0.45 },
     grid: [
       '..M...',
       'SMMM.G',
@@ -79,21 +79,20 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_ponte', title: 'Il ponte stretto', treats: 0, battery: 13, maxMud: 0,
-    hint: 'Con poca curiosità il robot non trova il passaggio pulito: alza la curiosità!',
-    defaults: { mud: -6, wolf: -18, eps: 0.1 },
+    id: 'r_ponte', title: 'Il ponte stretto', treats: 0, battery: 10, maxMud: 0,
+    hint: 'Fango al centro e lupo in basso: imposta bene entrambe le penalità per prendere il sentiero pulito!',
+    defaults: { mud: 0, wolf: 0, eps: 0.45 },
     grid: [
-      '.....G',
-      '####.#',
-      '...M..',
-      '.#....',
-      'S#....',
+      '......',
+      '.####.',
+      'S.M..G',
+      '..W...',
     ],
   },
   {
     id: 'r_biscotto', title: 'Segnali guida', treats: 1, battery: 12, maxMud: 0,
     hint: 'Tocca una casella vuota a metà strada per piantare 1 segnale guida per il robot!',
-    defaults: { mud: -6, wolf: -18, eps: 0.35 },
+    defaults: { mud: -6, wolf: -18, eps: 0.45 },
     grid: [
       '.....G',
       '.####.',
@@ -105,7 +104,7 @@ export const RL_LEVELS = [
   {
     id: 'r_burrone', title: 'Il sentiero dei lupi', treats: 0, battery: 10, maxMud: 0,
     hint: 'Classico problema del burrone: tieni alta la penalità lupo per restare al sicuro!',
-    defaults: { mud: -2, wolf: 0, eps: 0.35 },
+    defaults: { mud: -2, wolf: 0, eps: 0.45 },
     grid: [
       '......',
       '......',
@@ -116,7 +115,7 @@ export const RL_LEVELS = [
   {
     id: 'r_bivio', title: 'Bilancia le penalità', treats: 1, battery: 9, maxMud: 1,
     hint: 'Lupo a destra, giro asciutto troppo lungo: serve Lupo al massimo ma Fango bilanciato!',
-    defaults: { mud: -6, wolf: 0, eps: 0.35 },
+    defaults: { mud: -6, wolf: 0, eps: 0.45 },
     grid: [
       '.G...',
       '..##.',
@@ -129,7 +128,7 @@ export const RL_LEVELS = [
   {
     id: 'r_tempesta', title: 'Passo del Matese', treats: 2, battery: 10, maxMud: 1,
     hint: 'Sfida finale: evita il lupo e la grande palude, ma non scaricare la batteria sul giro lungo!',
-    defaults: { mud: -6, wolf: 0, eps: 0.1 },
+    defaults: { mud: -6, wolf: 0, eps: 0.45 },
     grid: [
       '...M...',
       'S.MMM.G',
@@ -196,7 +195,7 @@ export function trainEpisodes(lv, agent, params, count = 25, treats = []) {
         tx = nx; ty = ny;
         const ch = lv.grid[ty][tx];
         if (ch === 'G') { reward = 20; done = true; }
-        else if (ch === 'W') { reward = params.wolf; done = true; }
+        else if (ch === 'W') { reward = params.wolf + stepCost; }
         else if (ch === 'M') { reward = params.mud + stepCost; }
         const tk = `${tx},${ty}`;
         if (treatKeys.has(tk) && !usedTreats.has(tk)) {
@@ -733,21 +732,8 @@ export class RLGame {
       }
     });
 
-    // Crisp vector-overlay FX (curiosity radius ring, red X fail badges, rising popups)
+    // Crisp vector-overlay FX (red X fail badges, rising popups)
     const now = performance.now();
-    if (this.dogPos) {
-      const dcx = ox + (this.dogPos.x + 0.5) * cell;
-      const dcy = oy + (this.dogPos.y + 0.5) * cell;
-      if (this.auraPulse && now - this.auraPulse.t0 < this.auraPulse.dur) {
-        const t = (now - this.auraPulse.t0) / this.auraPulse.dur;
-        const grow = t < 0.25 ? 0.55 + 0.45 * (t / 0.25) : 1 + Math.sin(t * Math.PI * 3) * 0.04;
-        const strength = t < 0.7 ? 1 : Math.max(0.28, 1 - ((t - 0.7) / 0.3) * 0.72);
-        drawCuriosityAura(ctx, dcx, dcy, this.auraPulse.radius * cell * grow, strength, '#49a6c8', this.auraPulse.label);
-      } else if (!this.animTimer && !this.muddy && !this.wolfCaught && !this.batteryDead && !this.delivered) {
-        // Persistent subtle curiosity radius around the robot so you always feel its exploration reach
-        drawCuriosityAura(ctx, dcx, dcy, this.curiosityRadius() * cell, 0.32, '#49a6c8');
-      }
-    }
     // Persistent red X punishment badges on mud/wolf/dead-battery tiles hit during Prova
     for (const m of this.failMarks) {
       drawFailBadge(ctx, ox + (m.x + 0.78) * cell, oy + (m.y + 0.22) * cell, Math.max(7, cell * 0.17));
@@ -785,7 +771,7 @@ export class RLGame {
             : r.tooMuddy ? ((lv.maxMud || 0) === 0
               ? `<b style="color:#c93f32">✕</b> ${tr('Arrivato sporco di fango! Aumenta la penalità fango.', 'Arrived muddy! Increase the mud penalty.')}`
               : `<b style="color:#c93f32">✕</b> ${tr(`Troppo fango (${r.mudHits} caselle)! Alza un po' la penalità fango.`, `Too much mud (${r.mudHits} tiles)! Raise the mud penalty a bit.`)}`)
-              : `<b style="color:#c93f32">✕</b> ${tr('Non ha raggiunto l\'ovile: addestra di più o alza la curiosità.', 'Did not reach the barn: train more or raise curiosity.')}`;
+              : `<b style="color:#c93f32">✕</b> ${tr('Non ha raggiunto l\'ovile: premi ancora Addestra o controlla le penalità.', 'Did not reach the barn: tap Train again or adjust penalties.')}`;
       const stars = [0, 1, 2].map((k) => `<span class="o-star${k < r.stars ? ' on' : ''}"></span>`).join('');
       box.innerHTML = `<div class="o-row"><span>${msg}</span>${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}</div>`;
@@ -807,12 +793,11 @@ export class RLGame {
       `<div class="rl-stage"><div class="rl-head"><b>${rlTitle(lv)}</b>` +
       `<span class="rl-batt" id="rl-batt" title="${tr('Batteria robot', 'Robot battery')}"><span class="rl-batt-shell"><span class="rl-batt-fill" id="rl-batt-fill"></span></span><span id="rl-batt-txt">${lv.battery}/${lv.battery}</span></span>` +
       `<button class="btn rl-mini" id="rl-qtoggle">${this.showQ ? tr('Frecce: SI', 'Arrows: ON') : tr('Frecce: NO', 'Arrows: OFF')}</button></div>` +
-      `<div class="rl-guide">${tr('1. Imposta penalità e curiosità · 2. Premi <b>Addestra</b> finché le frecce portano all\'ovile · 3. Premi <b>Prova</b>', '1. Set penalties & curiosity · 2. Tap <b>Train</b> until arrows lead to the barn · 3. Tap <b>Test</b>')}</div>` +
+      `<div class="rl-guide">${tr('1. Imposta le penalità · 2. Premi <b>Addestra</b> finché le frecce portano all\'ovile · 3. Premi <b>Prova</b>', '1. Set the penalties · 2. Tap <b>Train</b> until arrows lead to the barn · 3. Tap <b>Test</b>')}</div>` +
       `<div class="rl-canvas-wrap"><canvas id="rl-canvas"></canvas></div>` +
       `<div class="rl-controls">` +
       pills('mud', tr('Fango', 'Mud'), [[0, '0'], [-2, '-2'], [-6, '-6']]) +
       pills('wolf', tr('Lupo', 'Wolf'), [[0, '0'], [-5, '-5'], [-18, '-18']]) +
-      pills('eps', tr('Curiosità', 'Curiosity'), [[0.1, tr('Bassa', 'Low')], [0.35, tr('Media', 'Med')], [0.7, tr('Alta', 'High')]]) +
       `</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="rl-status"></div>` +
       `<div class="s-actions rl-actions">` +

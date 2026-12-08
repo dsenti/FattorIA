@@ -23,8 +23,7 @@ function shopIcon(it) {
   const u = it.sprite && portrait(it.sprite, it.sprite.startsWith('veh') ? 1 : 2);
   return u ? `<img class="shop-px" src="${u}" alt="">` : it.icon;
 }
-import { OrchardGame, helpHTML as labHelpHTML } from './orchard/game.js';
-import { ORCHARD_LEVELS } from './orchard/levels.js';
+import { OrchardGame, helpHTML as labHelpHTML, LAB_OPTIONS, LAB_OPTION_IDS } from './orchard/game.js';
 import { HerdGame, helpHTML as herdHelpHTML } from './herd/game.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './herd/levels.js';
 import { QuizGame, helpHTML as quizHelpHTML } from './quiz/game.js';
@@ -526,6 +525,7 @@ const sheetApp = {
   unlockAllLevels: () => !!state.testMode && !CONFIG.ENFORCE_LOCK_IN_DEBUG,
   save,
   earn,
+  renderCoins,
   openForest: () => openStation('forest'),
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
@@ -661,7 +661,9 @@ function stationCompleted(id) {
   if (id === 'quiz') return QUIZ_ROUNDS.every((r) => state.quiz.passed.includes(r.id));
   if (id === 'weigh') return state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS;
   if (id === 'sort') return SORT_LEVELS.every((l) => state.sort.solved.includes(l.id));
-  if (id === 'lab') return ORCHARD_LEVELS.every((l) => state.lab.passed.includes(l.id));
+  if (id === 'lab') {
+    return LAB_OPTION_IDS.some((oid) => LAB_OPTIONS[oid].levels.every((l) => (state.lab.options?.[oid]?.passed || []).includes(l.id)));
+  }
   if (id === 'herd') {
     return HERD_OPTION_IDS.some((oid) => HERD_OPTIONS[oid].levels.every((l) => (state.herd.options[oid]?.passed || []).includes(l.id)));
   }
@@ -911,7 +913,7 @@ async function onQuizPlace() {   // Step 1: open from the start
 
 const gotIt = () => [{ label: tr('Capito, si parte!', 'Got it, let\'s go!'), value: 'ok', cls: 'primary' }];
 function showSortHelp() { return modal(sortHelpHTML(), gotIt()); }
-function showLabHelp() { return modal(labHelpHTML(), gotIt()); }
+function showLabHelp() { return modal(labGame.helpHTML ? labGame.helpHTML() : labHelpHTML(), gotIt()); }
 function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() : herdHelpHTML(), gotIt()); }
 function showQuizHelp() { return modal(quizHelpHTML(), gotIt()); }
 function showFlockHelp() { return modal(flockGame.helpHTML ? flockGame.helpHTML() : flockHelpHTML(), gotIt()); }

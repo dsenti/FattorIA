@@ -276,9 +276,11 @@ export function evaluateKnn(lv, train, test, removedIds, ax, ay, k) {
     return { item: t, pred, ok, nn };
   });
   const acc = test.length ? right / test.length : 1;
+  const trainRight = active.filter((m) => knnPredict(active, m.f, ax, ay, k).pred === m.c).length;
+  const trainAcc = active.length ? trainRight / active.length : 1;
   const pass = acc >= lv.pass;
   const stars = !pass ? 0 : acc >= 0.95 ? 3 : acc >= (lv.pass + 1) / 2 ? 2 : 1;
-  return { right, total: test.length, acc, aches, basket, pass, stars, results };
+  return { right, total: test.length, acc, trainAcc, aches, basket, pass, stars, results };
 }
 
 // ------------------------------------------------------------------ Interactive Controller
@@ -487,11 +489,18 @@ export class KnnGame {
       const r = this.evalRes;
       const pct = Math.round(r.acc * 100);
       const stars = [0, 1, 2].map((s) => `<span class="o-star${s < r.stars ? ' on' : ''}"></span>`).join('');
+      const tPct = Math.round((r.trainAcc ?? 1) * 100);
+      const fitNote = !r.pass && this.k === 1 && tPct >= 95
+        ? tr(' · Overfitting (k=1 memorizza gli errori!)', ' · Overfitting (k=1 memorizes errors!)')
+        : !r.pass && this.k >= 7
+          ? tr(' · Underfitting (k troppo grande cancella le piccole zone!)', ' · Underfitting (k too large erases small patches!)')
+          : '';
       box.innerHTML =
-        `<div class="o-row"><b>${tr('Test nel bosco:', 'Woods test:')} ${r.right}/${r.total} (${pct}%)</b>` +
+        `<div class="o-row"><b>${tr('Train:', 'Train:')} ${tPct}% · ${tr('Test:', 'Test:')} ${r.right}/${r.total} (${pct}%)</b>` +
         `${r.pass ? `<span class="o-stars">${stars}</span>` : ''}` +
         `${r.coins ? `<b class="o-coins">+${r.coins} ${spriteImgHTML('u_coin', 16, 16)}</b>` : ''}` +
-        `<span class="o-mark">${spriteImgHTML(r.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>`;
+        `<span class="o-mark">${spriteImgHTML(r.pass ? 'u_yes' : 'u_noRed', 20, 20)}</span></div>` +
+        (fitNote ? `<div class="o-res-note">${fitNote.slice(3)}</div>` : '');
     }
     const canNext = (this.st.passed.includes(lv.id) || this.host.unlockAll) && this.li < KNN_LEVELS.length - 1;
     if (nextBtn) nextBtn.disabled = !canNext;
