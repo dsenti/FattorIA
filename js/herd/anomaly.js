@@ -9,18 +9,18 @@ import { drawDetailedSheep, drawDetailedWolf } from './art.js';
 import { tr, isEn, FLOCK_LEVELS_EN } from '../i18n.js';
 
 export const ANOMALY_HELP =
-  '<h2>La radura · Il gregge misterioso</h2>' +
-  '<p>Prima tappa vicino al bosco! Le pecore nella radura non hanno etichette, ma puoi misurare 4 caratteristiche: <b>Lana</b>, <b>Taglia</b>, <b>Campana</b> e <b>Passo</b>.</p>' +
+  '<h2>La pulizia dati · Il gregge misterioso</h2>' +
+  '<p>Le pecore non hanno etichette, ma puoi misurare 4 caratteristiche: <b>Lana</b>, <b>Taglia</b>, <b>Campana</b> e <b>Passo</b>.</p>' +
   '<p>Scegli quali 2 misure mettere sugli assi X e Y: con gli assi giusti i gruppi nascosti si separano e gli <b>intrusi (anomalie)</b> saltano subito all\'occhio!</p>' +
-  '<p>Posa le bandierine dei <b>gruppi</b> (<em>clustering</em>) o tocca gli intrusi per smascherarli: completando La radura sblocchi <b>Il bosco</b> qui accanto!</p>';
+  '<p>Segna prima gli intrusi e poi posa le bandierine dei <b>gruppi</b> (<em>clustering</em>): completando il gregge sblocchi il <b>Gregge di pecore</b> sulla mappa!</p>';
 
 export function anomalyHelpHTML() {
   return tr(
     ANOMALY_HELP,
-    '<h2>The Clearing · The Mystery Flock</h2>' +
-    '<p>First stop by the woods! The sheep have no labels, but you can measure 4 traits: <b>Wool</b>, <b>Size</b>, <b>Bell</b>, and <b>Stride</b>.</p>' +
+    '<h2>Data Cleaning · The Mystery Flock</h2>' +
+    '<p>The sheep have no labels, but you can measure 4 traits: <b>Wool</b>, <b>Size</b>, <b>Bell</b>, and <b>Stride</b>.</p>' +
     '<p>Pick which 2 measurements to plot on the X and Y axes: with the right axes, hidden clusters separate and <b>intruders (outliers)</b> jump right out!</p>' +
-    '<p>Place flags for the <b>clusters</b> or tap intruders to unmask them: finishing The Clearing unlocks <b>The Woods</b> right next door!</p>',
+    '<p>Mark intruders first, then place flags for the <b>clusters</b>: finishing the flock unlocks the <b>Flock of Sheep</b> on your valley map!</p>',
   );
 }
 

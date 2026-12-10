@@ -1,6 +1,8 @@
-// Station 7: Il bosco — Model Capacity, Overfitting & Underfitting (13 unified levels):
-//   Levels 1–8: Decision Trees (1D Step Regression & 2D Classification) with continuous split slider (0..max)
-//   Levels 9–13: Mushroom k-NN (pure k-capacity selection with tight sweet spots: k = 1..15)
+// Station 7: La taratura / Model Tuning — k-NN, Decision Tree Splits & Infinity Mode (13 levels + ∞):
+//   Levels 1–5: Mushroom k-NN (systematic regular grids with clear visual sweet spots: k = 1..15)
+//   Levels 6–13: Decision Trees (1D Step Regression & 2D Classification, continuous split slider)
+//   Level 14 (∞): Infinity Mode — endless procedural 1D & 2D tree-split puzzles (NOT k-NN)
+//                 with exponential streak coin payouts (5, 10, 20, 40, 80, ...)!
 // Every level starts at 0 (raw data only, no model drawn) until the player moves the slider! No emoji.
 import { fitPixelCanvas } from '../pixel.js';
 import { spriteImgHTML } from '../weighing/sprites.js';
@@ -8,15 +10,22 @@ import { tr, isEn } from '../i18n.js';
 
 export function capacityHelpHTML() {
   return tr(
-    '<h2>Il bosco · Capacità del modello (Overfitting e Underfitting)</h2>' +
+    '<h2>La taratura · Capacità del modello (Overfitting e Underfitting)</h2>' +
     '<p>Un modello troppo semplice fa <b>underfitting</b> (non coglie la forma dei dati); uno troppo complesso fa <b>overfitting</b> (memorizza il rumore del training e sbaglia sui dati nuovi!).</p>' +
-    '<p>1. All\'inizio vedi solo i <b>dati di addestramento</b>: sposta lo <b>slider</b> per scegliere il numero di tagli dell\'albero (o il numero <b>k</b> di funghi vicini).<br>' +
-    '2. Premi <b>Testa l\'IA</b> per confrontare il risultato sul <b>Test</b> invisibile e trovare il punto di equilibrio perfetto!</p>',
-    '<h2>The Woods · Model Capacity (Overfitting vs. Underfitting)</h2>' +
+    '<p>1. Inizia dai <b>funghi k-NN</b> (scegli quanti vicini <b>k</b> guardare), poi passa ai <b>tagli degli alberi</b>!<br>' +
+    '2. Ogni livello mostra prima solo i <b>dati di addestramento</b>: sposta lo <b>slider</b> e premi <b>Testa l\'IA</b>.<br>' +
+    '3. Completati tutti i 13 livelli si apre la <b>Modalità infinita</b> con premi esponenziali in base alla tua serie vincente!</p>',
+    '<h2>Model Tuning · Overfitting vs. Underfitting</h2>' +
     '<p>A model that is too simple <b>underfits</b> (misses the true pattern); one that is too complex <b>overfits</b> (memorizes training noise and fails on unseen test data!).</p>' +
-    '<p>1. Each level starts showing only the <b>training data</b>: drag the <b>slider</b> to pick the number of tree splits (or the number of nearest neighbors <b>k</b>).<br>' +
-    '2. Tap <b>Test AI</b> to check performance on unseen <b>Test</b> data and find the sweet spot!</p>',
+    '<p>1. Start with <b>Mushroom k-NN</b> (choose how many neighbors <b>k</b> to trust), then tune <b>Decision Tree splits</b>!<br>' +
+    '2. Each level starts showing only <b>training data</b>: drag the <b>slider</b> and tap <b>Test AI</b>.<br>' +
+    '3. Finishing all 13 levels unlocks <b>Infinity Mode</b> with exponential coin payouts for winning streaks!</p>',
   );
+}
+
+export function streakPay(streak) {
+  if (streak < 1) return 0;
+  return Math.min(5000, 5 * (2 ** (streak - 1)));
 }
 
 function rng(seed) {
@@ -25,6 +34,19 @@ function rng(seed) {
 }
 function gauss(r) {
   return Math.sqrt(-2 * Math.log(Math.max(1e-6, r()))) * Math.cos(2 * Math.PI * r());
+}
+function makeRegularGrid(nx, ny, r, jitter = 0.014) {
+  const pts = [];
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      pts.push({
+        ix, iy,
+        x: 0.07 + (ix / (nx - 1)) * 0.86 + (r() - 0.5) * jitter,
+        y: 0.07 + (iy / (ny - 1)) * 0.86 + (r() - 0.5) * jitter,
+      });
+    }
+  }
+  return pts;
 }
 
 // ------------------------------------------------------------------ 1D Step-Function Regression Tree (Greedy CART)
@@ -72,7 +94,6 @@ export function fitRegTree(train, maxSplits) {
 }
 
 // ------------------------------------------------------------------ 2D Axis-Aligned Classification Tree (Greedy CART)
-// Allows minLeaf = 1 so high split counts genuinely carve tight overfitting boxes around noisy training points!
 export function fitClsTree(train, maxSplits) {
   const gini = (arr) => {
     if (!arr.length) return 0;
@@ -88,7 +109,7 @@ export function fitClsTree(train, maxSplits) {
       const pts = leaf.pts;
       if (pts.length < 2) continue;
       const base = gini(pts) * pts.length;
-      if (base < 1e-7) continue; // already pure
+      if (base < 1e-7) continue;
       for (const ax of ['x', 'y']) {
         const ord = pts.slice().sort((a, b) => a[ax] - b[ax]);
         for (let i = 1; i < ord.length; i++) {
@@ -141,13 +162,102 @@ export function fitKnn(train, k) {
   return { predict };
 }
 
-// ------------------------------------------------------------------ 13 Unified Levels (8 Tree Capacity + 5 Sharp k-NN)
+// ------------------------------------------------------------------ 13 Unified Levels + Infinity Mode
+// Levels 1–5: Systematic, regular-grid Mushroom k-NN (visual pattern is immediately obvious!)
+// Levels 6–13: 1D & 2D Decision Tree Splits (continuous slider)
+// Level 14 (∞): Endless procedural 1D & 2D Decision Tree Splits ONLY (with exponential streak pay!)
 export const CAPACITY_LEVELS = [
+  // ---------------- Levels 1–5: Systematic Regular-Grid Mushroom k-NN (FIRST!)
+  {
+    id: 'cp_knn_linea', mode: 'knn', passAcc: 0.98,
+    title: 'Funghi · Confine con intrusi', titleEn: 'Mushrooms · Outliers on a Split',
+    story: 'I funghi buoni stanno a sinistra e quelli velenosi a destra, tranne pochi errori isolati! Con k = 1 l\'IA copia ogni errore.',
+    storyEn: 'Edible mushrooms sit on the left and toxic ones on the right, with a few lone errors! With k = 1, the AI copies every error.',
+    gen(r) {
+      const g = makeRegularGrid(8, 8, r, 0.012);
+      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const flips = new Set(['1,1', '2,5', '5,2', '6,6', '1,6', '6,1']);
+      const zone = (x) => (x < 0.5 ? 1 : 0);
+      return {
+        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x) : zone(p.x) })),
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x) })),
+      };
+    },
+  },
+  {
+    id: 'cp_knn_isole', mode: 'knn', passAcc: 0.91,
+    title: 'Funghi · Tre radure ordinate', titleEn: 'Mushrooms · Three Neat Groves',
+    story: 'Tre piccoli quadrati di porcini buoni in mezzo al veleno! Se k è troppo grande, i vicini rossi cancellano le radure.',
+    storyEn: 'Three neat little clusters of edible mushrooms inside toxic woods! If k is too large, surrounding red neighbors erase them.',
+    gen(r) {
+      const g = makeRegularGrid(8, 8, r, 0.012);
+      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const inGrove = (x, y) => [[0.25, 0.25], [0.75, 0.25], [0.50, 0.75]].some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 0.14);
+      const edible = (ix, iy) => ((ix === 1 || ix === 2) && (iy === 1 || iy === 2))
+        || ((ix === 5 || ix === 6) && (iy === 1 || iy === 2))
+        || ((ix === 3 || ix === 4) && (iy === 5 || iy === 6));
+      return {
+        train: g.map((p) => ({ x: p.x, y: p.y, c: edible(p.ix, p.iy) ? 1 : 0 })),
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: inGrove(p.x, p.y) ? 1 : 0 })),
+      };
+    },
+  },
+  {
+    id: 'cp_knn_sentiero', mode: 'knn', passAcc: 0.915,
+    title: 'Funghi · Sentiero stretto', titleEn: 'Mushrooms · Narrow Trail',
+    story: 'Una fascia ordinata di porcini al centro con 6 errori sparsi: k = 1 buca il sentiero, k troppo grande lo sommerge!',
+    storyEn: 'A neat horizontal ribbon of edible mushrooms with 6 lone flips: k = 1 pokes holes, huge k drowns out the trail!',
+    gen(r) {
+      const g = makeRegularGrid(8, 8, r, 0.012);
+      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const zone = (_x, y) => (Math.abs(y - 0.5) < 0.15 ? 1 : 0);
+      const flips = new Set(['1,3', '6,4', '2,1', '5,6', '1,6', '6,1']);
+      return {
+        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x, p.y) : zone(p.x, p.y) })),
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
+      };
+    },
+  },
+  {
+    id: 'cp_knn_isola', mode: 'knn', passAcc: 0.94,
+    title: 'Funghi · L\'isola del Matese', titleEn: 'Mushrooms · Central Island',
+    story: 'Un\'isola quadrata di porcini al centro con qualche fungo sbagliato: trova il k intermedio perfetto!',
+    storyEn: 'A square edible island in the middle with a few noisy flips: find the balanced middle k!',
+    gen(r) {
+      const g = makeRegularGrid(8, 8, r, 0.012);
+      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const inIsl = (ix, iy) => ix >= 2 && ix <= 4 && iy >= 2 && iy <= 4;
+      const zone = (x, y) => (x >= 0.25 && x <= 0.63 && y >= 0.25 && y <= 0.63 ? 1 : 0);
+      const flips = new Set(['3,3', '0,1', '6,0', '7,5', '1,7', '6,7']);
+      return {
+        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? (inIsl(p.ix, p.iy) ? 0 : 1) : (inIsl(p.ix, p.iy) ? 1 : 0) })),
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
+      };
+    },
+  },
+  {
+    id: 'cp_knn_rumore', mode: 'knn', passAcc: 0.832,
+    title: 'Funghi · Bosco rumoroso', titleEn: 'Mushrooms · Heavy Noise',
+    story: 'Qui il confine è una diagonale ma c\'è tantissimo rumore (anche coppie di errori!): serve un k grande per filtrarlo!',
+    storyEn: 'A clean diagonal split buried under heavy noise (even pairs of errors!): you need a large k to smooth it out!',
+    gen(r) {
+      const g = makeRegularGrid(8, 8, r, 0.012);
+      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const zone = (x, y) => (x + y < 1.0 ? 1 : 0);
+      const flips = new Set(['1,1', '1,2', '3,1', '0,4', '2,3', '6,2', '6,3', '4,6', '5,5', '7,4', '5,6', '2,0', '4,1', '6,5', '3,6', '7,6']);
+      return {
+        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x, p.y) : zone(p.x, p.y) })),
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
+      };
+    },
+  },
+
+  // ---------------- Levels 6–13: Decision Tree Capacity (1D & 2D Splits)
   {
     id: 'cp_mele_scalini', mode: 'reg', maxCap: 15,
     title: 'Mele a scalini', titleEn: 'Apple Step-Tree',
-    story: 'Trascina lo slider per aggiungere domande (tagli): 1 è troppo semplice (underfitting), 15 insegue il rumore (overfitting)!',
-    storyEn: 'Drag the slider to add splits: 1 is too simple (underfitting), 15 chases noise (overfitting)!',
+    story: 'Ora scegli i tagli dell\'albero! 1 taglio è troppo semplice (underfitting), 15 inseguono il rumore (overfitting)!',
+    storyEn: 'Now tune tree splits! 1 split is too simple (underfitting), 15 chase training noise (overfitting)!',
     gen(r) {
       const fn = (x) => 0.14 + 0.72 * x;
       const mk = (n, noise) => Array.from({ length: n }, (_, i) => {
@@ -270,148 +380,87 @@ export const CAPACITY_LEVELS = [
       return { train: mk(12, 0.17), test: mk(48, 0.03) };
     },
   },
-
-  // ---------------- Levels 9–13: Mushroom k-NN (pure k-capacity, sharply tuned!)
+  // ---------------- Level 14: Infinity Mode (Procedural 1D & 2D Tree Splits ONLY — NO k-NN!)
   {
-    id: 'cp_knn_rumore', mode: 'knn', passAcc: 0.895,
-    title: 'Funghi · Bosco rumoroso', titleEn: 'Mushrooms · Noisy Woods',
-    story: 'Ora scegli il numero di vicini k! Molti funghi di training hanno errori: serve un k grande per non seguire il rumore!',
-    storyEn: 'Now pick the number of neighbors k! Training has heavy label noise: you need a large k to smooth out noise!',
-    gen(r) {
-      const zone = (x, y) => (y > 0.50 + 0.28 * Math.sin((x - 0.15) * Math.PI * 1.9) ? 1 : 0);
-      const train = [];
-      for (let i = 0; i < 64; i++) {
-        const x = 0.05 + r() * 0.90, y = 0.05 + r() * 0.90;
-        let c = zone(x, y);
-        if (i < 16) c = 1 - c; // 25% label noise!
-        train.push({ x, y, c });
-      }
-      const test = [];
-      for (let i = 0; i < 90; i++) {
-        const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
-        test.push({ x, y, c: zone(x, y) });
-      }
-      return { train, test };
-    },
-  },
-  {
-    id: 'cp_knn_isole', mode: 'knn', passAcc: 0.91,
-    title: 'Funghi · Piccole radure', titleEn: 'Mushrooms · Tiny Pockets',
-    story: 'Tre piccole radure di porcini buoni in mezzo a funghi velenosi: se k è troppo grande, i vicini velenosi soffocano le radure!',
-    storyEn: 'Three small pockets of edible mushrooms inside toxic woods: if k is too big, surrounding toxic neighbors drown them out!',
-    gen(r) {
-      const centers = [[0.23, 0.25], [0.76, 0.28], [0.49, 0.77]];
-      const inPocket = (x, y) => centers.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 0.145);
-      const train = [];
-      // 3 clean edible mushrooms in each small pocket (9 total) + 38 poisonous around
-      for (const [cx, cy] of centers) {
-        for (let j = 0; j < 3; j++) {
-          const a = (j / 3) * Math.PI * 2 + 0.4;
-          train.push({ x: cx + Math.cos(a) * 0.07, y: cy + Math.sin(a) * 0.07, c: 1 });
-        }
-      }
-      let tries = 0;
-      while (train.length < 48 && tries++ < 400) {
-        const x = 0.05 + r() * 0.90, y = 0.05 + r() * 0.90;
-        if (centers.every(([cx, cy]) => Math.hypot(x - cx, y - cy) > 0.175)) train.push({ x, y, c: 0 });
-      }
-      const test = [];
-      for (const [cx, cy] of centers) {
-        for (let j = 0; j < 10; j++) {
-          const ang = r() * Math.PI * 2, rad = r() * 0.11;
-          test.push({ x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad, c: 1 });
-        }
-      }
-      for (let i = 0; i < 60; i++) {
-        const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
-        test.push({ x, y, c: inPocket(x, y) ? 1 : 0 });
-      }
-      return { train, test };
-    },
-  },
-  {
-    id: 'cp_knn_sentiero', mode: 'knn', passAcc: 0.90,
-    title: 'Funghi · Sentiero stretto', titleEn: 'Mushrooms · Narrow Trail',
-    story: 'Una stretta fascia di porcini con qualche errore di etichetta: k=1 sbaglia sugli errori, k troppo alto esce dal sentiero!',
-    storyEn: 'A narrow edible mushroom strip with a few noisy labels: k=1 overfits noise, huge k washes across the strip!',
-    gen(r) {
-      const inBand = (x, y) => Math.abs(y - (0.28 + 0.44 * x)) < 0.135;
-      const train = [];
-      for (let i = 0; i < 24; i++) {
-        const x = 0.06 + (i / 23) * 0.88;
-        const y = 0.28 + 0.44 * x + (r() - 0.5) * 0.21;
-        train.push({ x, y: Math.max(0.05, Math.min(0.95, y)), c: i === 6 || i === 17 ? 0 : 1 });
-      }
-      let tries = 0;
-      while (train.length < 58 && tries++ < 500) {
-        const x = 0.05 + r() * 0.90, y = 0.05 + r() * 0.90;
-        if (Math.abs(y - (0.28 + 0.44 * x)) > 0.175) {
-          train.push({ x, y, c: train.length < 28 ? 1 : 0 }); // 4 noisy poisonous->edible flips!
-        }
-      }
-      const test = [];
-      for (let i = 0; i < 90; i++) {
-        const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
-        test.push({ x, y, c: inBand(x, y) ? 1 : 0 });
-      }
-      return { train, test };
-    },
-  },
-  {
-    id: 'cp_knn_scacchi', mode: 'knn', passAcc: 0.805,
-    title: 'Funghi · Quattro radure', titleEn: 'Mushrooms · Four Glades',
-    story: 'Quattro zone alternate con rumore nel bosco: trova l\'unico intervallo di k che supera il test!',
-    storyEn: 'Four alternating mushroom glades with noisy spots: find the narrow k sweet spot that passes!',
-    gen(r) {
-      const zone = (x, y) => (((x < 0.5) === (y < 0.5)) ? 1 : 0);
-      const train = [];
-      for (let i = 0; i < 56; i++) {
-        const x = 0.05 + r() * 0.90, y = 0.05 + r() * 0.90;
-        let c = zone(x, y);
-        if (i < 11) c = 1 - c; // ~20% noise
-        train.push({ x, y, c });
-      }
-      const test = [];
-      for (let i = 0; i < 96; i++) {
-        const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
-        test.push({ x, y, c: zone(x, y) });
-      }
-      return { train, test };
-    },
-  },
-  {
-    id: 'cp_knn_matese', mode: 'knn', passAcc: 0.91,
-    title: 'Funghi · L\'isola del Matese', titleEn: 'Mushrooms · Matese Ring',
-    story: 'Sfida finale k-NN: un\'isola compatta circondata da veleno e piena di trappole rumorose. Serve il k esatto!',
-    storyEn: 'Final k-NN challenge: a compact edible island surrounded by toxic woods with noisy traps. Nail the exact k!',
-    gen(r) {
-      const inRing = (x, y) => Math.hypot(x - 0.5, y - 0.5) < 0.24;
-      const train = [];
-      for (let i = 0; i < 16; i++) {
-        const ang = (i / 16) * Math.PI * 2 + r() * 0.25;
-        const rad = 0.04 + r() * 0.17;
-        train.push({ x: 0.5 + Math.cos(ang) * rad, y: 0.5 + Math.sin(ang) * rad, c: i < 2 ? 0 : 1 });
-      }
-      let tries = 0;
-      while (train.length < 56 && tries++ < 500) {
-        const x = 0.05 + r() * 0.90, y = 0.05 + r() * 0.90;
-        if (Math.hypot(x - 0.5, y - 0.5) > 0.28) {
-          train.push({ x, y, c: train.length < 23 ? 1 : 0 }); // 7 noisy flips outside!
-        }
-      }
-      const test = [];
-      for (let i = 0; i < 36; i++) {
-        const ang = r() * Math.PI * 2, rad = Math.sqrt(r()) * 0.22;
-        test.push({ x: 0.5 + Math.cos(ang) * rad, y: 0.5 + Math.sin(ang) * rad, c: 1 });
-      }
-      for (let i = 0; i < 64; i++) {
-        const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
-        if (Math.hypot(x - 0.5, y - 0.5) > 0.26) test.push({ x, y, c: 0 });
-      }
-      return { train, test };
-    },
+    id: 'cp_infinito', mode: 'reg', maxCap: 16, endless: true,
+    title: 'Modalità infinita', titleEn: 'Infinity Mode',
+    story: 'Sfide infinite sugli alberi di decisione (1D e 2D)! Ogni vittoria consecutiva raddoppia le monete: non sbagliare!',
+    storyEn: 'Endless 1D & 2D tree-split challenges! Every win in a row doubles your coin payout — keep the streak alive!',
+    gen: (r) => makeEndlessTreeLevel(1, r).data,
   },
 ];
+
+// Generate a fresh procedural 1D regression or 2D classification tree-split puzzle (never k-NN!).
+export function makeEndlessTreeLevel(roundNo, r = rng(Date.now() + roundNo * 7919)) {
+  const isReg = roundNo % 2 === 1 ? r() < 0.65 : r() < 0.35;
+  if (isReg) {
+    const kind = Math.floor(r() * 5);
+    let fn, nTrain = 26 + Math.floor(r() * 14), noise = 0.06 + r() * 0.11;
+    if (kind === 0) {
+      const a = 0.15 + r() * 0.2, b = 0.55 + r() * 0.3, flip = r() < 0.5 ? 1 : -1;
+      fn = (x) => (flip > 0 ? a + b * x : (1 - a) - b * x);
+    } else if (kind === 1) {
+      const cut = 0.32 + r() * 0.36, lo = 0.2 + r() * 0.18, hi = 0.64 + r() * 0.2;
+      fn = (x) => (x < cut ? lo : hi);
+      noise = 0.11 + r() * 0.07;
+    } else if (kind === 2) {
+      const mid = 0.38 + r() * 0.24, up = r() < 0.5;
+      fn = (x) => (up ? 0.85 - 2.1 * (x - mid) ** 2 : 0.16 + 2.1 * (x - mid) ** 2);
+    } else if (kind === 3) {
+      const freq = 1.6 + r() * 1.1, ph = r() * Math.PI;
+      fn = (x) => 0.5 + 0.34 * Math.sin(x * Math.PI * freq + ph);
+      nTrain = 34 + Math.floor(r() * 12);
+      noise = 0.03 + r() * 0.04;
+    } else {
+      const c1 = 0.28 + r() * 0.12, c2 = 0.62 + r() * 0.12;
+      fn = (x) => (x < c1 ? 0.22 : x < c2 ? 0.78 : 0.36);
+      noise = 0.07 + r() * 0.06;
+    }
+    const mk = (n, sig) => Array.from({ length: n }, (_, i) => {
+      const x = 0.04 + (i + 0.2 + r() * 0.6) / n * 0.92;
+      return { x, y: Math.max(0.04, Math.min(0.96, fn(x) + gauss(r) * sig)) };
+    });
+    return {
+      lv: {
+        id: 'cp_infinito', mode: 'reg', maxCap: 16, endless: true,
+        title: `Infinito #${roundNo} · Curva 1D`, titleEn: `Infinity #${roundNo} · 1D Splits`,
+        story: 'Sfida infinita (1D): trova il numero di tagli ideale per mantenere la serie vincente!',
+        storyEn: 'Infinity challenge (1D): find the sweet-spot split count to keep your streak alive!',
+      },
+      data: { train: mk(nTrain, noise), test: mk(52, 0.035) },
+    };
+  }
+  // 2D classification tree puzzle
+  const kind = Math.floor(r() * 4);
+  const cutX = 0.36 + r() * 0.28, cutY = 0.36 + r() * 0.28;
+  const inv = r() < 0.5;
+  let zone;
+  if (kind === 0) zone = (x, y) => ((r() < 0 ? y > cutY : x > cutX) ? 1 : 0);
+  else if (kind === 1) zone = (x, y) => (((x < cutX) === (y < cutY)) ? 1 : 0);
+  else if (kind === 2) zone = (x, y) => (x > 0.24 && x < 0.76 && y > 0.26 && y < 0.74 ? 1 : 0);
+  else zone = (x, y) => (x < cutX && y < cutY ? 1 : 0);
+  const flips = 6 + Math.floor(r() * 8);
+  const mk = (n, fl) => {
+    const arr = [];
+    for (let i = 0; i < n; i++) {
+      const x = 0.05 + r() * 0.9, y = 0.05 + r() * 0.9;
+      let c = zone(x, y);
+      if (inv) c = 1 - c;
+      if (i < fl) c = 1 - c;
+      arr.push({ x, y, c });
+    }
+    return arr;
+  };
+  return {
+    lv: {
+      id: 'cp_infinito', mode: 'cls', maxCap: 16, endless: true,
+      title: `Infinito #${roundNo} · Mappa 2D`, titleEn: `Infinity #${roundNo} · 2D Splits`,
+      story: 'Sfida infinita (2D): scegli il numero giusto di tagli per non fare overfitting o underfitting!',
+      storyEn: 'Infinity challenge (2D): pick the sweet-spot split count to keep your streak alive!',
+    },
+    data: { train: mk(46, flips), test: mk(74, 0) },
+  };
+}
 
 export function evaluateCapacity(lv, data, cap) {
   if (lv.mode === 'reg') {
@@ -446,7 +495,6 @@ export function evaluateCapacity(lv, data, cap) {
     return { mode: 'cls', ...mine, bestCap: best.cap, bestAcc: best.testAcc, pass, stars, verdict };
   }
 
-  // mode === 'knn' (remember: SMALL k = high capacity/overfitting, LARGE k = low capacity/underfitting!)
   const score = (k) => {
     const model = fitKnn(data.train, k);
     const acc = (arr) => arr.filter((p) => model.predict(p.x, p.y) === p.c).length / Math.max(1, arr.length);
@@ -482,15 +530,26 @@ export class CapacityGame {
     this.host = host;
     this.li = 0;
     this.data = null;
-    this.cap = 0; // 0 = raw data only (no splits / no k selected yet!)
+    this.cap = 0;
     this.tested = null;
+    this.endlessRound = 0;
+    this.streak = 0;
   }
 
-  load(i) {
+  load(i, keepStreak = false) {
     this.li = i;
-    this.lv = CAPACITY_LEVELS[i];
-    this.data = this.lv.gen(rng((i + 1) * 4099 + 17));
-    this.cap = 0; // Always start with raw data only!
+    const baseLv = CAPACITY_LEVELS[i];
+    if (baseLv.endless) {
+      if (!keepStreak) this.streak = 0;
+      this.endlessRound += 1;
+      const gen = makeEndlessTreeLevel(this.endlessRound, rng((Date.now() ^ (this.endlessRound * 65537)) >>> 0));
+      this.lv = gen.lv;
+      this.data = gen.data;
+    } else {
+      this.lv = baseLv;
+      this.data = baseLv.gen(rng((i + 1) * 4099 + 17));
+    }
+    this.cap = 0;
     this.tested = null;
     this.render();
   }
@@ -498,6 +557,7 @@ export class CapacityGame {
   render() {
     const lv = this.lv;
     const isKnn = lv.mode === 'knn';
+    const isEndless = !!lv.endless;
     const title = isEn() ? lv.titleEn : lv.title;
     const story = isEn() ? lv.storyEn : lv.story;
     const hasModel = this.cap > 0;
@@ -506,9 +566,9 @@ export class CapacityGame {
     let badge = title;
     if (hasModel) {
       if (isKnn) badge = `${title} · k = ${this.cap}`;
-      else badge = `${title} · ${this.cap} ${this.cap === 1 ? tr('dom.', 'split') : tr('dom.', 'splits')}`;
+      else badge = `${title} · ${this.cap} ${this.cap === 1 ? tr('taglio', 'split') : tr('tagli', 'splits')}`;
     }
-    this.host.updateHeader(this.li, CAPACITY_LEVELS.length, badge);
+    this.host.updateHeader(this.li, CAPACITY_LEVELS.length, badge, isEndless);
 
     const trainBadge = !hasModel
       ? tr('Solo dati (sposta lo slider!)', 'Data only (move slider!)')
@@ -516,7 +576,6 @@ export class CapacityGame {
         ? `${tr('Errore train:', 'Train err:')} ${Math.round(curEv.trainErr * 100)}`
         : `${tr('Train:', 'Train:')} ${Math.round(curEv.trainAcc * 100)}%`;
 
-    // Slider HTML: continuous integer splits (0..maxCap) for trees, or index 0..8 (0=none, 1..8 -> k=1,3..15) for k-NN!
     const slMax = isKnn ? KNN_K_VALUES.length : lv.maxCap;
     const slVal = isKnn ? (this.cap > 0 ? KNN_K_VALUES.indexOf(this.cap) + 1 : 0) : this.cap;
     const slLbl = !hasModel
@@ -527,6 +586,11 @@ export class CapacityGame {
     const leftEnd = isKnn ? tr('Dati · k=1 (overfit)', 'Data · k=1 (overfit)') : tr('0 (solo dati)', '0 (data only)');
     const rightEnd = isKnn ? tr('k=15 (underfit)', 'k=15 (underfit)') : `${lv.maxCap} (${tr('overfit', 'overfit')})`;
 
+    const nextWinPay = streakPay(this.streak + 1);
+    const streakBar = isEndless
+      ? `<div class="inf-bar"><span>${tr('Serie', 'Streak')}: <b>${this.streak}</b></span><span>${tr('Prossima vittoria', 'Next win')}: <b>+${nextWinPay}</b> ${spriteImgHTML('u_coin', 14, 14)}</span></div>`
+      : '';
+
     let resHTML = story;
     if (this.tested) {
       const ev = this.tested;
@@ -535,7 +599,7 @@ export class CapacityGame {
       const scoreTxt = lv.mode === 'reg'
         ? `${tr('Train', 'Train')}: ${Math.round(ev.trainErr * 100)} · ${tr('Test', 'Test')}: <b>${Math.round(ev.testErr * 100)}</b> (${tr('meglio', 'best')}: ${Math.round(ev.bestErr * 100)})`
         : `${tr('Train', 'Train')}: ${Math.round(ev.trainAcc * 100)}% · ${tr('Test', 'Test')}: <b>${Math.round(ev.testAcc * 100)}%</b>`;
-      const diag = ev.verdict === 'sweet'
+      let diag = ev.verdict === 'sweet'
         ? tr('Equilibrio perfetto! Generalizza bene sui dati nuovi.', 'Sweet spot! Great generalization on unseen test data.')
         : ev.verdict === 'under'
           ? (isKnn
@@ -544,27 +608,35 @@ export class CapacityGame {
           : (isKnn
             ? tr('Overfitting! k è troppo piccolo e copia gli errori del training!', 'Overfitting! k is too small and copies training noise!')
             : tr('Overfitting! Troppi tagli: ha memorizzato il rumore del training!', 'Overfitting! Too many splits: it memorized training noise!'));
+      if (isEndless && !ev.pass) {
+        diag += ' ' + tr('Serie azzerata! Prova una nuova sfida.', 'Streak reset! Try a fresh puzzle.');
+      }
       resHTML = `<div class="o-res-top"><span class="o-stars">${st}</span><span>${scoreTxt}</span>${coinSpan}</div><div class="o-res-note">${diag}</div>`;
     }
 
     const last = this.li === CAPACITY_LEVELS.length - 1;
-    const canNext = !last && this.host.isLevelOpen('trees', this.li + 1);
+    const canNext = isEndless ? !!this.tested : (!last && this.host.isLevelOpen('trees', this.li + 1));
+    const nextLbl = isEndless
+      ? tr('Prossima sfida ∞', 'Next puzzle ∞')
+      : (this.li === CAPACITY_LEVELS.length - 2 ? tr('Modalità infinita ∞', 'Infinity Mode ∞') : tr('Avanti', 'Next'));
+    const lockTest = isEndless && !!this.tested;
 
     this.mount.innerHTML =
+      streakBar +
       '<div class="cap-wrap">' +
         `<div class="cap-bar"><span id="cap-train-lbl">${trainBadge}</span><span class="cap-leg"><i class="dot-tr"></i>${tr('Training', 'Train')}${this.tested ? ` · <i class="dot-te"></i>${tr('Test', 'Test')}` : ''}</span></div>` +
         '<div class="cap-canvas-wrap"><canvas id="cap-canvas"></canvas></div>' +
         '<div class="cap-slider-box">' +
           `<div class="cap-slider-head"><span id="cap-sl-lbl">${slLbl}</span></div>` +
-          `<input type="range" class="cap-range" id="cap-range" min="0" max="${slMax}" step="1" value="${slVal}">` +
+          `<input type="range" class="cap-range" id="cap-range" min="0" max="${slMax}" step="1" value="${slVal}" ${lockTest ? 'disabled' : ''}>` +
           `<div class="stk-ends"><span>${leftEnd}</span><span>${rightEnd}</span></div>` +
         '</div>' +
       '</div>' +
       '<div class="s-bottom">' +
         `<div class="o-result">${resHTML}</div>` +
         '<div class="s-actions">' +
-          `<button class="btn olive big" id="cap-test" ${hasModel ? '' : 'disabled'}>${this.tested ? tr('Ritesta', 'Test again') : tr('Testa l\'IA', 'Test AI')}</button>` +
-          `<button class="btn primary big${canNext ? ' ready' : ''}" id="cap-next" ${canNext ? '' : 'disabled'}>${tr('Avanti', 'Next')}</button>` +
+          `<button class="btn olive big" id="cap-test" ${hasModel && !lockTest ? '' : 'disabled'}>${this.tested && !isEndless ? tr('Ritesta', 'Test again') : tr('Testa l\'IA', 'Test AI')}</button>` +
+          `<button class="btn primary big${canNext ? ' ready' : ''}" id="cap-next" ${canNext ? '' : 'disabled'}>${nextLbl}</button>` +
         '</div>' +
       '</div>';
 
@@ -577,12 +649,14 @@ export class CapacityGame {
       this.syncLive();
     });
     this.mount.querySelector('#cap-test')?.addEventListener('click', () => this.runTest());
-    this.mount.querySelector('#cap-next')?.addEventListener('click', () => { if (this.li + 1 < CAPACITY_LEVELS.length) this.host.load(this.li + 1); });
+    this.mount.querySelector('#cap-next')?.addEventListener('click', () => {
+      if (isEndless) this.load(this.li, true);
+      else if (this.li + 1 < CAPACITY_LEVELS.length) this.host.load(this.li + 1);
+    });
 
     this.draw(curEv);
   }
 
-  // Smooth live updates while dragging slider without tearing down DOM or losing thumb focus!
   syncLive() {
     const lv = this.lv;
     const isKnn = lv.mode === 'knn';
@@ -591,8 +665,8 @@ export class CapacityGame {
     const curEv = hasModel ? evaluateCapacity(lv, this.data, this.cap) : null;
 
     let badge = title;
-    if (hasModel) badge = isKnn ? `${title} · k = ${this.cap}` : `${title} · ${this.cap} ${this.cap === 1 ? tr('dom.', 'split') : tr('dom.', 'splits')}`;
-    this.host.updateHeader(this.li, CAPACITY_LEVELS.length, badge);
+    if (hasModel) badge = isKnn ? `${title} · k = ${this.cap}` : `${title} · ${this.cap} ${this.cap === 1 ? tr('taglio', 'split') : tr('tagli', 'splits')}`;
+    this.host.updateHeader(this.li, CAPACITY_LEVELS.length, badge, !!lv.endless);
 
     const trEl = this.mount.querySelector('#cap-train-lbl');
     if (trEl) {
@@ -617,9 +691,20 @@ export class CapacityGame {
 
   runTest() {
     if (this.cap <= 0) return;
+    if (this.lv.endless && this.tested) return;
     const ev = evaluateCapacity(this.lv, this.data, this.cap);
     let earned = 0;
-    if (ev.pass) earned = this.host.recordPass('trees', this.lv.id, ev.stars, ev.stars === 3 ? 8 : 6);
+    if (this.lv.endless) {
+      if (ev.pass) {
+        this.streak += 1;
+        earned = streakPay(this.streak);
+        this.host.recordEndlessWin(earned);
+      } else {
+        this.streak = 0;
+      }
+    } else if (ev.pass) {
+      earned = this.host.recordPass('trees', this.lv.id, ev.stars, ev.stars === 3 ? 8 : 6);
+    }
     this.tested = { ...ev, earned };
     this.render();
   }
@@ -635,7 +720,6 @@ export class CapacityGame {
     const sy = (y) => padT + (1 - y) * ph;
 
     if (this.lv.mode === 'reg') {
-      // Grid & axes
       ctx.strokeStyle = '#e5ddce'; ctx.lineWidth = 1;
       for (let g = 0; g <= 4; g++) {
         const y = padT + (g / 4) * ph;
@@ -644,7 +728,6 @@ export class CapacityGame {
       ctx.strokeStyle = '#6f7f84'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + ph); ctx.lineTo(w - padR, padT + ph); ctx.stroke();
 
-      // Test points & residual error sticks (after Test AI!)
       if (this.tested && ev) {
         for (const p of this.data.test) {
           const px = sx(p.x), py = sy(p.y), predY = sy(ev.model.predict(p.x));
@@ -654,30 +737,23 @@ export class CapacityGame {
           ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2); ctx.fill();
         }
       }
-
-      // Training points (brown dots)
       for (const p of this.data.train) {
         ctx.fillStyle = '#5B3A29';
         ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), 3.7, 0, Math.PI * 2); ctx.fill();
       }
-
-      // Crisp orange step-function curve ONLY once slider >= 1!
       if (ev) {
         ctx.strokeStyle = '#e05a2b'; ctx.lineWidth = 2.6;
         ctx.beginPath();
         ev.model.leaves.forEach((lf, idx) => {
           const x0 = sx(lf.lo), x1 = sx(lf.hi), y = sy(lf.mean);
-          if (idx === 0) ctx.moveTo(x0, y);
-          else ctx.lineTo(x0, y);
+          if (idx === 0) ctx.moveTo(x0, y); else ctx.lineTo(x0, y);
           ctx.lineTo(x1, y);
         });
         ctx.stroke();
       }
-
       ctx.fillStyle = '#5B3A29'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(tr('Diametro / Input →', 'Input feature →'), padL + pw / 2, h - 5);
     } else if (this.lv.mode === 'cls') {
-      // Shaded 2D Decision Tree regions ONLY once slider >= 1!
       if (ev) {
         for (const b of ev.model.boxes) {
           const rx = sx(b.x0), ry = sy(b.y1), rw = (b.x1 - b.x0) * pw, rh = (b.y1 - b.y0) * ph;
@@ -690,22 +766,15 @@ export class CapacityGame {
         ctx.strokeStyle = '#c8bfb0'; ctx.lineWidth = 1.2;
         ctx.strokeRect(padL, padT, pw, ph);
       }
-
-      // Test dots (small diamonds after Test AI!)
       if (this.tested && ev) {
         for (const p of this.data.test) {
           const ok = ev.model.predict(p.x, p.y) === p.c;
           const px = sx(p.x), py = sy(p.y);
           ctx.fillStyle = p.c === 1 ? '#2e7d32' : '#c93f32';
           ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
-          if (!ok) {
-            ctx.strokeStyle = '#22313a'; ctx.lineWidth = 1.5;
-            ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
-          }
+          if (!ok) { ctx.strokeStyle = '#22313a'; ctx.lineWidth = 1.5; ctx.strokeRect(px - 4.5, py - 4.5, 9, 9); }
         }
       }
-
-      // Training points (outlined circles)
       for (const p of this.data.train) {
         ctx.fillStyle = p.c === 1 ? '#4ca362' : '#d95338';
         ctx.strokeStyle = '#fbf7ef'; ctx.lineWidth = 1.5;
@@ -714,7 +783,6 @@ export class CapacityGame {
       ctx.fillStyle = '#5B3A29'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(tr('Regioni albero di decisione (2D)', 'Decision Tree Regions (2D)'), padL + pw / 2, h - 5);
     } else {
-      // mode === 'knn' (Mushroom k-NN!)
       if (ev) {
         const step = 6;
         for (let py = 0; py < ph; py += step) {
@@ -727,21 +795,15 @@ export class CapacityGame {
       }
       ctx.strokeStyle = '#6f7f84'; ctx.lineWidth = 1.4;
       ctx.strokeRect(padL, padT, pw, ph);
-
-      // Test mushrooms (revealed after Test AI!)
       if (this.tested && ev) {
         for (const p of this.data.test) {
           const ok = ev.model.predict(p.x, p.y) === p.c;
           const px = sx(p.x), py = sy(p.y);
           ctx.fillStyle = p.c === 1 ? '#4e7a34' : '#c93f32';
           ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
-          if (!ok) {
-            ctx.strokeStyle = '#22313a'; ctx.lineWidth = 1.4;
-            ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
-          }
+          if (!ok) { ctx.strokeStyle = '#22313a'; ctx.lineWidth = 1.4; ctx.strokeRect(px - 4.5, py - 4.5, 9, 9); }
         }
       }
-      // Training mushrooms (pixel mushroom sprites!)
       for (const p of this.data.train) drawMushroom(ctx, sx(p.x), sy(p.y), p.c === 1, false);
       ctx.fillStyle = '#5B3A29'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(tr('Funghi (marrone = buono, rosso = velenoso)', 'Mushrooms (brown = edible, red = toxic)'), padL + pw / 2, h - 5);

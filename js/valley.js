@@ -114,9 +114,44 @@ export const VALLEY_ITEMS = [
     desc: 'Una stazione orbitale dorata che proietta un\'aurora sui raccolti!',
     x: 88, y: 28,
   },
+
+  // ---- Tier 6: Special Station Milestones (unlocked to buy after finishing each station!) ----
+  {
+    id: 'statua_piazza', name: 'Fontana della Piazza', cost: 1200, tier: 'Speciale', requiresStation: 'quiz',
+    desc: 'Sbloccata completando La piazza! Una fontana in pietra con zampilli scintillanti.',
+    x: 92, y: 224,
+  },
+  {
+    id: 'bilancia_oro', name: 'Silo dorato', cost: 1600, tier: 'Speciale', requiresStation: 'weigh',
+    desc: 'Sbloccato dopo La pesatura! Un silo dorato splendente con banderuola rotante.',
+    x: 52, y: 312,
+  },
+  {
+    id: 'mulino_smist', name: 'Mulino ad acqua', cost: 2100, tier: 'Speciale', requiresStation: 'sort',
+    desc: 'Sbloccato completando Lo smistamento! Una ruota ad acqua gira lungo il torrente.',
+    x: 118, y: 356,
+  },
+  {
+    id: 'mongolfiera', name: 'Mongolfiera delle nuvole', cost: 2600, tier: 'Speciale', requiresStation: 'lab',
+    desc: 'Sbloccata completando Il campionamento! Una mongolfiera colorata vola sulle nuvole.',
+    x: 68, y: 112,
+  },
+  {
+    id: 'torre_robot', name: 'Faro del pastore', cost: 3200, tier: 'Speciale', requiresStation: 'herd',
+    desc: 'Sbloccato completando L\'addestramento! Una torre in pietra con faro dorato che veglia sul gregge.',
+    x: 34, y: 256,
+  },
+  {
+    id: 'osservatorio', name: 'Osservatorio alpino', cost: 4200, tier: 'Speciale', requiresStation: 'forest',
+    desc: 'Sbloccato completando La taratura! Una cupola in ottone sulle vette per studiare il cielo.',
+    x: 204, y: 158,
+  },
 ];
 
 export const VALLEY_IDS = new Set(VALLEY_ITEMS.map((it) => it.id));
+export const STATION_MONUMENTS = Object.fromEntries(
+  VALLEY_ITEMS.filter((it) => it.requiresStation).map((it) => [it.requiresStation, it]),
+);
 
 const INK = '#22313a';
 
@@ -874,6 +909,131 @@ export function drawValleyItem(ctx, id, cx, cy, t = 0, night = false, preview = 
       break;
     }
 
+    // ---- Special Station Milestones ----
+    case 'statua_piazza': {
+      shadow(cx, cy + 10, 14, 4, 0.24);
+      // Stone fountain basin & sparkling water!
+      px(cx - 13, cy + 2, 26, 8, INK);
+      px(cx - 12, cy + 3, 24, 6, '#b8c2c6');
+      px(cx - 11, cy + 2, 22, 3, '#5ca8e0');
+      px(cx - 4, cy - 10, 8, 13, INK);
+      px(cx - 3, cy - 9, 6, 11, '#d6dee2');
+      px(cx - 7, cy - 5, 14, 3, '#b8c2c6');
+      // Animated water arcs
+      const sp = (t * 3) % 1;
+      for (const s of [-1, 1]) {
+        px(cx + s * (3 + sp * 6), cy - 11 + sp * 11, 2, 2, '#9ce8ff');
+        px(cx + s * (2 + ((sp + 0.5) % 1) * 7), cy - 11 + ((sp + 0.5) % 1) * 11, 2, 2, '#ffffff');
+      }
+      px(cx - 1, cy - 14 - Math.round(Math.sin(t * 8)), 2, 4, '#9ce8ff');
+      break;
+    }
+
+    case 'bilancia_oro': {
+      shadow(cx, cy + 12, 11, 3.5, 0.26);
+      // Gleaming golden grain silo with dome & spinning weathervane
+      px(cx - 9, cy - 12, 18, 24, INK);
+      px(cx - 8, cy - 11, 16, 22, '#e6b23c');
+      px(cx - 6, cy - 11, 5, 22, '#ffe88c');
+      px(cx + 4, cy - 11, 4, 22, '#b88220');
+      px(cx - 8, cy - 3, 16, 2, '#a37118');
+      px(cx - 8, cy + 4, 16, 2, '#a37118');
+      // Dome roof
+      px(cx - 7, cy - 16, 14, 5, INK);
+      px(cx - 6, cy - 15, 12, 4, '#f5ca63');
+      px(cx - 4, cy - 18, 8, 3, '#fff0a8');
+      // Spinning weathervane
+      const vw = Math.max(2, Math.round(Math.abs(Math.cos(t * 2.5)) * 8));
+      px(cx, cy - 23, 1, 6, INK);
+      px(cx - vw / 2, cy - 22, vw, 2, '#d94832');
+      break;
+    }
+
+    case 'mulino_smist': {
+      shadow(cx, cy + 11, 15, 4, 0.24);
+      // Timber alpine watermill + animated rotating paddle wheel
+      px(cx - 12, cy - 10, 18, 20, INK);
+      px(cx - 11, cy - 9, 16, 18, '#c99b68');
+      px(cx - 14, cy - 15, 22, 6, INK);
+      px(cx - 13, cy - 14, 20, 4, '#8f3f2e');
+      px(cx - 6, cy - 4, 6, 6, night ? '#fce07c' : '#85c4e2');
+      // Rotating wheel on right side
+      const wx = cx + 9, wy = cy + 3;
+      px(wx - 6, wy - 6, 12, 12, INK);
+      px(wx - 5, wy - 5, 10, 10, '#6b472b');
+      const ang = t * 2.4;
+      for (let i = 0; i < 4; i++) {
+        const a = ang + (i * Math.PI) / 2;
+        px(wx + Math.cos(a) * 5 - 1, wy + Math.sin(a) * 5 - 1, 3, 3, '#e5b869');
+      }
+      px(wx - 6, wy + 5, 13, 3, '#5ca8e0');
+      break;
+    }
+
+    case 'mongolfiera': {
+      const bob = Math.sin(t * 1.5) * (preview ? 2 : 5);
+      const drift = preview ? 0 : Math.cos(t * 0.45) * 14;
+      const bx = cx + drift, by = cy + bob;
+      // Colorful striped hot-air balloon!
+      px(bx - 10, by - 16, 20, 16, INK);
+      px(bx - 8, by - 19, 16, 21, INK);
+      px(bx - 9, by - 15, 18, 14, '#e04838');
+      px(bx - 7, by - 18, 14, 19, '#e04838');
+      px(bx - 4, by - 18, 8, 19, '#f5ca63');
+      px(bx - 1, by - 18, 2, 19, '#4c9ec4');
+      // Ropes + wicker basket + little burner flame
+      px(bx - 3, by + 2, 1, 5, '#5c3c24');
+      px(bx + 2, by + 2, 1, 5, '#5c3c24');
+      if (Math.sin(t * 5) > 0.2) px(bx - 1, by + 2, 2, 2, '#fff08a');
+      px(bx - 4, by + 6, 8, 6, INK);
+      px(bx - 3, by + 7, 6, 4, '#b88246');
+      break;
+    }
+
+    case 'torre_robot': {
+      shadow(cx, cy + 12, 10, 3.5, 0.26);
+      // Rotating golden searchlight cone from top!
+      const sweep = Math.sin(t * 1.6) * 20;
+      ctx.fillStyle = night ? 'rgba(255, 232, 120, 0.34)' : 'rgba(255, 232, 120, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 17);
+      ctx.lineTo(cx + sweep - 12, cy + 12);
+      ctx.lineTo(cx + sweep + 12, cy + 12);
+      ctx.closePath();
+      ctx.fill();
+      // Stone watchtower + lantern cupola
+      px(cx - 6, cy - 14, 12, 26, INK);
+      px(cx - 5, cy - 13, 10, 24, '#9aa7b0');
+      px(cx - 5, cy - 13, 4, 24, '#c2cdd4');
+      px(cx - 7, cy - 20, 14, 7, INK);
+      px(cx - 5, cy - 19, 10, 5, '#ffe678');
+      px(cx - 8, cy - 23, 16, 4, '#7a3326');
+      break;
+    }
+
+    case 'osservatorio': {
+      shadow(cx, cy + 10, 14, 4, 0.26);
+      // Shimmering starlight beam up into the sky!
+      const pulse = 0.20 + 0.12 * Math.sin(t * 3);
+      ctx.fillStyle = `rgba(140, 225, 255, ${pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(cx + 3, cy - 14);
+      ctx.lineTo(cx + 16, cy - 34);
+      ctx.lineTo(cx + 24, cy - 28);
+      ctx.closePath();
+      ctx.fill();
+      // Stone cylindrical base + gleaming brass dome + telescope barrel!
+      px(cx - 12, cy - 4, 24, 14, INK);
+      px(cx - 11, cy - 3, 22, 12, '#d8d2c5');
+      px(cx - 3, cy + 2, 6, 7, '#5c3c24');
+      px(cx - 11, cy - 15, 22, 12, INK);
+      px(cx - 10, cy - 14, 20, 10, '#d8a443');
+      px(cx - 7, cy - 17, 14, 4, '#f5ca63');
+      px(cx + 2, cy - 17, 9, 4, INK);
+      px(cx + 3, cy - 16, 7, 2, '#9ce8ff');
+      break;
+    }
+
     default:
       break;
   }
@@ -890,8 +1050,8 @@ export function drawValleyPreview(canvas, id, t = 0) {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, W, H);
-  const sky = id === 'dirigibile' || id === 'satellite' || id === 'drone' || id === 'sciame_droni';
-  const river = id === 'anatre';
+  const sky = id === 'dirigibile' || id === 'satellite' || id === 'drone' || id === 'sciame_droni' || id === 'mongolfiera';
+  const river = id === 'anatre' || id === 'mulino_smist';
   ctx.fillStyle = sky ? '#86bdd9' : river ? '#4e8bc4' : '#79b35d';
   ctx.fillRect(0, 0, W, H);
   // Subtle horizon/ground accent inside preview
@@ -899,7 +1059,7 @@ export function drawValleyPreview(canvas, id, t = 0) {
     ctx.fillStyle = '#689e4e';
     ctx.fillRect(0, H - 14, W, 14);
   }
-  const cyOff = sky ? -2 : id === 'eolico' ? 2 : id === 'lanterne' ? 8 : 3;
+  const cyOff = sky ? 1 : id === 'eolico' || id === 'bilancia_oro' || id === 'torre_robot' ? 4 : id === 'lanterne' ? 8 : 3;
   drawValleyItem(ctx, id, Math.round(W / 2), Math.round(H / 2) + cyOff, t, false, true);
 }
 

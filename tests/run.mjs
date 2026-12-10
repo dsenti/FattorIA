@@ -15,18 +15,19 @@ import { truckSpec, PIPE_COLOUR } from '../js/sorting/trucks.js';
 import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, sanitizeQuiz, defaultFlock, sanitizeFlock, defaultForest, sanitizeForest } from '../js/storage.js';
 import { ORCHARD_LEVELS, makeEndlessLevel } from '../js/orchard/levels.js';
 import * as O from '../js/orchard/model.js';
-import { SCOUT_LEVELS, rotZone, makeScoutTest, evaluateScout } from '../js/orchard/scout.js';
+import { SCOUT_LEVELS, rotZone, makeScoutTest, evaluateScout, makeEndlessScoutLevel, scoutStreakPay } from '../js/orchard/scout.js';
 import { BIAS_LEVELS, minCardsFor, evaluateBias } from '../js/herd/bias.js';
 import { RL_LEVELS, createAgent, trainEpisodes, runGreedyPolicy } from '../js/herd/rl.js';
-import { STAKES_LEVELS, evaluateStakes } from '../js/herd/stakes.js';
+import { STAKES_LEVELS, STAKES_ROUNDS, drawStakesRound, evaluateStakes } from '../js/herd/stakes.js';
+import { HERD_OPTION_IDS } from '../js/herd/levels.js';
 import { ANOMALY_LEVELS, makeFlock, evaluateAnomaly } from '../js/herd/anomaly.js';
 import { CARDS, ROUNDS, CHOICES, VILLAGERS } from '../js/quiz/cards.js';
 import * as Q from '../js/quiz/model.js';
-import { flockComplete } from '../js/forest/flock.js';
+import { flockComplete, FLOCK_OPTION_IDS } from '../js/forest/flock.js';
 import { SENSOR_LEVELS, evaluateSensors } from '../js/forest/sensors.js';
-import { CAPACITY_LEVELS, KNN_K_VALUES, evaluateCapacity } from '../js/forest/capacity.js';
+import { CAPACITY_LEVELS, KNN_K_VALUES, evaluateCapacity, makeEndlessTreeLevel, streakPay } from '../js/forest/capacity.js';
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
-import { VALLEY_ITEMS } from '../js/valley.js';
+import { VALLEY_ITEMS, STATION_MONUMENTS } from '../js/valley.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
   registerAccount, loginAccount, syncAccount, fetchRanking,
@@ -687,9 +688,14 @@ test('frutteto: line + circle evaluation, handles, stars, multi-option lab saves
   assert.equal(cEv.score, 1);
   assert.ok(O.lineHandles({ type: 'line', x1: 0.4, y1: 0.5, x2: 0.6, y2: 0.5 }).length === 2);
 
-  // Station 4 Tab 2: Foggy Orchard (10 levels, active sampling + rotation on restart + unlimited fences)
-  assert.equal(SCOUT_LEVELS.length, 10);
-  assert.equal(new Set(SCOUT_LEVELS.map((l) => l.id)).size, 10);
+  // Station 4 Tab 2: Foggy Orchard (10 levels + Infinity Mode, active sampling + rotation + exponential streak pay)
+  assert.equal(SCOUT_LEVELS.length, 11);
+  assert.equal(new Set(SCOUT_LEVELS.map((l) => l.id)).size, 11);
+  assert.ok(SCOUT_LEVELS[SCOUT_LEVELS.length - 1].endless, 'last Foggy Orchard entry is Infinity Mode');
+  assert.equal(scoutStreakPay(1), 5);
+  assert.equal(scoutStreakPay(2), 10);
+  assert.equal(scoutStreakPay(5), 80);
+  assert.ok(makeEndlessScoutLevel(1).endless, 'procedural endless Foggy Orchard generator works');
   assert.notEqual(rotZone(SCOUT_LEVELS[0], 0.2, 0.2, 0), rotZone(SCOUT_LEVELS[0], 0.2, 0.2, 2), 'rotZone rotates ground truth on restart');
   for (let i = 0; i < SCOUT_LEVELS.length; i++) {
     const lv = SCOUT_LEVELS[i];
@@ -829,9 +835,14 @@ test('pascolo tab 1 (RL robot pastore): 9 levels, no curiosity/signposts, Level 
   }
 });
 
-test('pascolo tab 2 (Illustrated Stakes & Loss): 12 animated farm scenarios with heavy/light loss swap', () => {
+test('training tab 1 (Illustrated Stakes & Loss): comes before RL, 3 randomized rounds of 4/4 from 12 scenarios', () => {
+  assert.deepEqual(HERD_OPTION_IDS, ['stakes', 'rl'], 'Stakes & Loss comes before Sheepdog RL');
+  assert.equal(STAKES_ROUNDS.length, 3);
   assert.equal(STAKES_LEVELS.length, 12);
   assert.equal(new Set(STAKES_LEVELS.map((l) => l.id)).size, 12);
+  const rd0 = drawStakesRound(0, 42);
+  assert.equal(rd0.length, 4);
+  assert.equal(new Set(rd0.map((c) => c.id)).size, 4, '4 distinct scenarios in a round');
   for (const lv of STAKES_LEVELS) {
     assert.ok(lv.answer === 'A' || lv.answer === 'B', `${lv.id}: valid answer`);
     assert.ok(lv.heavy < lv.light, `${lv.id}: heavy loss more negative than light`);
@@ -842,24 +853,13 @@ test('pascolo tab 2 (Illustrated Stakes & Loss): 12 animated farm scenarios with
   }
 });
 
-// ------------------------------------------------------------------ Station 6: Data, Outliers & Features (2 tabs)
-test('la radura (2 tabs — Mystery Flock & Sensor Detective): all levels solvable, counts hidden on Sensors Lv 3-8', () => {
+// ------------------------------------------------------------------ Station 6: Data Cleaning (Sensors first, then Mystery Flock)
+test('data cleaning (2 tabs — Sensors first, then Mystery Flock): all levels solvable, counts hidden on Sensors Lv 3-8', () => {
+  assert.deepEqual(FLOCK_OPTION_IDS, ['sensors', 'flock'], 'Sensors comes before Flock');
   assert.equal(ANOMALY_LEVELS.length, 9);
   assert.equal(new Set(ANOMALY_LEVELS.map((l) => l.id)).size, 9);
   const st = defaultFlock();
-  assert.equal(flockComplete(st), false, 'incomplete flock does not unlock forest');
-  for (let i = 0; i < ANOMALY_LEVELS.length; i++) {
-    const lv = ANOMALY_LEVELS[i];
-    const items = makeFlock(lv, i + 1);
-    const [ax, ay] = lv.signal;
-    const flags = lv.k > 0 ? lv.groups.map((g) => ({ x: g.c[ax], y: g.c[ay] })) : [];
-    const marked = new Set(items.filter((it) => it.anomaly).map((it) => it.id));
-    const res = evaluateAnomaly(lv, items, ax, ay, flags, marked);
-    assert.ok(res.pass, `${lv.id}: acc=${res.clusterAcc}, anom=${res.anomFound}/${lv.anomaliesCount}`);
-    st.options.flock.passed.push(lv.id);
-  }
-  assert.equal(flockComplete(st), true, 'completing all 9 flock levels unlocks forest');
-
+  assert.equal(flockComplete(st), false, 'incomplete station');
   assert.equal(SENSOR_LEVELS.length, 8);
   assert.equal(new Set(SENSOR_LEVELS.map((l) => l.id)).size, 8);
   SENSOR_LEVELS.forEach((lv, i) => {
@@ -872,28 +872,52 @@ test('la radura (2 tabs — Mystery Flock & Sensor Detective): all levels solvab
     if (i >= 2) {
       assert.ok(!/\b[12]\b/.test(lv.story) && !/\b[12]\b/.test(lv.storyEn), `${lv.id}: levels 3-8 must not leak bad counts`);
     }
+    st.options.sensors.passed.push(lv.id);
   });
+  for (let i = 0; i < ANOMALY_LEVELS.length; i++) {
+    const lv = ANOMALY_LEVELS[i];
+    const items = makeFlock(lv, i + 1);
+    const [ax, ay] = lv.signal;
+    const flags = lv.k > 0 ? lv.groups.map((g) => ({ x: g.c[ax], y: g.c[ay] })) : [];
+    const marked = new Set(items.filter((it) => it.anomaly).map((it) => it.id));
+    const res = evaluateAnomaly(lv, items, ax, ay, flags, marked);
+    assert.ok(res.pass, `${lv.id}: acc=${res.clusterAcc}, anom=${res.anomFound}/${lv.anomaliesCount}`);
+    st.options.flock.passed.push(lv.id);
+  }
+  assert.equal(flockComplete(st), true, 'completing both Sensors and Flock completes Data Cleaning');
 });
 
-// ------------------------------------------------------------------ Station 7: Unified Capacity & Overfitting (8 Tree Slider + 5 Sharp Mushroom k-NN)
-test('il bosco (13 unified levels — Tree Capacity slider & sharp Mushroom k-NN): Forest Berries 8 vs 16 differ, k-NN has sharp 1-2 k sweet spots', () => {
-  assert.equal(CAPACITY_LEVELS.length, 13);
-  assert.equal(new Set(CAPACITY_LEVELS.map((l) => l.id)).size, 13);
+// ------------------------------------------------------------------ Station 7: Model Tuning (5 Systematic k-NN FIRST + 8 Tree Splits + Infinity Mode)
+test('model tuning (5 systematic k-NN first + 8 tree splits + Tree Infinity Mode): exponential streak pay & clear sweet spots', () => {
+  assert.equal(CAPACITY_LEVELS.length, 14);
+  assert.equal(new Set(CAPACITY_LEVELS.map((l) => l.id)).size, 14);
+  for (let i = 0; i < 5; i++) assert.equal(CAPACITY_LEVELS[i].mode, 'knn', `Level ${i + 1} must be Mushroom k-NN`);
+  for (let i = 5; i < 13; i++) assert.ok(CAPACITY_LEVELS[i].mode === 'reg' || CAPACITY_LEVELS[i].mode === 'cls', `Level ${i + 1} must be Tree Splits`);
+  assert.ok(CAPACITY_LEVELS[13].endless, 'Level 14 is Infinity Mode');
+  assert.equal(streakPay(1), 5);
+  assert.equal(streakPay(4), 40);
+  assert.equal(streakPay(8), 640);
+  // Endless generator ONLY produces 1D reg or 2D cls tree splits (NEVER k-NN!)
+  for (let r = 1; r <= 12; r++) {
+    const gen = makeEndlessTreeLevel(r);
+    assert.ok(gen.lv.mode === 'reg' || gen.lv.mode === 'cls', `Infinity #${r} must be reg/cls, not knn`);
+  }
+
   const mkR = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
-  // Forest Berries (cp_2d_linea): 8 splits and 16 splits must produce distinct trees (9 vs 17 boxes)!
+  // Forest Berries (cp_2d_linea): 8 splits and 16 splits must produce distinct trees!
   const fbIdx = CAPACITY_LEVELS.findIndex((l) => l.id === 'cp_2d_linea');
   const fbData = CAPACITY_LEVELS[fbIdx].gen(mkR((fbIdx + 1) * 4099 + 17));
   const fb8 = evaluateCapacity(CAPACITY_LEVELS[fbIdx], fbData, 8);
   const fb16 = evaluateCapacity(CAPACITY_LEVELS[fbIdx], fbData, 16);
   assert.ok(fb16.model.boxes.length > fb8.model.boxes.length, `cp_2d_linea: 16 splits (${fb16.model.boxes.length}) must split further than 8 (${fb8.model.boxes.length})`);
 
-  for (let i = 0; i < CAPACITY_LEVELS.length; i++) {
+  for (let i = 0; i < 13; i++) {
     const lv = CAPACITY_LEVELS[i];
     const data = lv.gen(mkR((i + 1) * 4099 + 17));
     if (lv.mode === 'knn') {
       const passingKs = KNN_K_VALUES.filter((k) => evaluateCapacity(lv, data, k).pass);
-      assert.ok(passingKs.length >= 1 && passingKs.length <= 2, `${lv.id}: expected sharp 1-2 passing ks out of 8, got [${passingKs}]`);
+      assert.ok(passingKs.length >= 1 && passingKs.length <= 3, `${lv.id}: expected 1-3 clear passing ks out of 8, got [${passingKs}]`);
     } else {
       const caps = Array.from({ length: lv.maxCap }, (_, k) => k + 1);
       const results = caps.map((c) => evaluateCapacity(lv, data, c));
@@ -929,12 +953,12 @@ test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4
   assert.deepEqual(migrated.sort.solved, ['rosse-verdi', 'mele-patate'], 'sorting progress untouched');
   assert.deepEqual(migrated.sort.sensors, ['naso'], 'sorting sensors untouched');
 
-  // Removed greenhouse option cleanly falls back to 'rl'
+  // Removed greenhouse option cleanly falls back to first option ('stakes')
   const h = sanitizeHerd({
-    levelsVersion: 3, unlocked: true, option: 'greenhouse',
+    levelsVersion: 4, unlocked: true, option: 'greenhouse',
     options: { rl: { passed: ['r_prato', 'nope'], stars: { r_prato: 5 }, current: 'r_fango' } },
   });
-  assert.equal(h.option, 'rl');
+  assert.equal(h.option, 'stakes');
   assert.deepEqual(h.options.rl.passed, ['r_prato']);
   assert.equal(h.options.rl.stars.r_prato, 3);
 
@@ -949,7 +973,7 @@ test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4
 
   // Unified forest sanitizes cleanly
   const f = sanitizeForest({
-    levelsVersion: 3, unlocked: true, option: 'trees',
+    levelsVersion: 4, unlocked: true, option: 'trees',
     options: { trees: { passed: ['cp_mele_scalini', 'nope'], stars: { cp_mele_scalini: 3 }, current: 'cp_knn_rumore' } },
   });
   assert.equal(f.unlocked, true);
@@ -1020,7 +1044,7 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
     }
   }
   const html = read('index.html');
-  for (const [id, end] of [['screen-lab', 'PASTURE'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'LA RADURA'], ['screen-flock', 'IL BOSCO'], ['screen-forest', 'SHEETS AND MODALS']]) {
+  for (const [id, end] of [['screen-lab', 'TRAINING'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'DATA CLEANING'], ['screen-flock', 'MODEL TUNING'], ['screen-forest', 'SHEETS AND MODALS']]) {
     const part = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf(end)).replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g, '');
     assert.ok(part.length > 100 && !emoji.test(part), `${id} HTML has no emoji`);
   }
@@ -1032,16 +1056,22 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
   }
 });
 
-test('la mia valle + lecture passcodes: 20 escalating valley items, valid keys/codes, and clean save sanitization', () => {
-  assert.equal(VALLEY_ITEMS.length, 20, '20 valley items');
-  assert.equal(new Set(VALLEY_ITEMS.map((i) => i.id)).size, 20, 'unique valley ids');
-  assert.ok(VALLEY_ITEMS[0].cost <= 25, 'first item affordable early');
-  assert.ok(VALLEY_ITEMS[VALLEY_ITEMS.length - 1].cost >= 10000, 'top item super fancy & practically unaffordable');
+test('la mia valle + lecture passcodes: 20 escalating valley items + 6 special station monuments, valid keys/codes, and clean save sanitization', () => {
+  assert.equal(VALLEY_ITEMS.length, 26, '20 standard + 6 special station valley items');
+  assert.equal(new Set(VALLEY_ITEMS.map((i) => i.id)).size, 26, 'unique valley ids');
+  const regular = VALLEY_ITEMS.filter((it) => !it.requiresStation);
+  const special = VALLEY_ITEMS.filter((it) => it.requiresStation);
+  assert.equal(regular.length, 20);
+  assert.equal(special.length, 6);
+  assert.ok(STATION_MONUMENTS.quiz && STATION_MONUMENTS.weigh && STATION_MONUMENTS.sort && STATION_MONUMENTS.lab && STATION_MONUMENTS.herd && STATION_MONUMENTS.forest, 'special monuments cover stations');
+  assert.ok(regular[0].cost <= 25, 'first item affordable early');
+  assert.ok(regular[regular.length - 1].cost >= 10000, 'top item super fancy & practically unaffordable');
   for (let i = 0; i < VALLEY_ITEMS.length; i++) {
     const it = VALLEY_ITEMS[i];
     assert.ok(it.x > 0 && it.x < 260 && it.y > 0 && it.y < 467, `${it.id} inside 260x467 map`);
-    if (i > 0) assert.ok(it.cost > VALLEY_ITEMS[i - 1].cost, `${it.id} cost strictly increases`);
   }
+  for (let i = 1; i < regular.length; i++) assert.ok(regular[i].cost > regular[i - 1].cost, `${regular[i].id} cost strictly increases`);
+  for (let i = 1; i < special.length; i++) assert.ok(special[i].cost > special[i - 1].cost, `${special[i].id} special cost increases`);
   assert.equal(CONFIG.COURSE_ORDER[0], 'quiz', 'course starts with La piazza (AI or not AI)');
   for (const id of CONFIG.COURSE_ORDER.slice(1)) {
     const code = CONFIG.LECTURE_CODES[id];
@@ -1058,11 +1088,11 @@ test('la mia valle + lecture passcodes: 20 escalating valley items, valid keys/c
     ...base,
     weighUnlocked: true,
     keys: ['weigh', 'sort', 'bogus', 'weigh'],
-    valley: ['girasoli', 'drone', 'nonexistent', 'satellite', 'girasoli'],
+    valley: ['girasoli', 'drone', 'nonexistent', 'satellite', 'mongolfiera', 'girasoli'],
   });
   assert.equal(cleaned.weighUnlocked, true);
   assert.deepEqual(cleaned.keys, ['weigh', 'sort']);
-  assert.deepEqual(cleaned.valley, ['girasoli', 'drone', 'satellite']);
+  assert.deepEqual(cleaned.valley, ['girasoli', 'drone', 'satellite', 'mongolfiera']);
 });
 
 test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarned sorting, and admin edits', async () => {

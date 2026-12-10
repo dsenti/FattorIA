@@ -19,12 +19,12 @@ const COIN_SVG =
   '</svg>';
 
 const LECTURE_STATIONS = [
-  { id: 'weigh',  lecture: 2, title: 'La pesatura',    titleEn: 'Weighing',     note: 'Regressione lineare · si sblocca anche completando La piazza', noteEn: 'Linear regression · also unlocks by completing The Square' },
-  { id: 'sort',   lecture: 3, title: 'Lo smistamento', titleEn: 'Sorting',      note: 'Alberi decisionali e sensori',                                 noteEn: 'Decision trees & sensors' },
-  { id: 'lab',    lecture: 4, title: 'Il frutteto',    titleEn: 'The Orchard',  note: 'Confini di decisione e overfitting',                           noteEn: 'Decision boundaries & overfitting' },
-  { id: 'herd',   lecture: 5, title: 'Il pascolo',     titleEn: 'The Pasture',  note: 'Dataset bilanciati e robot pastore (RL)',                      noteEn: 'Balanced datasets & sheepdog robot (RL)' },
-  { id: 'flock',  lecture: 6, title: 'La radura',      titleEn: 'The Clearing', note: 'Assi, gruppi e anomalie nel gregge',                           noteEn: 'Feature axes, clusters & outliers' },
-  { id: 'forest', lecture: 7, title: 'Il bosco',       titleEn: 'The Woods',    note: 'Classificazione k-NN dei funghi',                              noteEn: 'k-NN mushroom classification' },
+  { id: 'weigh',  lecture: 2, title: 'La pesatura',      titleEn: 'Weighing',      note: 'Regressione lineare · si sblocca anche completando La piazza', noteEn: 'Linear regression · also unlocks by completing The Square' },
+  { id: 'sort',   lecture: 3, title: 'Lo smistamento',   titleEn: 'Sorting',       note: 'Alberi decisionali e sensori',                                 noteEn: 'Decision trees & sensors' },
+  { id: 'lab',    lecture: 4, title: 'Il campionamento', titleEn: 'Sampling',      note: 'Training/test, campionamento tra le nuvole e recinti',         noteEn: 'Train/test sets, cloud sampling & fences' },
+  { id: 'herd',   lecture: 5, title: 'L\'addestramento', titleEn: 'Training',      note: 'Funzioni di perdita (4/4) e robot pastore (RL)',               noteEn: 'Asymmetric loss (4/4) & sheepdog robot (RL)' },
+  { id: 'flock',  lecture: 6, title: 'La pulizia dati',  titleEn: 'Data Cleaning', note: 'Sensori rotti, canali inutili, gruppi e intrusi',              noteEn: 'Broken sensors, noise channels, clusters & outliers' },
+  { id: 'forest', lecture: 7, title: 'La taratura',      titleEn: 'Model Tuning',  note: 'Funghi k-NN, tagli degli alberi, overfitting e modalità ∞',    noteEn: 'Mushroom k-NN, tree splits, overfitting & ∞ mode' },
 ];
 
 const $ = (sel) => document.querySelector(sel);

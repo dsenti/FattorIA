@@ -1,6 +1,6 @@
-// Station 5: Il pascolo — Loss Functions (2 tabs):
-//   1. Robot pastore / Sheepdog Robot (RL Penalties)
-//   2. Soglia e rischi / Stakes & Loss (Illustrated Asymmetric Loss Choice)
+// Station 5: L'addestramento / Training — Loss Functions & Reinforcement Learning (2 tabs):
+//   1. Rischi e scelte / Stakes & Loss (3 randomized rounds of 4/4)
+//   2. Robot pastore / Sheepdog (RL Penalties — unlocks after clearing all 3 Stakes rounds!)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './levels.js';
 import { RLGame, rlHelpHTML } from './rl.js';
@@ -14,9 +14,9 @@ const levelTitle = (id, lv) => {
   return lv.titleEn || lv.title;
 };
 
-export function helpHTML(opt = 'rl') {
-  if (opt === 'stakes') return stakesHelpHTML();
-  return rlHelpHTML();
+export function helpHTML(opt = 'stakes') {
+  if (opt === 'rl') return rlHelpHTML();
+  return stakesHelpHTML();
 }
 
 export class HerdGame {
@@ -29,8 +29,8 @@ export class HerdGame {
       badge: $('h-count'), restart: $('h-restart'), mount: $('h-mount'),
     };
     this.sub = {
-      rl: new RLGame(this.el.mount, this),
       stakes: new StakesGame(this.el.mount, this),
+      rl: new RLGame(this.el.mount, this),
     };
     this.el.levels.addEventListener('click', () => this.openLevels());
     this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));
@@ -39,7 +39,10 @@ export class HerdGame {
 
   get herd() { return this.app.getState().herd; }
   get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
-  get activeOpt() { return HERD_OPTIONS[this.herd.option] ? this.herd.option : 'rl'; }
+  get activeOpt() {
+    const pick = HERD_OPTIONS[this.herd.option] ? this.herd.option : HERD_OPTION_IDS[0];
+    return this.isOptionOpen(pick) ? pick : HERD_OPTION_IDS[0];
+  }
   currentSub() { return this.sub[this.activeOpt]; }
 
   optState(id) {
@@ -48,7 +51,16 @@ export class HerdGame {
     return this.herd.options[id];
   }
 
+  isOptionOpen(id) {
+    const idx = HERD_OPTION_IDS.indexOf(id);
+    if (idx <= 0 || this.unlockAll) return true;
+    const prevId = HERD_OPTION_IDS[idx - 1];
+    const prevSt = this.optState(prevId);
+    return HERD_OPTIONS[prevId].levels.every((l) => prevSt.passed.includes(l.id));
+  }
+
   isLevelOpen(id, i) {
+    if (!this.isOptionOpen(id)) return false;
     const levels = HERD_OPTIONS[id].levels;
     const st = this.optState(id);
     return this.unlockAll || i === 0 || levels.slice(0, i).every((l) => st.passed.includes(l.id));
@@ -79,14 +91,24 @@ export class HerdGame {
     if (!this.el.tabs) return;
     this.el.tabs.innerHTML = HERD_OPTION_IDS.map((id) => {
       const on = this.activeOpt === id;
-      return `<button class="btn opt-tab${on ? ' on' : ''}" data-opt="${id}" aria-selected="${on}">${optLabel(id)}</button>`;
+      const open = this.isOptionOpen(id);
+      const lock = open ? '' : ` ${spriteImgHTML('u_lock', 13, 13)}`;
+      return `<button class="btn opt-tab${on ? ' on' : ''}${open ? '' : ' locked'}" data-opt="${id}" aria-selected="${on}">${optLabel(id)}${lock}</button>`;
     }).join('');
     this.el.tabs.querySelectorAll('[data-opt]').forEach((b) => {
-      b.addEventListener('click', () => this.openOption(b.dataset.opt));
+      b.addEventListener('click', () => {
+        const id = b.dataset.opt;
+        if (!this.isOptionOpen(id)) {
+          if (this.app.toast) this.app.toast(tr('Completa prima tutti i giri di 1. Rischi e scelte!', 'Finish all rounds of 1. Stakes & Loss first!'), 2400);
+          return;
+        }
+        this.openOption(id);
+      });
     });
   }
 
   openOption(id) {
+    if (!this.isOptionOpen(id)) id = HERD_OPTION_IDS[0];
     this.sub.rl.stopAnim(true);
     this.sub.stakes.stopAnim();
     this.herd.option = id;
@@ -117,12 +139,22 @@ export class HerdGame {
 
   recordPass(optId, lvId, stars, coins) {
     const st = this.optState(optId);
+    const wasTab2Open = this.isOptionOpen('rl');
+    const wasRlDone = HERD_OPTIONS.rl.levels.every((l) => this.optState('rl').passed.includes(l.id));
     const first = !st.passed.includes(lvId);
     if (first) st.passed.push(lvId);
     st.stars[lvId] = Math.max(st.stars[lvId] || 0, stars);
     const earned = first ? coins : 0;
     this.app.save();
     if (earned > 0) this.app.earn({ coins: earned });
+    this.renderTabs();
+    if (!wasTab2Open && this.isOptionOpen('rl') && this.app.toast) {
+      this.app.toast(tr('2. Robot pastore sbloccato!', '2. Sheepdog unlocked!'), 2800);
+    }
+    const nowRlDone = HERD_OPTIONS.rl.levels.every((l) => this.optState('rl').passed.includes(l.id));
+    if (!wasRlDone && nowRlDone && this.app.notifyStationMilestone) {
+      this.app.notifyStationMilestone('herd');
+    }
     return earned;
   }
 
@@ -131,7 +163,7 @@ export class HerdGame {
     const opt = HERD_OPTIONS[id];
     const st = this.optState(id);
     const curIdx = this.currentSub().li;
-    this.app.openSheet(`${tr('Il pascolo', 'The Pasture')} · ${optLabel(id)}`, (body) => {
+    this.app.openSheet(`${tr('L\'addestramento', 'Training')} · ${optLabel(id)}`, (body) => {
       let html = '<div class="s-levels-grid">';
       opt.levels.forEach((lv, i) => {
         const open = this.isLevelOpen(id, i);

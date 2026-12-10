@@ -1,15 +1,15 @@
-// Station 5: Il pascolo — Loss Functions (2 tabs):
-//   1. Robot pastore (RL Penalty Intro)
-//   2. Soglia e rischi (Illustrated Asymmetric Loss Choice)
+// Station 5: L'addestramento / Training — Loss Functions & Reinforcement Learning (2 tabs):
+//   1. Rischi e scelte / Stakes & Loss (3 randomized rounds of 4/4 — must pass all 3 to unlock Tab 2!)
+//   2. Robot pastore / Sheepdog (RL Penalty Tuning, 9 levels)
 import { RL_LEVELS } from './rl.js';
-import { STAKES_LEVELS } from './stakes.js';
+import { STAKES_ROUNDS } from './stakes.js';
 
-export const HERD_LEVELS_VERSION = 3;
+export const HERD_LEVELS_VERSION = 4;
 
 export const HERD_OPTIONS = {
-  rl: { id: 'rl', label: '1. Robot pastore', labelEn: '1. Sheepdog', levels: RL_LEVELS },
-  stakes: { id: 'stakes', label: '2. Soglia e rischi', labelEn: '2. Stakes & Loss', levels: STAKES_LEVELS },
+  stakes: { id: 'stakes', label: '1. Rischi e scelte', labelEn: '1. Stakes & Loss', levels: STAKES_ROUNDS },
+  rl: { id: 'rl', label: '2. Robot pastore', labelEn: '2. Sheepdog', levels: RL_LEVELS },
 };
 
-export const HERD_OPTION_IDS = ['rl', 'stakes'];
+export const HERD_OPTION_IDS = ['stakes', 'rl'];
 export const HERD_LEVELS = RL_LEVELS;

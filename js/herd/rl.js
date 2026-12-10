@@ -8,7 +8,7 @@ import { drawDetailedWolf, drawPolicyArrow, drawRockTile, drawGuideFlag, drawCon
 import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 
 export const RL_HELP =
-  '<h2>Il pascolo · Robot pastore</h2>' +
+  '<h2>L\'addestramento · Robot pastore</h2>' +
   '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa la <b>pecora smarrita</b> fino all\'<b>ovile</b> prima che si scarichi la <b>batteria</b>!</p>' +
   '<p>Imposta la <b>funzione di perdita (penalità)</b> per fango e lupi. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
   '<p>Premi <b>Addestra</b> per vedere le frecce imparare, poi premi <b>Prova</b>!</p>';
@@ -16,7 +16,7 @@ export const RL_HELP =
 export function rlHelpHTML() {
   return tr(
     RL_HELP,
-    '<h2>The Pasture · Sheepdog Robot</h2>' +
+    '<h2>Training · Sheepdog Robot</h2>' +
     '<p>A little <b>farm robot</b> has to guide a <b>lost sheep</b> back to the <b>barn</b> before its <b>battery</b> runs out!</p>' +
     '<p>Tune the <b>loss function (penalties)</b> for mud and wolves. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
     '<p>Tap <b>Train</b> to watch the policy arrows learn, then tap <b>Test</b>!</p>',

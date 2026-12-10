@@ -1,11 +1,12 @@
-// Station 7: Il bosco — Unified Overfitting, Underfitting & Model Capacity (13 levels):
-//   Levels 1–8: Decision Trees (1D Step Regression & 2D Classification, continuous split slider)
-//   Levels 9–13: Mushroom k-NN (pure k-capacity selection, sharply tuned)
+// Station 7: La taratura / Model Tuning — Unified Overfitting, Underfitting & Infinity Mode:
+//   Levels 1–5: Systematic Mushroom k-NN (pure k-capacity selection)
+//   Levels 6–13: Decision Trees (1D Step Regression & 2D Classification, continuous split slider)
+//   Level 14 (∞): Infinity Mode — endless 1D & 2D tree splits with exponential streak coins!
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { CapacityGame, CAPACITY_LEVELS, capacityHelpHTML } from './capacity.js';
 import { tr, isEn } from '../i18n.js';
 
-export const FOREST_VERSION = 3;
+export const FOREST_VERSION = 4;
 export const FOREST_OPTIONS = {
   trees: { id: 'trees', label: 'Capacità e Overfitting', labelEn: 'Capacity & Overfitting', levels: CAPACITY_LEVELS },
 };
@@ -44,7 +45,7 @@ export class ForestGame {
 
   isLevelOpen(_id, i) {
     const st = this.optState();
-    return this.unlockAll || i === 0 || CAPACITY_LEVELS.slice(0, i).every((l) => st.passed.includes(l.id));
+    return this.unlockAll || i === 0 || CAPACITY_LEVELS.slice(0, i).every((l) => l.endless || st.passed.includes(l.id));
   }
 
   helpHTML() { return capacityHelpHTML(); }
@@ -53,8 +54,8 @@ export class ForestGame {
     this.active = true;
     const st = this.optState();
     let i = CAPACITY_LEVELS.findIndex((l) => l.id === st.current);
-    if (i < 0) i = CAPACITY_LEVELS.findIndex((l) => !st.passed.includes(l.id));
-    if (i < 0) i = 0;
+    if (i < 0) i = CAPACITY_LEVELS.findIndex((l) => !l.endless && !st.passed.includes(l.id));
+    if (i < 0) i = CAPACITY_LEVELS.length - 1;
     this.load(i);
   }
   hide() { this.active = false; }
@@ -65,39 +66,52 @@ export class ForestGame {
 
   load(i) {
     const st = this.optState();
-    if (!this.isLevelOpen('trees', i)) i = Math.max(0, CAPACITY_LEVELS.findIndex((l) => !st.passed.includes(l.id)));
+    if (!this.isLevelOpen('trees', i)) i = Math.max(0, CAPACITY_LEVELS.findIndex((l) => !l.endless && !st.passed.includes(l.id)));
     st.current = CAPACITY_LEVELS[i].id;
     this.app.save();
     this.sub.load(i);
   }
 
-  updateHeader(li, total, badgeText) {
-    this.el.levelNo.textContent = `${li + 1}/${total}`;
+  updateHeader(li, total, badgeText, endless = false) {
+    const fixedTotal = CAPACITY_LEVELS.filter((l) => !l.endless).length;
+    this.el.levelNo.textContent = endless ? '∞' : `${li + 1}/${fixedTotal}`;
     this.el.badge.textContent = badgeText;
   }
 
   recordPass(_optId, lvId, stars, coins) {
     const st = this.optState();
+    const fixedLevels = CAPACITY_LEVELS.filter((l) => !l.endless);
+    const wasAllFixed = fixedLevels.every((l) => st.passed.includes(l.id));
     const first = !st.passed.includes(lvId);
     if (first) st.passed.push(lvId);
     st.stars[lvId] = Math.max(st.stars[lvId] || 0, stars);
     const earned = first ? coins : 0;
     this.app.save();
     if (earned > 0) this.app.earn({ coins: earned });
+    const nowAllFixed = fixedLevels.every((l) => st.passed.includes(l.id));
+    if (!wasAllFixed && nowAllFixed && this.app.notifyStationMilestone) {
+      this.app.notifyStationMilestone('forest');
+    }
     return earned;
+  }
+
+  recordEndlessWin(coins) {
+    if (coins > 0) this.app.earn({ coins });
   }
 
   openLevels() {
     const st = this.optState();
     const curIdx = this.sub.li;
-    this.app.openSheet(tr('Il bosco · Capacità', 'The Woods · Capacity'), (body) => {
+    this.app.openSheet(tr('La taratura · Livelli', 'Model Tuning · Levels'), (body) => {
       let html = '<div class="s-levels-grid">';
       CAPACITY_LEVELS.forEach((lv, i) => {
         const open = this.isLevelOpen('trees', i);
         const s = st.stars[lv.id] || 0;
-        const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
+        const stars = lv.endless
+          ? '<span>∞</span>'
+          : [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lvTitle(lv)}</span>` +
+          `<span class="s-lv-no">${lv.endless ? '∞' : i + 1}</span><span class="s-lv-t">${lvTitle(lv)}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';

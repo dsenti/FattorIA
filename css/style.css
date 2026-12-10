@@ -1546,6 +1546,49 @@ canvas.admin-vcan {
   display: flex; justify-content: space-between; gap: 6px;
   font-size: 11px; font-weight: 700; opacity: 0.85;
 }
+.stk-progress {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 4px 10px 0; padding: 4px 10px;
+  background: var(--cream); color: var(--ink); box-shadow: var(--frame);
+  font-size: 11.5px; font-weight: 700;
+}
+.stk-dots { display: inline-flex; gap: 5px; align-items: center; }
+.stk-dot {
+  width: 11px; height: 11px; background: #d5cbb8; box-shadow: 0 0 0 2px var(--ink);
+}
+.stk-dot.cur { background: var(--gold); }
+.stk-dot.ok { background: #47a354; }
+.stk-dot.bad { background: #c93f32; }
+.stk-req { font-size: 11px; opacity: 0.8; }
+.stk-verdict { font-weight: 800; padding: 1px 6px; }
+.stk-verdict.ok { background: #d9ebd6; color: #24572f; }
+.stk-verdict.bad { background: #fce0d8; color: #9c2b20; }
+.stk-summary {
+  flex: 1; min-height: 0; overflow-y: auto;
+  margin: 6px 10px; padding: 10px; background: var(--cream); color: var(--ink); box-shadow: var(--frame);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.stk-sum-list { display: flex; flex-direction: column; gap: 6px; }
+.stk-sum-row {
+  padding: 6px 8px; background: #fff; box-shadow: var(--frame);
+  display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.28;
+}
+.stk-sum-row.ok { border-left: 4px solid #47a354; }
+.stk-sum-row.bad { border-left: 4px solid #c93f32; }
+.inf-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 4px 10px 4px; padding: 5px 10px;
+  background: #22313a; color: #fbe3a0; box-shadow: var(--frame);
+  font-size: 12px; font-weight: 700;
+}
+.inf-bar img { vertical-align: -2px; }
+.opt-tab.locked { opacity: 0.65; }
+.opt-tab img { vertical-align: -2px; }
+.valley-tier.t-Speciale { background: #7b3e8c; color: #fff; }
+.reward-preview {
+  display: block; margin: 0 auto 10px; width: 176px; height: 120px;
+  image-rendering: pixelated; box-shadow: var(--frame); background: #79b35d;
+}
 
 /* Station 6 · Tab 2: Sensor Detective */
 .sn-grid {

@@ -103,17 +103,17 @@ export function applyStaticDOM() {
   setText('#place-quiz .place-name', 'La piazza', 'The Square');
   setText('#place-weigh .place-name', 'La pesatura', 'Weighing');
   setText('#place-sort .place-name', 'Lo smistamento', 'Sorting');
-  setText('#place-lab .place-name', 'Il frutteto', 'The Orchard');
-  setText('#place-barn .place-name', 'Il pascolo', 'The Pasture');
-  setText('#place-flock .place-name', 'La radura', 'The Clearing');
-  setText('#place-forest .place-name', 'Il bosco', 'The Woods');
+  setText('#place-lab .place-name', 'Il campionamento', 'Sampling');
+  setText('#place-barn .place-name', 'L\'addestramento', 'Training');
+  setText('#place-flock .place-name', 'La pulizia dati', 'Data Cleaning');
+  setText('#place-forest .place-name', 'La taratura', 'Model Tuning');
   setAttr('#place-quiz', 'aria-label', 'La piazza', 'The Square');
   setAttr('#place-weigh', 'aria-label', 'La pesatura', 'Weighing');
   setAttr('#place-sort', 'aria-label', 'Lo smistamento', 'Sorting');
-  setAttr('#place-lab', 'aria-label', 'Il frutteto', 'The Orchard');
-  setAttr('#place-barn', 'aria-label', 'Il pascolo', 'The Pasture');
-  setAttr('#place-flock', 'aria-label', 'La radura', 'The Clearing');
-  setAttr('#place-forest', 'aria-label', 'Il bosco', 'The Woods');
+  setAttr('#place-lab', 'aria-label', 'Il campionamento', 'Sampling');
+  setAttr('#place-barn', 'aria-label', 'L\'addestramento', 'Training');
+  setAttr('#place-flock', 'aria-label', 'La pulizia dati', 'Data Cleaning');
+  setAttr('#place-forest', 'aria-label', 'La taratura', 'Model Tuning');
   setAttr('#map-img', 'alt',
     'La valle di FattorIA: le montagne del Matese, il villaggio, il fiume e le stazioni',
     'FattorIA valley: the Matese mountains, village, river, and AI stations');
@@ -131,11 +131,11 @@ export function applyStaticDOM() {
   // Screen titles
   setText('#screen-weigh .topbar .title', 'Pesatura', 'Weighing');
   setText('#screen-sort .topbar .title', 'Smistamento', 'Sorting');
-  setText('#screen-lab .topbar .title', 'Frutteto', 'Orchard');
-  setText('#screen-herd .topbar .title', 'Pascolo', 'Pasture');
+  setText('#screen-lab .topbar .title', 'Campionamento', 'Sampling');
+  setText('#screen-herd .topbar .title', 'Addestramento', 'Training');
   setText('#screen-quiz .topbar .title', 'Piazza', 'Square');
-  setText('#screen-flock .topbar .title', 'Radura', 'Clearing');
-  setText('#screen-forest .topbar .title', 'Bosco', 'Woods');
+  setText('#screen-flock .topbar .title', 'Pulizia dati', 'Data Cleaning');
+  setText('#screen-forest .topbar .title', 'Taratura', 'Model Tuning');
 
   // Weighing static UI
   setAttr('#w-scene', 'aria-label',
@@ -160,10 +160,10 @@ export function applyStaticDOM() {
   setText('#s-deliver', 'Avanti', 'Next');
 
   // Station tabs aria-labels
-  setAttr('#l-opt-tabs', 'aria-label', 'Attività Frutteto', 'Orchard activities');
-  setAttr('#h-opt-tabs', 'aria-label', 'Attività Pascolo', 'Pasture activities');
-  setAttr('#fl-opt-tabs', 'aria-label', 'Attività Radura', 'Clearing activities');
-  setAttr('#f-opt-tabs', 'aria-label', 'Attività Bosco', 'Woods activities');
+  setAttr('#l-opt-tabs', 'aria-label', 'Attività Campionamento', 'Sampling activities');
+  setAttr('#h-opt-tabs', 'aria-label', 'Attività Addestramento', 'Training activities');
+  setAttr('#fl-opt-tabs', 'aria-label', 'Attività Pulizia dati', 'Data Cleaning activities');
+  setAttr('#f-opt-tabs', 'aria-label', 'Attività Taratura', 'Model Tuning activities');
 
   // Quiz static buttons & aria-labels
   setAttr('#q-levels', 'aria-label', 'Giri', 'Rounds');
@@ -254,6 +254,12 @@ export const VALLEY_EN = {
   cupola: { name: 'Hydroponic Dome', tier: 'Future', desc: 'A futuristic geodesic dome with LED-lit vertical farming towers.' },
   dirigibile: { name: 'Solar Airship', tier: 'Legend', desc: 'A majestic golden photovoltaic airship gliding above the Matese peaks.' },
   satellite: { name: 'FattorIA Orbital Station', tier: 'Legend', desc: 'A golden orbital station casting a shimmering aurora over the crops!' },
+  statua_piazza: { name: 'Village Fountain', tier: 'Special', desc: 'Unlocked by completing The Square! A stone fountain with sparkling water arcs.' },
+  bilancia_oro: { name: 'Golden Silo', tier: 'Special', desc: 'Unlocked after Weighing! A gleaming golden grain silo with a spinning vane.' },
+  mulino_smist: { name: 'Sorting Watermill', tier: 'Special', desc: 'Unlocked by completing Sorting! A cozy timber watermill spinning by the stream.' },
+  mongolfiera: { name: 'Cloud Hot-Air Balloon', tier: 'Special', desc: 'Unlocked by completing Sampling! A colorful balloon floating over the clouds.' },
+  torre_robot: { name: 'Shepherd Beacon Tower', tier: 'Special', desc: 'Unlocked by completing Training! A stone watchtower sweeping a warm beacon.' },
+  osservatorio: { name: 'Alpine Observatory', tier: 'Special', desc: 'Unlocked by completing Model Tuning! A brass mountain dome scanning the stars.' },
 };
 
 export const FARMERS_EN = {

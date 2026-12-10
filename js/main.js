@@ -29,8 +29,8 @@ import { HERD_OPTIONS, HERD_OPTION_IDS } from './herd/levels.js';
 import { QuizGame, helpHTML as quizHelpHTML } from './quiz/game.js';
 import { ROUNDS as QUIZ_ROUNDS } from './quiz/cards.js';
 import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/flock.js';
-import { ForestGame, helpHTML as forestHelpHTML } from './forest/game.js';
-import { VALLEY_ITEMS, drawValleyPreview, drawValleyOverlay } from './valley.js';
+import { ForestGame, FOREST_LEVELS, helpHTML as forestHelpHTML } from './forest/game.js';
+import { VALLEY_ITEMS, STATION_MONUMENTS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
   tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
   FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN, VEHICLE_NAMES_EN, UNLOADER_NAMES_EN,
@@ -461,6 +461,7 @@ function openAccountModal(canCancel, startTab = 'new') {
 const game = new WeighingGame($('#screen-weigh'), {
   getState: () => state,
   onRoundDone: ({ farmerId, coins, ratio }) => {
+    const wasWeighDone = state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS;
     state.coins += coins;
     state.totalEarned += coins;
     state.farmersServed += 1;
@@ -471,6 +472,9 @@ const game = new WeighingGame($('#screen-weigh'), {
     const wait = CONFIG.REVEAL_HARVEST_MS + CONFIG.REVEAL_RESIDUALS_MS + 200;
     setTimeout(() => renderCoins(true), wait);
     pushScore();
+    if (!wasWeighDone && state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS) {
+      setTimeout(() => notifyStationMilestone('weigh'), wait + 600);
+    }
   },
   overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,
   onAxesFlipped: (axes) => {
@@ -496,6 +500,7 @@ const sortGame = new SortingGame($('#screen-sort'), {
   save,
   coinsChanged: () => renderCoins(false),
   onDeliver: ({ levelIdx, coins, first }) => {
+    const wasSortDone = SORT_LEVELS.every((l) => state.sort.solved.includes(l.id));
     const lvId = sortLevelId(levelIdx);
     if (first && !state.sort.solved.includes(lvId)) state.sort.solved.push(lvId);
     state.coins += coins;
@@ -503,6 +508,9 @@ const sortGame = new SortingGame($('#screen-sort'), {
     save();
     setTimeout(() => renderCoins(true), 300);
     pushScore();
+    if (!wasSortDone && SORT_LEVELS.every((l) => state.sort.solved.includes(l.id))) {
+      setTimeout(() => notifyStationMilestone('sort'), 900);
+    }
   },
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
@@ -526,6 +534,9 @@ const sheetApp = {
   save,
   earn,
   renderCoins,
+  toast: (m, ms) => toast(m, ms),
+  unlockValleyReward: (itemId, opts) => unlockValleyReward(itemId, opts),
+  notifyStationMilestone: (stationId) => notifyStationMilestone(stationId),
   openForest: () => openStation('forest'),
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
@@ -618,39 +629,40 @@ const STATIONS = {
     isUnlocked: () => state.sort.unlocked, markUnlocked: () => { state.sort.unlocked = true; },
   },
   lab: {
-    title: 'Il frutteto', titleEn: 'The Orchard', prevTitle: 'Lo smistamento',
+    title: 'Il campionamento', titleEn: 'Sampling', prevTitle: 'Lo smistamento',
     placeSel: '#place-lab', lockSel: '#place-lab-lock', bigLockSel: '#place-lab-biglock', screen: 'screen-lab', lectureNo: 4,
-    pitch: 'Le capre del vicino vogliono la frutta: metti i recinti con calma e mettili alla prova sul test.',
+    pitch: 'Scegli dati bilanciati ed esplora il frutteto tra le nuvole per mettere i recinti giusti.',
     help: () => showLabHelp(),
     seenHelp: () => state.lab.seenHelp, markSeenHelp: () => { state.lab.seenHelp = true; },
     isUnlocked: () => state.lab.unlocked, markUnlocked: () => { state.lab.unlocked = true; },
   },
   herd: {
-    title: 'Il pascolo', titleEn: 'The Pasture', prevTitle: 'Il frutteto',
+    title: 'L\'addestramento', titleEn: 'Training', prevTitle: 'Il campionamento',
     placeSel: '#place-barn', lockSel: '#place-barn-lock', bigLockSel: '#place-barn-biglock', screen: 'screen-herd', lectureNo: 5,
-    pitch: 'Due sfide al pascolo: scegli i dati giusti e guida il robot pastore!',
+    pitch: 'Decidi quali errori pesano di più e addestra il robot pastore con le penalità giuste!',
     help: () => showHerdHelp(),
     seenHelp: () => state.herd.seenHelp, markSeenHelp: () => { state.herd.seenHelp = true; },
     isUnlocked: () => state.herd.unlocked, markUnlocked: () => { state.herd.unlocked = true; },
   },
   flock: {
-    title: 'La radura', titleEn: 'The Clearing', prevTitle: 'Il pascolo',
+    title: 'La pulizia dati', titleEn: 'Data Cleaning', prevTitle: 'L\'addestramento',
     placeSel: '#place-flock', lockSel: '#place-flock-lock', bigLockSel: '#place-flock-biglock', screen: 'screen-flock', lectureNo: 6,
-    pitch: 'Un gregge misterioso pascola vicino al bosco: trova gli assi giusti per scoprire gruppi e intrusi!',
+    pitch: 'Ripulisci i sensori rotti e smaschera gli intrusi nel gregge!',
     help: () => showFlockHelp(),
     seenHelp: () => state.flock.seenHelp, markSeenHelp: () => { state.flock.seenHelp = true; },
     isUnlocked: () => state.flock.unlocked, markUnlocked: () => { state.flock.unlocked = true; },
   },
   forest: {
-    title: 'Il bosco', titleEn: 'The Woods', prevTitle: 'La radura',
+    title: 'La taratura', titleEn: 'Model Tuning', prevTitle: 'La pulizia dati',
     placeSel: '#place-forest', lockSel: '#place-forest-lock', bigLockSel: '#place-forest-biglock', screen: 'screen-forest', lectureNo: 7,
-    pitch: 'La guida dei funghi del Matese: usa gli assi migliori e il numero giusto di vicini!',
+    pitch: 'Trova il numero perfetto di vicini k e tagli dell\'albero senza overfitting né underfitting!',
     help: () => showForestHelp(),
     seenHelp: () => state.forest.seenHelp, markSeenHelp: () => { state.forest.seenHelp = true; },
     isUnlocked: () => state.forest.unlocked, markUnlocked: () => { state.forest.unlocked = true; },
   },
 };
 const stTitle = (st) => (isEn() ? (st.titleEn || st.title) : st.title);
+const stationDisplayName = (id) => (id === 'quiz' ? tr('La piazza', 'The Square') : (STATIONS[id] ? stTitle(STATIONS[id]) : id));
 
 function isStationOpen(id) {
   const st = STATIONS[id];
@@ -662,13 +674,72 @@ function stationCompleted(id) {
   if (id === 'weigh') return state.farmersServed >= CONFIG.WEIGH_KEY_FARMERS;
   if (id === 'sort') return SORT_LEVELS.every((l) => state.sort.solved.includes(l.id));
   if (id === 'lab') {
-    return LAB_OPTION_IDS.some((oid) => LAB_OPTIONS[oid].levels.every((l) => (state.lab.options?.[oid]?.passed || []).includes(l.id)));
+    return LAB_OPTION_IDS.every((oid) => LAB_OPTIONS[oid].levels.filter((l) => !l.endless).every((l) => (state.lab.options?.[oid]?.passed || []).includes(l.id)));
   }
   if (id === 'herd') {
-    return HERD_OPTION_IDS.some((oid) => HERD_OPTIONS[oid].levels.every((l) => (state.herd.options[oid]?.passed || []).includes(l.id)));
+    return HERD_OPTION_IDS.every((oid) => HERD_OPTIONS[oid].levels.every((l) => (state.herd.options[oid]?.passed || []).includes(l.id)));
   }
   if (id === 'flock') return flockComplete(state.flock);
+  if (id === 'forest') {
+    return FOREST_LEVELS.filter((l) => !l.endless).every((l) => (state.forest.options?.trees?.passed || []).includes(l.id));
+  }
   return false;
+}
+
+// Celebratory Congrats modal when unlocking a FREE map reward (Sensor Stations / Flock of Sheep)
+async function unlockValleyReward(itemId, { onNext = null, nextLabel = null, extraNote = '' } = {}) {
+  const raw = VALLEY_BY_ID[itemId];
+  if (!raw) return;
+  if (!state.valley.includes(itemId)) {
+    state.valley.push(itemId);
+    save();
+    if (!$('#screen-map').hidden) renderMap();
+  }
+  const it = valleyInfo(raw);
+  const bodyHTML =
+    '<div class="key-celebrate">' +
+      '<canvas class="reward-preview" id="reward-cvs" width="88" height="60" aria-hidden="true"></canvas>' +
+      `<h2>${tr('Complimenti!', 'Congrats!')}</h2>` +
+      `<p>${tr(`Hai sbloccato <b>${it.name}</b> gratis sulla mappa della tua valle!`, `You unlocked <b>${it.name}</b> for free on your valley map!`)}</p>` +
+      (extraNote ? `<p>${extraNote}</p>` : '') +
+    '</div>';
+  const btns = [];
+  if (onNext && nextLabel) btns.push({ label: nextLabel, value: 'next', cls: 'primary' });
+  btns.push({ label: tr('Vedi sulla mappa', 'View on map'), value: 'map', cls: onNext ? '' : 'primary' });
+  if (!onNext) btns.push({ label: tr('Fantastico!', 'Awesome!'), value: 'ok' });
+
+  setTimeout(() => {
+    const c = $('#reward-cvs');
+    if (c) drawValleyPreview(c, itemId, performance.now() / 1000);
+  }, 40);
+  const choice = await modal(bodyHTML, btns);
+  if (choice === 'next' && onNext) onNext();
+  else if (choice === 'map') showScreen('screen-map');
+}
+
+// Celebratory Congrats modal when completing a station unlocks a Special Monument in My Valley Shop!
+async function notifyStationMilestone(stationId) {
+  const raw = STATION_MONUMENTS[stationId];
+  if (!raw || state.valley.includes(raw.id)) return;
+  const it = valleyInfo(raw);
+  const stName = stationDisplayName(stationId);
+  const locale = isEn() ? 'en-US' : 'it-IT';
+  const bodyHTML =
+    '<div class="key-celebrate">' +
+      '<canvas class="reward-preview" id="reward-cvs" width="88" height="60" aria-hidden="true"></canvas>' +
+      `<h2>${tr('Complimenti!', 'Congrats!')}</h2>` +
+      `<p>${tr(`Hai completato <b>${stName}</b>! Nel negozio <b>La mia valle</b> ora puoi comprare l'oggetto speciale <b>${it.name}</b> (${it.cost.toLocaleString(locale)} monete)!`, `You completed <b>${stName}</b>! You unlocked the special item <b>${it.name}</b> (${it.cost.toLocaleString(locale)} coins) to buy in the <b>My Valley</b> shop!`)}</p>` +
+      `<p>${tr('Consiglio: fai lunghe serie in Modalità infinita per guadagnare monete esponenziali!', 'Tip: build long streaks in Infinity Mode for exponential coin rewards!')}</p>` +
+    '</div>';
+  setTimeout(() => {
+    const c = $('#reward-cvs');
+    if (c) drawValleyPreview(c, raw.id, performance.now() / 1000);
+  }, 40);
+  const choice = await modal(bodyHTML, [
+    { label: tr('Vai alla mappa', 'Go to map'), value: 'map', cls: 'primary' },
+    { label: tr('Resta qui', 'Stay here'), value: 'stay' },
+  ]);
+  if (choice === 'map') showScreen('screen-map');
 }
 
 const pendingKeys = [];
@@ -689,7 +760,7 @@ async function celebrateKey(targetId) {
         '</div>' +
         `<h2>${tr('Chiave conquistata!', 'Key unlocked!')}</h2>` +
         `<p>${tr(`Ottimo lavoro! Hai superato tutti e 4 i giri de La piazza e hai sbloccato <b>${title}</b>!`, `Great job! You finished all 4 rounds in The Square and unlocked <b>${title}</b>!`)}</p>` +
-        `<p>${tr('Torna sulla mappa: il lucchetto si è aperto e la stazione è pronta per te.', 'Head back to the map: the lock is open and the station is ready for you.')}</p>` +
+        `<p>${tr('In più ora nel negozio <b>La mia valle</b> puoi comprare la <b>Fontana della Piazza</b>!', 'Plus you unlocked the <b>Village Fountain</b> to buy in the <b>My Valley</b> shop!')}</p>` +
       '</div>'
     : '<div class="key-celebrate">' +
         '<div class="key-stage" aria-hidden="true">' +
@@ -1078,8 +1149,13 @@ function openShop(onClose, tab = 'valley', activeStation = 'map') {
             `<div class="shop-desc">${it.desc}</div>`;
           const btn = document.createElement('button');
           btn.className = 'btn primary';
+          const reqSt = rawIt.requiresStation;
+          const milestoneOpen = !reqSt || stationCompleted(reqSt) || sheetApp.unlockAllLevels();
           if (has) {
             btn.textContent = tr('Nella tua valle', 'In your valley');
+            btn.disabled = true;
+          } else if (!milestoneOpen) {
+            btn.textContent = tr(`🔒 Completa ${stationDisplayName(reqSt)}`, `🔒 Complete ${stationDisplayName(reqSt)}`);
             btn.disabled = true;
           } else if (!buyable) {
             btn.textContent = tr('Compra sulla Mappa', 'Buy on the Map');

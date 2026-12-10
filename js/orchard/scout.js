@@ -138,11 +138,68 @@ export const SCOUT_LEVELS = [
       return (right || pocket) ? 'goat' : 'tree';
     },
   },
+  {
+    id: 'sc_infinito', budget: 13, testN: 48, pass: 0.80, endless: true,
+    title: 'Modalità infinita', titleEn: 'Infinity Mode',
+    hint: 'Sfide infinite tra le nuvole! Ogni vittoria consecutiva raddoppia le monete: mantieni viva la serie!',
+    hintEn: 'Endless foggy challenges! Every win in a row doubles your coin reward — keep your streak alive!',
+    zone: (x) => (x < 0.5 ? 'tree' : 'goat'),
+  },
 ];
+
+export function scoutStreakPay(streak) {
+  if (streak < 1) return 0;
+  return Math.min(5000, 5 * (2 ** (streak - 1)));
+}
 
 function rng(seed) {
   let s = (seed >>> 0) || 1;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+export function makeEndlessScoutLevel(roundNo, r = rng(Date.now() + roundNo * 9157)) {
+  const kind = Math.floor(r() * 7);
+  const inv = r() < 0.5;
+  const pick = (isTree) => ((inv ? !isTree : isTree) ? 'tree' : 'goat');
+  let zone, budget = 11;
+  if (kind === 0) {
+    const cut = 0.34 + r() * 0.32;
+    zone = (x) => pick(x < cut);
+    budget = 9;
+  } else if (kind === 1) {
+    const a = 0.12 + r() * 0.2, b = 0.45 + r() * 0.4;
+    zone = (x, y) => pick(y < a + b * x);
+    budget = 10;
+  } else if (kind === 2) {
+    const cx = 0.44 + r() * 0.2, cy = 0.44 + r() * 0.2;
+    zone = (x, y) => pick(x < cx && y < cy);
+    budget = 12;
+  } else if (kind === 3) {
+    const lo = 0.22 + r() * 0.14, hi = lo + 0.32 + r() * 0.1;
+    zone = (_x, y) => pick(y > lo && y < hi);
+    budget = 12;
+  } else if (kind === 4) {
+    const mx = 0.38 + r() * 0.24, my = 0.38 + r() * 0.24, rad = 0.23 + r() * 0.06;
+    const circ = C(mx, my, rad);
+    zone = (x, y) => pick(inCirc(circ, x, y));
+    budget = 13;
+  } else if (kind === 5) {
+    const cx = 0.42 + r() * 0.16, cy = 0.42 + r() * 0.16;
+    zone = (x, y) => pick((x < cx) === (y < cy));
+    budget = 14;
+  } else {
+    const c1 = C(0.28 + r() * 0.06, 0.28 + r() * 0.06, 0.19);
+    const c2 = C(0.68 + r() * 0.06, 0.68 + r() * 0.06, 0.19);
+    zone = (x, y) => pick(inCirc(c1, x, y) || inCirc(c2, x, y));
+    budget = 15;
+  }
+  return {
+    id: 'sc_infinito', budget, testN: 48, pass: 0.80, endless: true,
+    title: `Infinito #${roundNo}`, titleEn: `Infinity #${roundNo}`,
+    hint: 'Esplora tra le nuvole e proteggi gli alberi per raddoppiare il premio della tua serie!',
+    hintEn: 'Scout through the clouds and fence off the sheep to double your streak reward!',
+    zone,
+  };
 }
 
 export function rotZone(lv, x, y, rot = 0) {
@@ -384,6 +441,8 @@ export class ScoutOrchardGame {
     this.lastFrame = 0;
     this.rotByLevel = new Map();
     this.rot = 0;
+    this.endlessRound = 0;
+    this.streak = 0;
     this.cloudCvs = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   }
 
@@ -410,24 +469,35 @@ export class ScoutOrchardGame {
     this.raf = requestAnimationFrame(tick);
   }
 
-  load(i, rotate = false) {
+  load(i, rotate = false, keepStreak = false) {
     this.stopAnim();
-    const prev = this.rotByLevel.get(i);
-    if (prev === undefined) {
-      this.rot = 0;
-      this.rotByLevel.set(i, 0);
-    } else if (rotate || i === this.li) {
-      this.rot = (prev + 1) % 8;
-      this.rotByLevel.set(i, this.rot);
-    } else {
-      this.rot = prev;
-    }
     this.li = i;
-    this.lv = SCOUT_LEVELS[i];
+    const baseLv = SCOUT_LEVELS[i];
+    if (baseLv.endless) {
+      if (!keepStreak) this.streak = 0;
+      this.endlessRound += 1;
+      const seed = (Date.now() ^ (this.endlessRound * 65537)) >>> 0;
+      const r = rng(seed);
+      this.rot = Math.floor(r() * 8);
+      this.lv = makeEndlessScoutLevel(this.endlessRound, r);
+      this.testPts = makeScoutTest(this.lv, seed & 0xffff, this.rot);
+    } else {
+      const prev = this.rotByLevel.get(i);
+      if (prev === undefined) {
+        this.rot = 0;
+        this.rotByLevel.set(i, 0);
+      } else if (rotate || i === this.li) {
+        this.rot = (prev + 1) % 8;
+        this.rotByLevel.set(i, this.rot);
+      } else {
+        this.rot = prev;
+      }
+      this.lv = baseLv;
+      this.testPts = makeScoutTest(this.lv, i + 1, this.rot);
+    }
     this.mode = 'scout';
     this.samples = [];
     this.fences = [];
-    this.testPts = makeScoutTest(this.lv, i + 1, this.rot);
     this.phase = 'play';
     this.drag = null;
     this.lastEval = null;
@@ -441,13 +511,19 @@ export class ScoutOrchardGame {
 
   render() {
     const lv = this.lv;
+    const isEndless = !!lv.endless;
     const left = this.budgetLeft();
     const title = isEn() ? lv.titleEn : lv.title;
     const hint = isEn() ? lv.hintEn : lv.hint;
     const badge = this.phase === 'done'
       ? `${title} · ${Math.round(this.lastEval.testAcc * 100)}%`
       : `${title} · ${this.samples.length}/${lv.budget}`;
-    this.host.updateHeader(this.li, SCOUT_LEVELS.length, badge);
+    this.host.updateHeader(this.li, SCOUT_LEVELS.length, badge, isEndless);
+
+    const nextWinPay = scoutStreakPay(this.streak + 1);
+    const streakBar = isEndless
+      ? `<div class="inf-bar"><span>${tr('Serie', 'Streak')}: <b>${this.streak}</b></span><span>${tr('Prossima vittoria', 'Next win')}: <b>+${nextWinPay}</b> ${spriteImgHTML('u_coin', 14, 14)}</span></div>`
+      : '';
 
     let resHTML = hint;
     if (this.phase === 'play') {
@@ -469,18 +545,23 @@ export class ScoutOrchardGame {
       } else if (ev.pass) {
         note = tr(`Ottimo! Solo ${eaten} alberi erano esposti alle pecore, ma il confine regge!`, `Great job! ${eaten} exposed tree(s) got nibbled, and your boundary passed!`);
       } else if (eaten > 0) {
-        note = tr(`Oh no! Le pecore hanno mangiato ${eaten} alberi non recintati! Serve almeno ${Math.round(lv.pass * 100)}% (la mappa ruota).`, `Oh no! Unfenced sheep ate ${eaten} apple trees! Need at least ${Math.round(lv.pass * 100)}% (map rotates).`);
+        note = tr(`Oh no! Le pecore hanno mangiato ${eaten} alberi non recintati! Serve almeno ${Math.round(lv.pass * 100)}%.`, `Oh no! Unfenced sheep ate ${eaten} apple trees! Need at least ${Math.round(lv.pass * 100)}%.`);
       } else {
-        note = tr(`Serve almeno ${Math.round(lv.pass * 100)}% sul test: riprova (la mappa ruota)!`, `Need at least ${Math.round(lv.pass * 100)}% on test: retry (map rotates)!`);
+        note = tr(`Serve almeno ${Math.round(lv.pass * 100)}% sul test: riprova!`, `Need at least ${Math.round(lv.pass * 100)}% on test: retry!`);
       }
+      if (isEndless && !ev.pass) note += ' ' + tr('Serie azzerata!', 'Streak reset!');
       resHTML = `<div class="o-res-top"><span class="o-stars">${st}</span><span>${tr('Test:', 'Test:')} <b>${Math.round(ev.testAcc * 100)}%</b></span>${coinSpan}</div>` +
         `<div class="o-res-note">${note}</div>`;
     }
 
     const last = this.li === SCOUT_LEVELS.length - 1;
-    const canNext = !last && this.host.isLevelOpen('scout', this.li + 1);
+    const canNext = isEndless ? this.phase === 'done' : (!last && this.host.isLevelOpen('scout', this.li + 1));
+    const nextLbl = isEndless
+      ? tr('Prossima sfida ∞', 'Next puzzle ∞')
+      : (this.li === SCOUT_LEVELS.length - 2 ? tr('Modalità infinita ∞', 'Infinity Mode ∞') : tr('Avanti', 'Next'));
 
     this.mount.innerHTML =
+      streakBar +
       '<div class="sc-tools">' +
         `<button class="btn sc-tool${this.mode === 'scout' ? ' on' : ''}" id="sc-m-scout" ${this.phase === 'done' ? 'disabled' : ''}>${tr(`Esplora (${left})`, `Scout (${left})`)}</button>` +
         `<button class="btn sc-tool${this.mode === 'line' ? ' on' : ''}" id="sc-m-line" ${this.phase === 'done' ? 'disabled' : ''}>${tr('Recinto dritto', 'Straight')}</button>` +
@@ -491,8 +572,10 @@ export class ScoutOrchardGame {
         `<div class="o-result">${resHTML}</div>` +
         '<div class="s-actions">' +
           (this.phase === 'done'
-            ? `<button class="btn big" id="sc-retry">${tr('Riprova', 'Retry')}</button>` +
-              `<button class="btn primary big${canNext ? ' ready' : ''}" id="sc-next" ${canNext ? '' : 'disabled'}>${tr('Avanti', 'Next')}</button>`
+            ? (isEndless
+              ? `<button class="btn primary big ready" id="sc-next">${nextLbl}</button>`
+              : `<button class="btn big" id="sc-retry">${tr('Riprova', 'Retry')}</button>` +
+                `<button class="btn primary big${canNext ? ' ready' : ''}" id="sc-next" ${canNext ? '' : 'disabled'}>${nextLbl}</button>`)
             : `<button class="btn" id="sc-undo" aria-label="${tr('Annulla recinto', 'Undo fence')}" ${this.fences.length ? '' : 'disabled'}>↶</button>` +
               `<button class="btn" id="sc-clear" aria-label="${tr('Pulisci recinti', 'Clear fences')}" ${this.fences.length ? '' : 'disabled'}>✕</button>` +
               `<button class="btn primary big" id="sc-lock" ${this.fences.length ? '' : 'disabled'}>${tr('Blocca e scopri', 'Lock & Reveal')}</button>`) +
@@ -507,7 +590,10 @@ export class ScoutOrchardGame {
     this.mount.querySelector('#sc-clear')?.addEventListener('click', () => { this.fences = []; this.render(); });
     this.mount.querySelector('#sc-lock')?.addEventListener('click', () => this.lock());
     this.mount.querySelector('#sc-retry')?.addEventListener('click', () => this.load(this.li, true));
-    this.mount.querySelector('#sc-next')?.addEventListener('click', () => { if (this.li + 1 < SCOUT_LEVELS.length) this.host.load(this.li + 1); });
+    this.mount.querySelector('#sc-next')?.addEventListener('click', () => {
+      if (isEndless) this.load(this.li, true, true);
+      else if (this.li + 1 < SCOUT_LEVELS.length) this.host.load(this.li + 1);
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => this.onDown(e));
     this.canvas.addEventListener('pointermove', (e) => this.onMove(e));
@@ -571,7 +657,15 @@ export class ScoutOrchardGame {
     if (!this.fences.length || this.phase === 'done') return;
     const ev = evaluateScout(this.lv, this.fences, this.samples, this.testPts);
     let earned = 0;
-    if (ev.pass) {
+    if (this.lv.endless) {
+      if (ev.pass) {
+        this.streak += 1;
+        earned = scoutStreakPay(this.streak);
+        if (this.host.recordEndlessWin) this.host.recordEndlessWin(earned);
+      } else {
+        this.streak = 0;
+      }
+    } else if (ev.pass) {
       const base = ev.stars === 3 ? 8 : ev.stars === 2 ? 6 : 4;
       earned = this.host.recordPass('scout', this.lv.id, ev.stars, base);
     }

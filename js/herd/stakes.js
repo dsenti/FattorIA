@@ -9,12 +9,12 @@ import { tr, isEn } from '../i18n.js';
 
 export function stakesHelpHTML() {
   return tr(
-    '<h2>Soglia e rischi · Quale errore pesa di più?</h2>' +
-    '<p>Nella vita reale <b>non tutti gli errori costano uguale</b>! Leggi la storia della fattoria e guarda la scena.</p>' +
-    '<p>Tocca uno dei due pulsanti in basso per assegnare la <b>penalità più pesante</b> (es. <b>-10</b> invece di <b>-2</b>) all\'errore più grave. Puoi scambiarli quando vuoi, poi premi <b>Metti alla prova</b> per vedere cosa succede!</p>',
+    '<h2>Rischi e scelte · Quale errore pesa di più?</h2>' +
+    '<p>Nella vita reale <b>non tutti gli errori costano uguale</b>! Ogni giro propone <b>4 scenari mescolati</b> della fattoria.</p>' +
+    '<p>Tocca uno dei due pulsanti in basso per assegnare la <b>penalità più pesante</b> all\'errore più grave, poi premi <b>Metti alla prova</b> per vedere l\'animazione! Fai <b>4 su 4</b> per passare al giro successivo e sbloccare il <b>Robot pastore</b>.</p>',
     '<h2>Stakes & Loss · Which Mistake Hurts More?</h2>' +
-    '<p>In real life, <b>not all mistakes cost the same</b>! Read the farm story and look at the scene.</p>' +
-    '<p>Tap one of the two buttons below to assign the <b>heavier loss penalty</b> (e.g. <b>-10</b> instead of <b>-2</b>) to the worse mistake. Tap either button to swap weights, then hit <b>Test AI</b> to watch what happens!</p>',
+    '<p>In real life, <b>not all mistakes cost the same</b>! Each round draws <b>4 randomized farm scenarios</b>.</p>' +
+    '<p>Tap one of the two buttons below to assign the <b>heavier loss penalty</b> to the worse mistake, then hit <b>Test AI</b> to watch what happens! Score <b>4/4</b> to unlock the next round and reach the <b>Sheepdog Robot</b>.</p>',
   );
 }
 
@@ -164,6 +164,27 @@ export const STAKES_LEVELS = [
     badEn: 'Lamp ran way too hot: overheating ruined the clutch of eggs!',
   },
 ];
+
+export const STAKES_ROUNDS = [
+  { id: 'sr_1', count: 4, title: 'Giro 1 · Scelte in fattoria', titleEn: 'Round 1 · Farm Stakes' },
+  { id: 'sr_2', count: 4, title: 'Giro 2 · Rischi reali', titleEn: 'Round 2 · Real Risks' },
+  { id: 'sr_3', count: 4, title: 'Giro 3 · Sfida finale', titleEn: 'Round 3 · Final Stakes' },
+];
+
+export function drawStakesRound(roundIdx, seed = 1, deckOrder = null) {
+  let order = deckOrder;
+  if (!order || order.length !== STAKES_LEVELS.length) {
+    order = STAKES_LEVELS.map((_, i) => i);
+    let s = ((seed >>> 0) || 1);
+    const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+  }
+  const start = (roundIdx % STAKES_ROUNDS.length) * 4;
+  return order.slice(start, start + 4).map((idx) => STAKES_LEVELS[idx]);
+}
 
 export function evaluateStakes(lv, choice) {
   const pass = choice === lv.answer;
@@ -1384,14 +1405,21 @@ export class StakesGame {
   constructor(mount, host) {
     this.mount = mount;
     this.host = host;
-    this.li = 0;
-    this.choice = null; // 'A' | 'B'
-    this.phase = 'idle'; // 'idle' | 'anim' | 'done'
+    this.li = 0;         // current round index (0..2)
+    this.qi = 0;         // question index within round (0..3)
+    this.round = STAKES_ROUNDS[0];
+    this.cards = [];     // 4 randomized STAKES_LEVELS scenarios for this round
+    this.results = [];   // boolean[] per question in round
+    this.deckOrder = null;
+    this.attempt = 0;
+    this.choice = null;  // 'A' | 'B'
+    this.phase = 'idle'; // 'idle' | 'anim' | 'done' | 'summary'
     this.animT = 0;
     this.idleT = 0;
     this.raf = 0;
     this.lastFrame = 0;
     this.tested = null;
+    this.roundEarned = 0;
     this.animStart = 0;
     this.pendingEv = null;
     onSpritesReady(() => this.draw());
@@ -1402,7 +1430,7 @@ export class StakesGame {
   }
 
   startLoop() {
-    if (this.raf) return;
+    if (this.raf || this.phase === 'summary') return;
     this.lastFrame = performance.now();
     const tick = (now) => {
       if (!this.canvas || !this.canvas.isConnected) { this.raf = 0; return; }
@@ -1411,13 +1439,12 @@ export class StakesGame {
         this.lastFrame = now;
         this.idleT += dt;
         if (this.phase === 'anim') {
-          const dur = 2050;
+          const dur = 1950;
           this.animT = Math.min(1, (now - this.animStart) / dur);
           if (this.animT >= 1) {
             const ev = this.pendingEv;
-            let earned = 0;
-            if (ev && ev.pass) earned = this.host.recordPass('stakes', this.lv.id, ev.stars, 6);
-            this.tested = ev ? { ...ev, earned } : null;
+            this.tested = ev;
+            this.results[this.qi] = !!(ev && ev.pass);
             this.phase = 'done';
             this.raf = 0;
             this.render();
@@ -1431,30 +1458,118 @@ export class StakesGame {
     this.raf = requestAnimationFrame(tick);
   }
 
-  load(i) {
+  makeShuffledDeck() {
+    const order = STAKES_LEVELS.map((_, idx) => idx);
+    let s = ((Date.now() ^ (this.attempt * 2654435761)) >>> 0) || 1;
+    const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let j = order.length - 1; j > 0; j--) {
+      const k = Math.floor(rand() * (j + 1));
+      [order[j], order[k]] = [order[k], order[j]];
+    }
+    return order;
+  }
+
+  load(i, reshuffle = false) {
     this.stopAnim();
-    this.li = i;
-    this.lv = STAKES_LEVELS[i];
+    this.li = Math.max(0, Math.min(STAKES_ROUNDS.length - 1, i));
+    this.round = STAKES_ROUNDS[this.li];
+    this.attempt += 1;
+    if (!this.deckOrder || reshuffle) this.deckOrder = this.makeShuffledDeck();
+    this.cards = drawStakesRound(this.li, Date.now() + this.attempt * 97, this.deckOrder);
+    this.qi = 0;
+    this.lv = this.cards[0];
+    this.results = [];
     this.choice = null;
     this.phase = 'idle';
     this.animT = 0;
     this.tested = null;
+    this.roundEarned = 0;
     this.pendingEv = null;
     this.render();
   }
 
+  nextQuestion() {
+    if (this.qi + 1 < this.cards.length) {
+      this.stopAnim();
+      this.qi += 1;
+      this.lv = this.cards[this.qi];
+      this.choice = null;
+      this.phase = 'idle';
+      this.animT = 0;
+      this.tested = null;
+      this.pendingEv = null;
+      this.render();
+    } else {
+      // Round complete: require 4/4 right to pass!
+      this.stopAnim();
+      const right = this.results.filter(Boolean).length;
+      const passed = right === this.cards.length;
+      this.roundEarned = passed ? this.host.recordPass('stakes', this.round.id, 3, 10) : 0;
+      this.phase = 'summary';
+      this.render();
+    }
+  }
+
   render() {
+    const rdTitle = isEn() ? this.round.titleEn : this.round.title;
+    const dots = this.cards.map((_, idx) => {
+      const done = idx < this.results.length;
+      const cls = done ? (this.results[idx] ? ' ok' : ' bad') : (idx === this.qi && this.phase !== 'summary' ? ' cur' : '');
+      return `<span class="stk-dot${cls}"></span>`;
+    }).join('');
+
+    if (this.phase === 'summary') {
+      const right = this.results.filter(Boolean).length;
+      const total = this.cards.length;
+      const passed = right === total;
+      const last = this.li === STAKES_ROUNDS.length - 1;
+      const st = [0, 1, 2].map((k) => `<span class="o-star${passed && k < 3 ? ' on' : ''}"></span>`).join('');
+      const coinSpan = this.roundEarned > 0 ? `<span class="o-coins">+${this.roundEarned} ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
+      this.host.updateHeader(this.li, STAKES_ROUNDS.length, `${rdTitle} · ${right}/${total}`);
+
+      const review = this.cards.map((c, idx) => {
+        const ok = this.results[idx];
+        const t = isEn() ? c.titleEn : c.title;
+        const note = ok ? (isEn() ? c.goodEn : c.good) : (isEn() ? c.badEn : c.bad);
+        return `<div class="stk-sum-row ${ok ? 'ok' : 'bad'}"><b>${ok ? '✓' : '✕'} ${t}</b><span>${note}</span></div>`;
+      }).join('');
+
+      const nextBtn = passed
+        ? (last
+          ? `<button class="btn primary big ready" id="stk-to-rl">${tr('Vai a 2. Robot pastore ➜', 'Go to 2. Sheepdog ➜')}</button>`
+          : `<button class="btn primary big ready" id="stk-next-round">${tr('Prossimo giro ➜', 'Next round ➜')}</button>`)
+        : `<button class="btn primary big" id="stk-retry-round">${tr('Riprova (nuovo ordine)', 'Retry (reshuffle)')}</button>`;
+
+      this.mount.innerHTML =
+        `<div class="stk-progress"><span>${rdTitle}</span><span class="stk-dots">${dots}</span><span><b>${right}/${total}</b></span></div>` +
+        '<div class="stk-summary">' +
+          `<div class="o-res-top"><span class="o-stars">${st}</span><span><b>${passed ? tr('Giro superato! 4/4!', 'Round cleared! 4/4!') : tr(`Hai fatto ${right}/${total}: servono 4/4!`, `Scored ${right}/${total}: need 4/4!`)}</b></span>${coinSpan}</div>` +
+          `<div class="stk-sum-list">${review}</div>` +
+        '</div>' +
+        '<div class="s-bottom"><div class="s-actions">' +
+          (passed ? `<button class="btn big" id="stk-retry-round">${tr('Rigioca', 'Replay')}</button>` : '') +
+          nextBtn +
+        '</div></div>';
+
+      this.canvas = null;
+      this.mount.querySelector('#stk-retry-round')?.addEventListener('click', () => this.load(this.li, true));
+      this.mount.querySelector('#stk-next-round')?.addEventListener('click', () => this.host.load(this.li + 1));
+      this.mount.querySelector('#stk-to-rl')?.addEventListener('click', () => this.host.openOption('rl'));
+      return;
+    }
+
     const lv = this.lv;
     const title = isEn() ? lv.titleEn : lv.title;
     const story = isEn() ? lv.storyEn : lv.story;
     const optA = isEn() ? lv.optAEn : lv.optA;
     const optB = isEn() ? lv.optBEn : lv.optB;
-    this.host.updateHeader(this.li, STAKES_LEVELS.length, title);
+    this.host.updateHeader(this.li, STAKES_ROUNDS.length, `${rdTitle} · ${this.qi + 1}/${this.cards.length}`);
 
     const badgeA = this.choice === 'A' ? lv.heavy : this.choice === 'B' ? lv.light : '?';
     const badgeB = this.choice === 'B' ? lv.heavy : this.choice === 'A' ? lv.light : '?';
     const clsA = this.choice === 'A' ? 'heavy' : this.choice === 'B' ? 'light' : '';
     const clsB = this.choice === 'B' ? 'heavy' : this.choice === 'A' ? 'light' : '';
+    const locked = this.phase === 'anim' || this.phase === 'done';
 
     let resHTML = tr(
       'Tocca quale dei due errori deve avere la penalità più pesante, poi premi Prova!',
@@ -1462,27 +1577,26 @@ export class StakesGame {
     );
     if (this.tested && this.phase === 'done') {
       const ev = this.tested;
-      const st = [0, 1, 2].map((k) => `<span class="o-star${k < ev.stars ? ' on' : ''}"></span>`).join('');
-      const coinSpan = ev.earned > 0 ? `<span class="o-coins">+${ev.earned} ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
       const note = ev.pass ? (isEn() ? lv.goodEn : lv.good) : (isEn() ? lv.badEn : lv.bad);
-      resHTML = `<div class="o-res-top"><span class="o-stars">${st}</span><span><b>${ev.pass ? tr('Scelta giusta!', 'Right loss!') : tr('Riprova!', 'Try swapping!')}</b></span>${coinSpan}</div>` +
+      resHTML = `<div class="o-res-top"><span class="stk-verdict ${ev.pass ? 'ok' : 'bad'}">${ev.pass ? tr('✓ Giusto!', '✓ Right!') : tr('✕ Sbagliato!', '✕ Missed!')}</span><span><b>${title}</b></span></div>` +
         `<div class="o-res-note">${note}</div>`;
     } else if (this.phase === 'anim') {
       resHTML = tr('Simulazione in corso… guarda cosa succede!', 'Simulating… watch what happens!');
     }
 
-    const last = this.li === STAKES_LEVELS.length - 1;
-    const canNext = !last && this.host.isLevelOpen('stakes', this.li + 1);
+    const isLastQ = this.qi === this.cards.length - 1;
+    const nextLbl = isLastQ ? tr('Vedi risultato', 'See result') : tr('Prossimo scenario ➜', 'Next scenario ➜');
 
     this.mount.innerHTML =
+      `<div class="stk-progress"><span>${tr('Domanda', 'Question')} <b>${this.qi + 1}/${this.cards.length}</b></span><span class="stk-dots">${dots}</span><span class="stk-req">${tr('Obiettivo: 4/4', 'Goal: 4/4')}</span></div>` +
       `<div class="stk-story"><b>${title}:</b> ${story}</div>` +
       '<div class="stk-chart-wrap stk-scene-wrap"><canvas id="stk-canvas"></canvas></div>' +
       '<div class="stk-pick-row">' +
-        `<button class="btn stk-pick ${clsA}" id="stk-pick-a" ${this.phase === 'anim' ? 'disabled' : ''}>` +
+        `<button class="btn stk-pick ${clsA}" id="stk-pick-a" ${locked ? 'disabled' : ''}>` +
           `<span class="stk-loss-badge ${clsA}">${tr('Perdita', 'Loss')}: <b>${badgeA}</b></span>` +
           `<span class="stk-pick-lbl">${optA}</span>` +
         '</button>' +
-        `<button class="btn stk-pick ${clsB}" id="stk-pick-b" ${this.phase === 'anim' ? 'disabled' : ''}>` +
+        `<button class="btn stk-pick ${clsB}" id="stk-pick-b" ${locked ? 'disabled' : ''}>` +
           `<span class="stk-loss-badge ${clsB}">${tr('Perdita', 'Loss')}: <b>${badgeB}</b></span>` +
           `<span class="stk-pick-lbl">${optB}</span>` +
         '</button>' +
@@ -1490,8 +1604,9 @@ export class StakesGame {
       '<div class="s-bottom">' +
         `<div class="o-result">${resHTML}</div>` +
         '<div class="s-actions">' +
-          `<button class="btn olive big" id="stk-test" ${!this.choice || this.phase === 'anim' ? 'disabled' : ''}>${tr('Metti alla prova', 'Test AI')}</button>` +
-          `<button class="btn primary big${canNext ? ' ready' : ''}" id="stk-next" ${canNext ? '' : 'disabled'}>${tr('Avanti', 'Next')}</button>` +
+          (this.phase === 'done'
+            ? `<button class="btn primary big ready" id="stk-next">${nextLbl}</button>`
+            : `<button class="btn olive big" id="stk-test" ${!this.choice || this.phase === 'anim' ? 'disabled' : ''}>${tr('Metti alla prova', 'Test AI')}</button>`) +
         '</div>' +
       '</div>';
 
@@ -1499,23 +1614,22 @@ export class StakesGame {
     this.mount.querySelector('#stk-pick-a')?.addEventListener('click', () => this.pick('A'));
     this.mount.querySelector('#stk-pick-b')?.addEventListener('click', () => this.pick('B'));
     this.mount.querySelector('#stk-test')?.addEventListener('click', () => this.runTest());
-    this.mount.querySelector('#stk-next')?.addEventListener('click', () => { if (this.li + 1 < STAKES_LEVELS.length) this.host.load(this.li + 1); });
+    this.mount.querySelector('#stk-next')?.addEventListener('click', () => this.nextQuestion());
 
     this.draw();
     this.startLoop();
   }
 
   pick(side) {
-    if (this.phase === 'anim') return;
+    if (this.phase !== 'idle') return;
     this.choice = side;
-    this.phase = 'idle';
     this.animT = 0;
     this.tested = null;
     this.render();
   }
 
   runTest() {
-    if (!this.choice || this.phase === 'anim') return;
+    if (!this.choice || this.phase !== 'idle') return;
     this.stopAnim();
     this.pendingEv = evaluateStakes(this.lv, this.choice);
     this.phase = 'anim';
@@ -1526,7 +1640,7 @@ export class StakesGame {
   }
 
   draw() {
-    if (!this.canvas) return;
+    if (!this.canvas || !this.lv) return;
     const rect = this.canvas.getBoundingClientRect();
     const w = 196;
     const h = clamp(Math.round(w * (rect.height / Math.max(1, rect.width))), 108, 138);
