@@ -49,6 +49,57 @@ function makeRegularGrid(nx, ny, r, jitter = 0.014) {
   return pts;
 }
 
+// Organic natural-looking forest floor scatter: stratified cells with generous random jitter
+// plus soft repulsion passes so mushrooms never overlap and never look like a rigid grid.
+function makeOrganicField(nx, ny, r, minDist = 0.092) {
+  const pts = [];
+  const margin = 0.07;
+  const span = 1 - 2 * margin;
+  const cw = span / nx, ch = span / ny;
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const x = margin + (ix + 0.1 + r() * 0.8) * cw;
+      const y = margin + (iy + 0.1 + r() * 0.8) * ch;
+      pts.push({ x, y });
+    }
+  }
+  // Gentle repulsion relaxation to prevent overlap while keeping organic irregularity
+  for (let pass = 0; pass < 6; pass++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const dx = pts[j].x - pts[i].x, dy = pts[j].y - pts[i].y;
+        const d = Math.hypot(dx, dy) || 1e-4;
+        if (d < minDist) {
+          const push = (minDist - d) * 0.52;
+          const ux = dx / d, uy = dy / d;
+          pts[i].x -= ux * push; pts[i].y -= uy * push;
+          pts[j].x += ux * push; pts[j].y += uy * push;
+        }
+      }
+      pts[i].x = Math.max(margin, Math.min(1 - margin, pts[i].x));
+      pts[i].y = Math.max(margin, Math.min(1 - margin, pts[i].y));
+    }
+  }
+  return pts;
+}
+
+function flipNearest(pts, targets) {
+  const used = new Set();
+  for (const [tx, ty] of targets) {
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      if (used.has(i)) continue;
+      const d = (pts[i].x - tx) ** 2 + (pts[i].y - ty) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0) {
+      used.add(best);
+      pts[best].c = 1 - pts[best].c;
+    }
+  }
+  return pts;
+}
+
 // ------------------------------------------------------------------ 1D Step-Function Regression Tree (Greedy CART)
 export function fitRegTree(train, maxSplits) {
   if (maxSplits <= 0) {
@@ -163,90 +214,94 @@ export function fitKnn(train, k) {
 }
 
 // ------------------------------------------------------------------ 13 Unified Levels + Infinity Mode
-// Levels 1–5: Systematic, regular-grid Mushroom k-NN (visual pattern is immediately obvious!)
+// Levels 1–5: Organic, natural-looking Mushroom k-NN (clear visual sweet spots!)
 // Levels 6–13: 1D & 2D Decision Tree Splits (continuous slider)
 // Level 14 (∞): Endless procedural 1D & 2D Decision Tree Splits ONLY (with exponential streak pay!)
 export const CAPACITY_LEVELS = [
-  // ---------------- Levels 1–5: Systematic Regular-Grid Mushroom k-NN (FIRST!)
+  // ---------------- Levels 1–5: Organic Forest-Floor Mushroom k-NN (FIRST!)
   {
-    id: 'cp_knn_linea', mode: 'knn', passAcc: 0.98,
-    title: 'Funghi · Confine con intrusi', titleEn: 'Mushrooms · Outliers on a Split',
-    story: 'I funghi buoni stanno a sinistra e quelli velenosi a destra, tranne pochi errori isolati! Con k = 1 l\'IA copia ogni errore.',
-    storyEn: 'Edible mushrooms sit on the left and toxic ones on the right, with a few lone errors! With k = 1, the AI copies every error.',
+    id: 'cp_knn_linea', mode: 'knn', passAcc: 0.91,
+    title: 'Funghi · Quattro radure con intrusi', titleEn: 'Mushrooms · Four Patches & Intruders',
+    story: 'Quattro zone alternate di funghi buoni e velenosi, con 4 intrusi isolati! Con k = 1 l\'IA copia gli errori; con k troppo grande mescola gli angoli.',
+    storyEn: 'Four alternating patches of edible and toxic mushrooms with 4 lone intruders! k = 1 copies the errors; huge k blurs the corners.',
     gen(r) {
-      const g = makeRegularGrid(8, 8, r, 0.012);
-      const testG = makeRegularGrid(12, 12, r, 0.01);
-      const flips = new Set(['1,1', '2,5', '5,2', '6,6', '1,6', '6,1']);
-      const zone = (x) => (x < 0.5 ? 1 : 0);
+      const g = makeOrganicField(7, 7, r, 0.095);
+      const testG = makeRegularGrid(12, 12, r, 0.015);
+      const zone = (x, y) => (((x < 0.5) === (y < 0.5)) ? 1 : 0);
+      const train = g.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) }));
+      flipNearest(train, [[0.22, 0.22], [0.78, 0.78], [0.22, 0.78], [0.78, 0.22]]);
       return {
-        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x) : zone(p.x) })),
-        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x) })),
+        train,
+        test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
       };
     },
   },
   {
-    id: 'cp_knn_isole', mode: 'knn', passAcc: 0.91,
-    title: 'Funghi · Tre radure ordinate', titleEn: 'Mushrooms · Three Neat Groves',
-    story: 'Tre piccoli quadrati di porcini buoni in mezzo al veleno! Se k è troppo grande, i vicini rossi cancellano le radure.',
-    storyEn: 'Three neat little clusters of edible mushrooms inside toxic woods! If k is too large, surrounding red neighbors erase them.',
+    id: 'cp_knn_isole', mode: 'knn', passAcc: 0.85,
+    title: 'Funghi · Tre radure nel bosco', titleEn: 'Mushrooms · Three Forest Groves',
+    story: 'Tre piccole radure pulite di porcini buoni in mezzo al veleno! Nessun rumore: se k è troppo grande, i vicini rossi cancellano le radure.',
+    storyEn: 'Three small, clean groves of edible mushrooms inside toxic woods! No noise here: if k is too large, red neighbors erase them.',
     gen(r) {
-      const g = makeRegularGrid(8, 8, r, 0.012);
-      const testG = makeRegularGrid(12, 12, r, 0.01);
-      const inGrove = (x, y) => [[0.25, 0.25], [0.75, 0.25], [0.50, 0.75]].some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 0.14);
-      const edible = (ix, iy) => ((ix === 1 || ix === 2) && (iy === 1 || iy === 2))
-        || ((ix === 5 || ix === 6) && (iy === 1 || iy === 2))
-        || ((ix === 3 || ix === 4) && (iy === 5 || iy === 6));
+      const g = makeOrganicField(7, 7, r, 0.095);
+      const testG = makeRegularGrid(12, 12, r, 0.015);
+      const inGrove = (x, y) => [[0.24, 0.26], [0.76, 0.26], [0.50, 0.76]].some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 0.175);
       return {
-        train: g.map((p) => ({ x: p.x, y: p.y, c: edible(p.ix, p.iy) ? 1 : 0 })),
+        train: g.map((p) => ({ x: p.x, y: p.y, c: inGrove(p.x, p.y) ? 1 : 0 })),
         test: testG.map((p) => ({ x: p.x, y: p.y, c: inGrove(p.x, p.y) ? 1 : 0 })),
       };
     },
   },
   {
-    id: 'cp_knn_sentiero', mode: 'knn', passAcc: 0.915,
+    id: 'cp_knn_sentiero', mode: 'knn', passAcc: 0.895,
     title: 'Funghi · Sentiero stretto', titleEn: 'Mushrooms · Narrow Trail',
-    story: 'Una fascia ordinata di porcini al centro con 6 errori sparsi: k = 1 buca il sentiero, k troppo grande lo sommerge!',
-    storyEn: 'A neat horizontal ribbon of edible mushrooms with 6 lone flips: k = 1 pokes holes, huge k drowns out the trail!',
+    story: 'Una fascia di porcini attraversa il bosco con qualche errore sparso: k = 1 buca il sentiero, k troppo grande lo sommerge!',
+    storyEn: 'A ribbon of edible mushrooms runs across the woods with a few lone flips: k = 1 pokes holes, huge k drowns out the trail!',
     gen(r) {
-      const g = makeRegularGrid(8, 8, r, 0.012);
-      const testG = makeRegularGrid(12, 12, r, 0.01);
-      const zone = (_x, y) => (Math.abs(y - 0.5) < 0.15 ? 1 : 0);
-      const flips = new Set(['1,3', '6,4', '2,1', '5,6', '1,6', '6,1']);
+      const g = makeOrganicField(7, 7, r, 0.095);
+      const testG = makeRegularGrid(12, 12, r, 0.015);
+      const zone = (_x, y) => (Math.abs(y - 0.5) < 0.145 ? 1 : 0);
+      const train = g.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) }));
+      flipNearest(train, [[0.25, 0.50], [0.75, 0.50], [0.20, 0.16], [0.80, 0.16], [0.24, 0.84], [0.76, 0.84]]);
       return {
-        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x, p.y) : zone(p.x, p.y) })),
+        train,
         test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
       };
     },
   },
   {
-    id: 'cp_knn_isola', mode: 'knn', passAcc: 0.94,
+    id: 'cp_knn_isola', mode: 'knn', passAcc: 0.90,
     title: 'Funghi · L\'isola del Matese', titleEn: 'Mushrooms · Central Island',
-    story: 'Un\'isola quadrata di porcini al centro con qualche fungo sbagliato: trova il k intermedio perfetto!',
-    storyEn: 'A square edible island in the middle with a few noisy flips: find the balanced middle k!',
+    story: 'Un\'isola di porcini al centro del bosco con qualche fungo sbagliato: trova il k intermedio perfetto!',
+    storyEn: 'An edible island in the center of the woods with a few noisy flips: find the balanced middle k!',
     gen(r) {
-      const g = makeRegularGrid(8, 8, r, 0.012);
-      const testG = makeRegularGrid(12, 12, r, 0.01);
-      const inIsl = (ix, iy) => ix >= 2 && ix <= 4 && iy >= 2 && iy <= 4;
-      const zone = (x, y) => (x >= 0.25 && x <= 0.63 && y >= 0.25 && y <= 0.63 ? 1 : 0);
-      const flips = new Set(['3,3', '0,1', '6,0', '7,5', '1,7', '6,7']);
+      const g = makeOrganicField(7, 7, r, 0.095);
+      const testG = makeRegularGrid(12, 12, r, 0.015);
+      const zone = (x, y) => (Math.hypot(x - 0.5, y - 0.5) < 0.25 ? 1 : 0);
+      const train = g.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) }));
+      flipNearest(train, [[0.50, 0.50], [0.16, 0.18], [0.84, 0.18], [0.16, 0.82], [0.84, 0.82]]);
       return {
-        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? (inIsl(p.ix, p.iy) ? 0 : 1) : (inIsl(p.ix, p.iy) ? 1 : 0) })),
+        train,
         test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
       };
     },
   },
   {
-    id: 'cp_knn_rumore', mode: 'knn', passAcc: 0.832,
+    id: 'cp_knn_rumore', mode: 'knn', passAcc: 0.82,
     title: 'Funghi · Bosco rumoroso', titleEn: 'Mushrooms · Heavy Noise',
-    story: 'Qui il confine è una diagonale ma c\'è tantissimo rumore (anche coppie di errori!): serve un k grande per filtrarlo!',
-    storyEn: 'A clean diagonal split buried under heavy noise (even pairs of errors!): you need a large k to smooth it out!',
+    story: 'Qui il confine è una diagonale ma ci sono interi mucchietti di errori! Serve un k molto grande per ignorarli!',
+    storyEn: 'A clean diagonal split buried under clumps of noisy errors! You need a large k to outvote them!',
     gen(r) {
-      const g = makeRegularGrid(8, 8, r, 0.012);
-      const testG = makeRegularGrid(12, 12, r, 0.01);
+      const g = makeOrganicField(7, 7, r, 0.095);
+      const testG = makeRegularGrid(12, 12, r, 0.015);
       const zone = (x, y) => (x + y < 1.0 ? 1 : 0);
-      const flips = new Set(['1,1', '1,2', '3,1', '0,4', '2,3', '6,2', '6,3', '4,6', '5,5', '7,4', '5,6', '2,0', '4,1', '6,5', '3,6', '7,6']);
+      const train = g.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) }));
+      flipNearest(train, [
+        [0.22, 0.22], [0.22, 0.22], [0.22, 0.22], [0.22, 0.22], [0.22, 0.22],
+        [0.78, 0.78], [0.78, 0.78], [0.78, 0.78], [0.78, 0.78], [0.78, 0.78],
+        [0.16, 0.62], [0.84, 0.38],
+      ]);
       return {
-        train: g.map((p) => ({ x: p.x, y: p.y, c: flips.has(`${p.ix},${p.iy}`) ? 1 - zone(p.x, p.y) : zone(p.x, p.y) })),
+        train,
         test: testG.map((p) => ({ x: p.x, y: p.y, c: zone(p.x, p.y) })),
       };
     },
@@ -511,16 +566,58 @@ export function evaluateCapacity(lv, data, cap) {
 
 function drawMushroom(ctx, x, y, edible, isTest) {
   const cx = Math.round(x), cy = Math.round(y);
-  ctx.fillStyle = isTest ? '#1a425e' : '#22313a';
-  ctx.fillRect(cx - 5, cy - 4, 10, 6);
-  ctx.fillRect(cx - 2, cy + 2, 4, 4);
-  ctx.fillStyle = edible ? '#8b5e34' : '#d94832';
-  ctx.fillRect(cx - 4, cy - 3, 8, 4);
-  ctx.fillStyle = '#efe2c4';
-  ctx.fillRect(cx - 1, cy + 2, 2, 3);
-  if (!edible) {
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(cx - 3, cy - 2, 2, 1); ctx.fillRect(cx + 1, cy - 1, 2, 1);
+  const ink = isTest ? '#1a425e' : '#241812';
+
+  if (edible) {
+    // Plump chestnut-brown porcini (rounded dome cap + thick cream stalk)
+    ctx.fillStyle = ink;
+    ctx.fillRect(cx - 5, cy - 9, 10, 2);
+    ctx.fillRect(cx - 7, cy - 7, 14, 2);
+    ctx.fillRect(cx - 8, cy - 5, 16, 4);
+    ctx.fillRect(cx - 7, cy - 1, 14, 2);
+    ctx.fillRect(cx - 4, cy + 1, 8, 8);
+    // Warm chestnut cap + sunlit highlight + underside shadow
+    ctx.fillStyle = '#9c622e';
+    ctx.fillRect(cx - 7, cy - 4, 14, 3);
+    ctx.fillRect(cx - 6, cy - 6, 12, 2);
+    ctx.fillRect(cx - 4, cy - 8, 8, 2);
+    ctx.fillStyle = '#cc9150';
+    ctx.fillRect(cx - 4, cy - 7, 6, 2);
+    ctx.fillRect(cx - 5, cy - 5, 4, 1);
+    ctx.fillStyle = '#6c3f1b';
+    ctx.fillRect(cx - 6, cy - 1, 12, 1);
+    // Chunky cream stalk
+    ctx.fillStyle = '#f5e8c8';
+    ctx.fillRect(cx - 3, cy + 1, 6, 7);
+    ctx.fillStyle = '#d9c398';
+    ctx.fillRect(cx + 1, cy + 1, 2, 7);
+  } else {
+    // Bright crimson fly-agaric toadstool (domed red cap + bold white spots + slender white stem)
+    ctx.fillStyle = ink;
+    ctx.fillRect(cx - 5, cy - 9, 10, 2);
+    ctx.fillRect(cx - 7, cy - 7, 14, 2);
+    ctx.fillRect(cx - 8, cy - 5, 16, 5);
+    ctx.fillRect(cx - 3, cy, 6, 9);
+    // Scarlet red cap + bright top + darker rim
+    ctx.fillStyle = '#e02f24';
+    ctx.fillRect(cx - 7, cy - 4, 14, 3);
+    ctx.fillRect(cx - 6, cy - 6, 12, 2);
+    ctx.fillRect(cx - 4, cy - 8, 8, 2);
+    ctx.fillStyle = '#ff5a47';
+    ctx.fillRect(cx - 4, cy - 7, 6, 2);
+    ctx.fillStyle = '#a31b13';
+    ctx.fillRect(cx - 7, cy - 1, 14, 1);
+    // Three bold crisp white toadstool spots
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 5, cy - 4, 2, 2);
+    ctx.fillRect(cx - 1, cy - 7, 2, 2);
+    ctx.fillRect(cx + 3, cy - 4, 2, 2);
+    // Slender pale stem + neat collar inside dark outline
+    ctx.fillStyle = '#fcf8f0';
+    ctx.fillRect(cx - 2, cy, 4, 8);
+    ctx.fillStyle = '#dfd3ba';
+    ctx.fillRect(cx - 2, cy + 2, 4, 1);
+    ctx.fillRect(cx + 1, cy, 1, 8);
   }
 }
 
@@ -714,7 +811,7 @@ export class CapacityGame {
     const { ctx, W: w, H: h } = fitPixelCanvas(this.canvas);
     ctx.fillStyle = '#fbf7ef'; ctx.fillRect(0, 0, w, h);
 
-    const padL = 26, padR = 12, padT = 12, padB = 22;
+    const padL = this.lv.mode === 'knn' ? 12 : 26, padR = 12, padT = 10, padB = 22;
     const pw = w - padL - padR, ph = h - padT - padB;
     const sx = (x) => padL + x * pw;
     const sy = (y) => padT + (1 - y) * ph;
@@ -804,7 +901,8 @@ export class CapacityGame {
           if (!ok) { ctx.strokeStyle = '#22313a'; ctx.lineWidth = 1.4; ctx.strokeRect(px - 4.5, py - 4.5, 9, 9); }
         }
       }
-      for (const p of this.data.train) drawMushroom(ctx, sx(p.x), sy(p.y), p.c === 1, false);
+      const ordered = this.data.train.slice().sort((a, b) => b.y - a.y);
+      for (const p of ordered) drawMushroom(ctx, sx(p.x), sy(p.y), p.c === 1, false);
       ctx.fillStyle = '#5B3A29'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(tr('Funghi (marrone = buono, rosso = velenoso)', 'Mushrooms (brown = edible, red = toxic)'), padL + pw / 2, h - 5);
     }
