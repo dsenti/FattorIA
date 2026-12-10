@@ -1,10 +1,10 @@
-// Station 5 · Tab 2: Loss Choice — Illustrated Farming Scenarios (12 levels).
-// For each real-world farm story, the player sees an illustrated pixel-art scene and chooses
-// WHICH of the two mistakes should carry the heavier loss penalty (-10/-12/-15 vs -1/-2).
-// Clicking either button swaps the heavy & light loss penalties; tapping Test plays a cute
-// pixel-art animation showing what happens under that loss function! No emoji.
-import { fitPixelCanvas } from '../pixel.js';
-import { spriteImgHTML } from '../weighing/sprites.js';
+// Station 5 · Tab 2: Loss Choice — Illustrated Animated Farming Dioramas (12 levels).
+// For each real-world farm story, the player sees a rich hero-scale animated pixel-art diorama
+// and chooses WHICH of the two mistakes should carry the heavier loss penalty (-9..-15 vs -1..-2).
+// Clicking either button swaps the heavy & light loss badges; tapping Test AI plays a multi-beat
+// 2-second pixel-art animation showing the consequence of that loss weighting! No emoji.
+import { blit, size, has, onSpritesReady, spriteImgHTML } from '../weighing/sprites.js';
+import { drawDetailedWolf, drawDetailedSheep } from './art.js';
 import { tr, isEn } from '../i18n.js';
 
 export function stakesHelpHTML() {
@@ -18,12 +18,6 @@ export function stakesHelpHTML() {
   );
 }
 
-// Each scenario has:
-// - scene: visual renderer key
-// - heavy / light: the two asymmetric loss numbers shown as swappable badges
-// - answer: 'A' | 'B' (which mistake SHOULD get the heavy loss!)
-// - optA / optB: short mistake labels for the two buttons
-// - goodNote / badNote: cute outcome explanation after the animation plays
 export const STAKES_LEVELS = [
   {
     id: 'st_lupo', scene: 'wolf', heavy: -12, light: -1, answer: 'B',
@@ -177,255 +171,1211 @@ export function evaluateStakes(lv, choice) {
   return { choice, pass, stars, expected: lv.answer };
 }
 
-// ------------------------------------------------------------------ Cute Pixel-Art Scene & Outcome Animations
-function drawFarmer(ctx, x, y, happy = true) {
-  ctx.fillStyle = '#22313a'; ctx.fillRect(x - 6, y - 22, 12, 22);
-  ctx.fillStyle = '#d9a443'; ctx.fillRect(x - 8, y - 25, 16, 4); ctx.fillRect(x - 5, y - 28, 10, 4); // straw hat
-  ctx.fillStyle = '#f1c9aa'; ctx.fillRect(x - 4, y - 21, 8, 7); // face
-  ctx.fillStyle = '#3f7696'; ctx.fillRect(x - 5, y - 14, 10, 9); // overalls
-  ctx.fillStyle = '#5c3c24'; ctx.fillRect(x - 5, y - 5, 4, 5); ctx.fillRect(x + 1, y - 5, 4, 5); // boots
-  if (!happy) { ctx.fillStyle = '#c93f32'; ctx.fillRect(x - 1, y - 34, 3, 5); ctx.fillRect(x - 1, y - 28, 3, 2); }
+// ------------------------------------------------------------------ Hero-Scale Pixel-Art Diorama Primitives
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = (t) => 1 - (1 - clamp(t, 0, 1)) ** 3;
+const easeInOut = (t) => { const x = clamp(t, 0, 1); return x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2; };
+
+function r(ctx, x, y, w, h, col) {
+  ctx.fillStyle = col;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
-function drawScene(ctx, w, h, lv, phase, choice, t) {
-  // phase: 'idle' | 'anim' | 'done'; t in [0..1]
+function outlineBox(ctx, x, y, w, h, fill, edge = '#22313a', hi = null) {
+  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+  ctx.fillStyle = edge; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = fill; ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  if (hi && h > 3) { ctx.fillStyle = hi; ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), 1); }
+}
+
+function blitAt(ctx, name, cx, bottomY, flip = false, scale = 1) {
+  if (!has(name)) return false;
+  const [sw, sh] = size(name);
+  blit(ctx, name, Math.round(cx - (sw * scale) / 2), Math.round(bottomY - sh * scale), flip, scale);
+  return true;
+}
+
+const FONT35 = {
+  A: [2, 5, 7, 5, 5], B: [6, 5, 6, 5, 6], C: [3, 4, 4, 4, 3], D: [6, 5, 5, 5, 6],
+  E: [7, 4, 6, 4, 7], F: [7, 4, 6, 4, 4], G: [3, 4, 5, 5, 3], H: [5, 5, 7, 5, 5],
+  I: [7, 2, 2, 2, 7], K: [5, 5, 6, 5, 5], L: [4, 4, 4, 4, 7], M: [5, 7, 5, 5, 5],
+  N: [6, 5, 5, 5, 5], O: [2, 5, 5, 5, 2], P: [6, 5, 6, 4, 4], R: [6, 5, 6, 5, 5],
+  S: [3, 4, 2, 1, 6], T: [7, 2, 2, 2, 2], U: [5, 5, 5, 5, 7], V: [5, 5, 5, 5, 2],
+  X: [5, 5, 2, 5, 5], Z: [7, 1, 2, 4, 7], '0': [7, 5, 5, 5, 7], '1': [2, 6, 2, 2, 7],
+  '2': [6, 1, 2, 4, 7], '3': [6, 1, 2, 1, 6], '4': [5, 5, 7, 1, 1], '5': [7, 4, 6, 1, 6],
+  '6': [3, 4, 7, 5, 7], '7': [7, 1, 2, 2, 2], '8': [7, 5, 7, 5, 7], '9': [7, 5, 7, 1, 6],
+  '!': [2, 2, 2, 0, 2], '?': [6, 1, 2, 0, 2], '%': [5, 1, 2, 4, 5], ' ': [0, 0, 0, 0, 0],
+};
+
+function drawPxText(ctx, text, cx, topY, col = '#ffffff', shadow = null) {
+  const s = text.toUpperCase();
+  const tw = s.length * 4 - 1;
+  let x0 = Math.round(cx - tw / 2);
+  const y0 = Math.round(topY);
+  for (let i = 0; i < s.length; i++) {
+    const g = FONT35[s[i]] || FONT35[' '];
+    for (let row = 0; row < 5; row++) {
+      for (let bit = 0; bit < 3; bit++) {
+        if ((g[row] >> (2 - bit)) & 1) {
+          if (shadow) { ctx.fillStyle = shadow; ctx.fillRect(x0 + bit + 1, y0 + row + 1, 1, 1); }
+          ctx.fillStyle = col; ctx.fillRect(x0 + bit, y0 + row, 1, 1);
+        }
+      }
+    }
+    x0 += 4;
+  }
+}
+
+function drawSky(ctx, w, gy, mode, idleT, flash = 0) {
+  const palettes = {
+    day: ['#589fd1', '#77bae0', '#9cd4ee', '#c7e9f6'],
+    dawn: ['#566a9c', '#987a9c', '#df9b7a', '#f9d498'],
+    dusk: ['#24284f', '#483b6e', '#8c526c', '#db8a60'],
+    night: ['#131d33', '#1b2b47', '#243a5c', '#304b6e'],
+    storm: ['#283440', '#374654', '#495a69', '#5e7180'],
+    hot: ['#569ed1', '#88c5e0', '#d1e5c8', '#f7e6ad'],
+  };
+  const bands = palettes[mode] || palettes.day;
+  const bh = Math.ceil(gy / bands.length);
+  for (let i = 0; i < bands.length; i++) r(ctx, 0, i * bh, w, bh + 1, bands[i]);
+
+  if (flash > 0.05) {
+    ctx.fillStyle = `rgba(255, 252, 224, ${Math.min(0.68, flash * 0.68)})`;
+    ctx.fillRect(0, 0, w, gy);
+  }
+
+  if (mode === 'night' || mode === 'dusk') {
+    const stars = [[14, 8], [34, 15], [62, 7], [88, 17], [116, 9], [142, 14], [166, 8], [48, 24], [104, 21], [130, 6]];
+    for (let i = 0; i < stars.length; i++) {
+      const [sx, sy] = stars[i];
+      if (sx >= w - 18) continue;
+      const tw = Math.sin(idleT * 3.2 + i * 1.7);
+      r(ctx, sx, sy, 1, 1, tw > 0.35 ? '#fff8cc' : tw > -0.3 ? '#b8cce0' : '#637a99');
+      if (tw > 0.78 && i % 2 === 0) {
+        r(ctx, sx - 1, sy, 3, 1, '#fff8cc');
+        r(ctx, sx, sy - 1, 1, 3, '#fff8cc');
+      }
+    }
+    const mx = w - 24, my = 8;
+    r(ctx, mx, my + 2, 11, 7, '#f8e9a8');
+    r(ctx, mx + 2, my, 7, 11, '#f8e9a8');
+    r(ctx, mx + 1, my + 1, 9, 9, '#fff5c8');
+    r(ctx, mx + 5, my + 1, 7, 8, bands[0]);
+    r(ctx, mx + 6, my, 6, 9, bands[0]);
+  } else if (mode === 'day' || mode === 'dawn' || mode === 'hot') {
+    const sx = mode === 'dawn' ? w - 26 : w - 20;
+    const sy = mode === 'dawn' ? gy - 26 : 12;
+    const pulse = Math.sin(idleT * 3) > 0 ? 1 : 0;
+    const rad = mode === 'hot' ? 8 : 6;
+    r(ctx, sx - rad - 1, sy - rad + 1, (rad + 1) * 2, (rad - 1) * 2, mode === 'hot' ? '#f7ad3e' : '#f5ca63');
+    r(ctx, sx - rad + 1, sy - rad - 1, (rad - 1) * 2, (rad + 1) * 2, mode === 'hot' ? '#f7ad3e' : '#f5ca63');
+    r(ctx, sx - rad + 1, sy - rad + 1, (rad - 1) * 2, (rad - 1) * 2, '#fff2b0');
+    const rc = mode === 'hot' ? '#ffe078' : '#fbe3a0';
+    const d = rad + 3 + pulse;
+    r(ctx, sx - d, sy, 2, 1, rc); r(ctx, sx + d - 1, sy, 2, 1, rc);
+    r(ctx, sx, sy - d, 1, 2, rc); r(ctx, sx, sy + d - 1, 1, 2, rc);
+  }
+
+  if (mode !== 'storm') {
+    const cloudCol = mode === 'night' ? '#365070' : mode === 'dusk' ? '#c27b6d' : '#fbf7ef';
+    const cloudSh = mode === 'night' ? '#273c57' : mode === 'dusk' ? '#8c536d' : '#d8e6ee';
+    for (let i = 0; i < 3; i++) {
+      const cw = 26 + (i % 2) * 10;
+      const cx = Math.floor(((idleT * (4 + i * 1.4) + i * 74) % (w + 54)) - 30);
+      const cy = 9 + i * 9;
+      r(ctx, cx + 4, cy, cw - 8, 5, cloudCol);
+      r(ctx, cx, cy + 3, cw, 5, cloudCol);
+      r(ctx, cx + 8, cy - 3, cw - 16, 4, cloudCol);
+      r(ctx, cx + 1, cy + 7, cw - 2, 2, cloudSh);
+    }
+  }
+}
+
+function drawAlps(ctx, w, gy, mode = 'day') {
+  const night = mode === 'night' || mode === 'dusk';
+  const storm = mode === 'storm';
+  const mtnCol = night ? '#273852' : storm ? '#435563' : '#7395ab';
+  const mtnSh = night ? '#1d2b40' : storm ? '#34434f' : '#5e7f94';
+  const snowCol = night ? '#8ea5bd' : storm ? '#9fb0ba' : '#f2f7fa';
+  const hillFar = night ? '#284738' : storm ? '#3e6342' : '#5b9c57';
+  const hillNear = night ? '#31593c' : storm ? '#4a7547' : '#70b35c';
+
+  const peaks = [[0.14, 34], [0.40, 44], [0.68, 36], [0.92, 38]];
+  for (const [fx, ph] of peaks) {
+    const px = Math.round(w * fx);
+    for (let y = 0; y < ph; y++) {
+      const span = Math.round(y * 1.15);
+      const col = y < ph * 0.34 ? snowCol : mtnCol;
+      r(ctx, px - span, gy - ph + y - 6, span * 2 + 1, 1, col);
+      if (y >= ph * 0.34) r(ctx, px + 1, gy - ph + y - 6, span, 1, mtnSh);
+    }
+  }
+  for (let x = 0; x < w; x += 2) {
+    const h1 = Math.round(15 + Math.sin(x * 0.036 + 0.6) * 6 + Math.cos(x * 0.02) * 3);
+    r(ctx, x, gy - h1, 2, h1, hillFar);
+    const h2 = Math.round(8 + Math.sin(x * 0.055 + 2.4) * 3);
+    r(ctx, x, gy - h2, 2, h2, hillNear);
+  }
+}
+
+function drawMeadow(ctx, w, h, gy, mode = 'day') {
+  const night = mode === 'night' || mode === 'dusk';
+  const storm = mode === 'storm';
+  const top = night ? '#284d32' : storm ? '#3d693c' : '#559645';
+  const base = night ? '#325c3b' : storm ? '#497a46' : '#68aa50';
+  const deep = night ? '#22422a' : storm ? '#385e36' : '#508a3d';
+  r(ctx, 0, gy, w, h - gy, base);
+  r(ctx, 0, gy, w, 2, top);
+  r(ctx, 0, gy + 2, w, 1, night ? '#44754d' : '#85c468');
+  for (let x = 5; x < w - 5; x += 15) {
+    const fy = gy + 4 + ((x * 7) % Math.max(5, h - gy - 8));
+    r(ctx, x, fy, 2, 1, deep);
+    r(ctx, x + 1, fy - 1, 1, 1, deep);
+    if (!night && x % 3 === 0) r(ctx, x + 6, fy - 1, 2, 2, x % 2 === 0 ? '#fbe3a0' : '#ffffff');
+  }
+}
+
+function drawFence(ctx, x0, x1, gy) {
+  r(ctx, x0, gy - 11, x1 - x0, 2, '#5c3c24');
+  r(ctx, x0, gy - 10, x1 - x0, 1, '#a9825c');
+  r(ctx, x0, gy - 6, x1 - x0, 2, '#5c3c24');
+  r(ctx, x0, gy - 5, x1 - x0, 1, '#a9825c');
+  for (let x = x0; x <= x1; x += 13) {
+    outlineBox(ctx, x - 2, gy - 14, 4, 15, '#9e754f', '#3f2a1e', '#c9a074');
+  }
+}
+
+function drawBarn(ctx, x, gy, lit = true, night = false, idleT = 0) {
+  const bw = 46, bh = 32;
+  outlineBox(ctx, x, gy - 5, bw, 6, '#7a878f', '#22313a', '#a3b0b8');
+  outlineBox(ctx, x + 1, gy - bh, bw - 2, bh - 4, night ? '#7a3126' : '#ad4434', '#22313a');
+  ctx.fillStyle = night ? '#5e241b' : '#873326';
+  for (let px = x + 6; px < x + bw - 4; px += 5) ctx.fillRect(px, gy - bh + 2, 1, bh - 7);
+  // Chimney + animated smoke
+  outlineBox(ctx, x + bw - 13, gy - bh - 16, 7, 11, '#7d4a3c', '#22313a', '#a86958');
+  if (lit) {
+    for (let i = 0; i < 3; i++) {
+      const p = (idleT * 0.7 + i * 0.33) % 1;
+      const sx = x + bw - 10 + Math.sin(p * 5 + i) * 3 + p * 6;
+      const sy = gy - bh - 18 - p * 14;
+      const sr = 2 + Math.floor(p * 3);
+      ctx.fillStyle = `rgba(238, 244, 248, ${(1 - p) * 0.7})`;
+      ctx.fillRect(Math.round(sx), Math.round(sy), sr, sr);
+    }
+  }
+  for (let row = 0; row < 15; row++) {
+    const inset = Math.round(row * 1.38);
+    const rw = bw + 6 - inset * 2;
+    if (rw <= 2) break;
+    const ry = gy - bh - row;
+    r(ctx, x - 3 + inset, ry, rw, 1, row % 3 === 0 ? '#3f281b' : '#5e3c27');
+    r(ctx, x - 3 + inset, ry, 2, 1, '#22313a');
+    r(ctx, x - 3 + inset + rw - 2, ry, 2, 1, '#22313a');
+  }
+  outlineBox(ctx, x + bw / 2 - 5, gy - bh - 7, 10, 8, lit ? '#f8d675' : '#26323d', '#22313a');
+  const dx = x + 14, dy = gy - 20;
+  outlineBox(ctx, dx, dy, 18, 19, '#734a28', '#22313a', '#9c6b43');
+  r(ctx, dx + 8, dy + 1, 2, 17, '#3f281b');
+  r(ctx, dx + 1, dy + 1, 16, 1, '#fbf7ef');
+  r(ctx, dx + 1, dy + 17, 16, 1, '#fbf7ef');
+  const winCol = lit ? '#fce07c' : '#24303b';
+  const winGlow = lit ? '#fff5c2' : '#354554';
+  for (const wx of [x + 3, x + bw - 12]) {
+    outlineBox(ctx, wx, gy - 24, 9, 9, winCol, '#22313a');
+    r(ctx, wx + 2, gy - 22, 2, 2, winGlow);
+    r(ctx, wx + 4, gy - 23, 1, 7, '#5c3c24');
+    r(ctx, wx + 1, gy - 20, 7, 1, '#5c3c24');
+    if (lit && night) {
+      ctx.fillStyle = 'rgba(252, 224, 124, 0.18)';
+      ctx.fillRect(wx - 2, gy - 26, 13, 13);
+    }
+  }
+}
+
+function drawBubble(ctx, cx, cy, kind, idleT = 0) {
+  const bob = Math.round(Math.sin(idleT * 6) * 1);
+  const bx = Math.round(cx - 7), by = Math.round(cy - 12 + bob);
+  r(ctx, bx + 1, by, 12, 12, '#22313a');
+  r(ctx, bx, by + 1, 14, 10, '#22313a');
+  r(ctx, bx + 1, by + 1, 12, 10, '#fbf7ef');
+  r(ctx, bx + 5, by + 12, 4, 2, '#22313a');
+  r(ctx, bx + 6, by + 11, 2, 2, '#fbf7ef');
+  if (kind === '!') {
+    r(ctx, bx + 6, by + 2, 2, 5, '#d93d2b');
+    r(ctx, bx + 6, by + 8, 2, 2, '#d93d2b');
+  } else if (kind === '?') {
+    drawPxText(ctx, '?', bx + 7, by + 3, '#3c6e8f');
+  } else if (kind === 'heart') {
+    if (!blitAt(ctx, 's_heart', bx + 7, by + 10, false, 1)) {
+      r(ctx, bx + 4, by + 4, 2, 2, '#e04848'); r(ctx, bx + 8, by + 4, 2, 2, '#e04848');
+      r(ctx, bx + 4, by + 5, 6, 3, '#e04848'); r(ctx, bx + 6, by + 8, 2, 1, '#e04848');
+    }
+  } else if (kind === 'check') {
+    r(ctx, bx + 3, by + 6, 2, 2, '#3d994c');
+    r(ctx, bx + 5, by + 7, 2, 2, '#3d994c');
+    r(ctx, bx + 7, by + 5, 2, 2, '#3d994c');
+    r(ctx, bx + 9, by + 3, 2, 2, '#3d994c');
+  } else if (kind === 'x') {
+    for (let i = 0; i < 6; i++) {
+      r(ctx, bx + 4 + i, by + 3 + i, 1, 1, '#c93f32');
+      r(ctx, bx + 9 - i, by + 3 + i, 1, 1, '#c93f32');
+    }
+  } else if (kind === 'zzz') {
+    drawPxText(ctx, 'ZZ', bx + 7, by + 3, '#5c6e82');
+  }
+}
+
+function drawSparkle(ctx, cx, cy, t, col = '#fff0a0') {
+  if (Math.sin(t * 9) <= -0.2) return;
+  const x = Math.round(cx), y = Math.round(cy);
+  r(ctx, x - 2, y, 5, 1, col);
+  r(ctx, x, y - 2, 1, 5, col);
+  r(ctx, x, y, 1, 1, '#ffffff');
+}
+
+function drawDust(ctx, cx, cy, rSize, col = 'rgba(235, 224, 200, 0.8)') {
+  ctx.fillStyle = col;
+  const s = Math.max(2, Math.round(rSize));
+  ctx.fillRect(Math.round(cx - s), Math.round(cy - s * 0.7), s * 2, Math.round(s * 1.4));
+  ctx.fillRect(Math.round(cx - s * 0.6), Math.round(cy - s), Math.round(s * 1.2), s * 2);
+}
+
+function drawFox(ctx, cx, gy, dir = 'R', t = 0) {
+  const f = dir === 'L' ? -1 : 1;
+  const px = (x, y, w = 1, h = 1, col) => {
+    ctx.fillStyle = col;
+    const rx = f === 1 ? cx + x : cx - (x + w);
+    ctx.fillRect(Math.round(rx), Math.round(gy + y), w, h);
+  };
+  const step = Math.round(Math.sin(t * 14));
+  px(-12, -1, 22, 2, 'rgba(15, 22, 32, 0.35)');
+  const ty = Math.round(Math.sin(t * 7));
+  px(-16, -9 + ty, 8, 5, '#22313a');
+  px(-15, -8 + ty, 6, 3, '#de6b28');
+  px(-16, -8 + ty, 3, 3, '#fbf7ef');
+  px(-9, -11, 16, 7, '#22313a');
+  px(-8, -10, 14, 5, '#de6b28');
+  px(-7, -10, 11, 2, '#f29046');
+  px(-6, -6, 10, 1, '#fbf7ef');
+  px(-7 + step, -5, 3, 5, '#22313a'); px(-2 - step, -5, 3, 5, '#22313a');
+  px(2 + step, -5, 3, 5, '#22313a'); px(5 - step, -5, 3, 5, '#22313a');
+  px(4, -15, 9, 7, '#22313a');
+  px(5, -14, 7, 5, '#de6b28');
+  px(10, -12, 5, 3, '#22313a');
+  px(10, -11, 4, 2, '#de6b28');
+  px(8, -10, 4, 2, '#fbf7ef');
+  px(13, -11, 2, 1, '#141a1e');
+  px(5, -18, 3, 4, '#22313a'); px(9, -18, 3, 4, '#22313a');
+  px(6, -16, 1, 2, '#f29046'); px(10, -16, 1, 2, '#f29046');
+  px(9, -13, 2, 1, '#f5ca63');
+}
+
+// Hero-sized adorable spotted calf with smart collar
+function drawCalf(ctx, cx, gy, sick = false, happy = false, t = 0) {
+  const hop = happy ? Math.abs(Math.round(Math.sin(t * 10) * 5)) : 0;
+  const by = gy - hop + (sick ? 6 : 0);
+  r(ctx, cx - 20, gy - 1, 40, 3, 'rgba(30, 22, 14, 0.25)');
+  outlineBox(ctx, cx - 19, by - 24, 32, 17, '#8f5d36', '#22313a', '#b37a4c');
+  r(ctx, cx - 14, by - 21, 10, 8, '#fbf7ef');
+  r(ctx, cx - 1, by - 16, 8, 6, '#fbf7ef');
+  r(ctx, cx - 23, by - 22, 5, 3, '#22313a');
+  r(ctx, cx - 22, by - 21, 3, 2, '#fbf7ef');
+  if (!sick) {
+    for (const lx of [-16, -10, 2, 8]) outlineBox(ctx, cx + lx, by - 8, 5, 9, '#734828', '#22313a');
+  } else {
+    outlineBox(ctx, cx - 16, by - 8, 10, 5, '#734828', '#22313a');
+    outlineBox(ctx, cx + 2, by - 8, 10, 5, '#734828', '#22313a');
+  }
+  const hy = sick ? by - 22 : by - 31;
+  outlineBox(ctx, cx + 8, hy, 16, 14, '#8f5d36', '#22313a', '#b37a4c');
+  outlineBox(ctx, cx + 4, hy + 1, 5, 5, '#734828', '#22313a');
+  r(ctx, cx + 10, hy - 2, 2, 3, '#dfd2b8'); r(ctx, cx + 18, hy - 2, 2, 3, '#dfd2b8'); // tiny nub horns
+  outlineBox(ctx, cx + 14, hy + 6, 10, 8, '#f5bca6', '#22313a');
+  r(ctx, cx + 17, hy + 9, 1, 2, '#5c3c24'); r(ctx, cx + 21, hy + 9, 1, 2, '#5c3c24');
+  if (sick) {
+    r(ctx, cx + 13, hy + 4, 4, 1, '#22313a');
+  } else {
+    r(ctx, cx + 13, hy + 3, 3, 3, '#22313a');
+    r(ctx, cx + 13, hy + 3, 1, 1, '#ffffff');
+  }
+  const alertLed = happy ? '#52c464' : (Math.floor(t * 8) % 2 === 0 ? '#ff4a38' : '#f5ca63');
+  outlineBox(ctx, cx + 8, by - 20, 6, 12, '#36606a', '#22313a');
+  r(ctx, cx + 10, by - 16, 3, 4, sick ? '#707e87' : alertLed);
+}
+
+// Bigger plump shaded pixel egg & adorable hopping fluffy chick
+function drawEgg(ctx, cx, by, wobble = 0, scorched = false, cracked = false) {
+  const x = Math.round(cx + wobble);
+  const body = scorched ? '#784638' : '#fbf4e4';
+  const hi = scorched ? '#9c5f4b' : '#ffffff';
+  const sh = scorched ? '#522c22' : '#dfd2b8';
+  r(ctx, x - 6, by - 16, 12, 13, '#22313a');
+  r(ctx, x - 5, by - 19, 10, 17, '#22313a');
+  r(ctx, x - 4, by - 21, 8, 20, '#22313a');
+  r(ctx, x - 5, by - 15, 10, 11, body);
+  r(ctx, x - 4, by - 18, 8, 15, body);
+  r(ctx, x - 3, by - 20, 6, 17, body);
+  r(ctx, x - 3, by - 17, 2, 6, hi);
+  r(ctx, x + 2, by - 8, 3, 4, sh);
+  if (cracked) {
+    r(ctx, x - 4, by - 11, 2, 1, '#22313a');
+    r(ctx, x - 2, by - 10, 3, 1, '#22313a');
+    r(ctx, x + 1, by - 12, 3, 1, '#22313a');
+  }
+}
+
+function drawChick(ctx, cx, by, t, seed = 0) {
+  const hop = Math.max(0, Math.round(Math.sin(t * 10 + seed * 1.6) * 5));
+  const y = by - hop;
+  const flap = Math.sin(t * 16 + seed) > 0 ? -1 : 1;
+  r(ctx, cx - 9, by - 5, 6, 5, '#22313a'); r(ctx, cx - 8, by - 4, 4, 3, '#fbf4e4');
+  r(ctx, cx + 4, by - 5, 6, 5, '#22313a'); r(ctx, cx + 5, by - 4, 4, 3, '#fbf4e4');
+  r(ctx, cx - 7, y - 15, 14, 11, '#22313a');
+  r(ctx, cx - 5, y - 18, 10, 15, '#22313a');
+  r(ctx, cx - 6, y - 14, 12, 9, '#f8d24c');
+  r(ctx, cx - 4, y - 17, 8, 13, '#f8d24c');
+  r(ctx, cx - 3, y - 15, 4, 4, '#fff2a8');
+  r(ctx, cx - 8, y - 11 + flap, 3, 4, '#e0a928');
+  r(ctx, cx + 5, y - 12, 4, 3, '#e06424');
+  r(ctx, cx + 1, y - 13, 2, 2, '#22313a'); r(ctx, cx + 1, y - 13, 1, 1, '#ffffff');
+  r(ctx, cx - 3, y - 3, 2, 3, '#e06424'); r(ctx, cx + 1, y - 3, 2, 3, '#e06424');
+}
+
+// ------------------------------------------------------------------ 12 Hand-Crafted Hero-Scale Animated Dioramas
+function drawScene(ctx, w, h, lv, phase, choice, animT, idleT) {
   const ok = choice === lv.answer;
   const playing = phase !== 'idle';
-  const k = playing ? t : 0;
-  const gy = Math.round(h * 0.74);
-
-  // Sky + ground base (themed per scene)
-  const night = lv.scene === 'wolf' || lv.scene === 'coop';
-  const stormy = lv.scene === 'storm';
-  ctx.fillStyle = night ? '#24344d' : stormy ? '#5d7485' : '#85c4e2';
-  ctx.fillRect(0, 0, w, h);
-  if (night) {
-    ctx.fillStyle = '#f5e6a4';
-    ctx.fillRect(w - 38, 14, 14, 14);
-    ctx.fillStyle = '#24344d';
-    ctx.fillRect(w - 33, 14, 10, 10);
-  }
-  ctx.fillStyle = night ? '#38633e' : '#63a34e';
-  ctx.fillRect(0, gy, w, h - gy);
-  ctx.fillStyle = night ? '#2c5031' : '#538c41';
-  ctx.fillRect(0, gy, w, 4);
-
+  const k = playing ? clamp(animT, 0, 1) : 0;
+  const gy = Math.round(h * 0.78);
   const sc = lv.scene;
 
   if (sc === 'wolf') {
-    // Barn + fence + sheep + trail-cam + wolf!
-    ctx.fillStyle = '#8f3a2a'; ctx.fillRect(w - 64, gy - 44, 52, 44);
-    ctx.fillStyle = '#5c3c24'; ctx.fillRect(w - 68, gy - 50, 60, 8);
-    // Sheep inside pen
-    const sx = w - 88 + (playing && !ok ? Math.sin(k * 20) * 6 : 0);
-    ctx.fillStyle = '#fbf7ef'; ctx.fillRect(sx - 10, gy - 14, 18, 10);
-    ctx.fillStyle = '#22313a'; ctx.fillRect(sx + 6, gy - 14, 6, 7);
-    // Trail-cam pole
-    ctx.fillStyle = '#5c3c24'; ctx.fillRect(w * 0.44, gy - 44, 4, 44);
-    ctx.fillStyle = '#3a4850'; ctx.fillRect(w * 0.44 - 5, gy - 48, 14, 9);
-    // Camera flash if good!
+    const flash = playing && ok && k > 0.12 && k < 0.75 && Math.floor(k * 16) % 2 === 0 ? 0.35 : 0;
+    drawSky(ctx, w, gy, 'night', idleT, flash);
+    drawAlps(ctx, w, gy, 'night');
+    blitAt(ctx, 'fpine', 12, gy + 1, false, 1);
+    blitAt(ctx, 'fpine', 28, gy + 2, false, 1);
+    drawMeadow(ctx, w, h, gy, 'night');
+    drawBarn(ctx, w - 49, gy + 1, true, true, idleT);
+    drawFence(ctx, Math.round(w * 0.48), w - 47, gy + 1);
+
+    // Gentle glowing fireflies in the night air
+    for (let i = 0; i < 3; i++) {
+      const fx = 42 + i * 32 + Math.round(Math.sin(idleT * 2 + i * 2) * 8);
+      const fy = gy - 18 - Math.round(Math.cos(idleT * 2.5 + i) * 7);
+      if (Math.sin(idleT * 5 + i * 2) > 0) r(ctx, fx, fy, 2, 2, '#f8e98a');
+    }
+
+    const panic = playing && !ok && k > 0.52;
+    const s1x = Math.round(w * 0.58) + (panic ? Math.round(Math.sin(idleT * 28) * 3) : 0);
+    const s2x = Math.round(w * 0.69) + (panic ? Math.round(Math.cos(idleT * 24) * 3) : 0);
+    const sHop = panic ? Math.abs(Math.round(Math.sin(idleT * 18) * 4)) : (playing && ok && k > 0.65 ? Math.abs(Math.round(Math.sin(idleT * 8) * 2)) : 0);
+    drawDetailedSheep(ctx, s1x, gy - sHop, 'light', 'L', 0.88, '#e05344');
+    drawDetailedSheep(ctx, s2x, gy + 2 - (sHop ? 2 : 0), 'grey', 'L', 0.82);
+
+    // Trail-cam wooden post + flashing strobe
+    const camX = Math.round(w * 0.42);
+    outlineBox(ctx, camX - 2, gy - 32, 4, 33, '#6b4f38', '#22313a');
+    outlineBox(ctx, camX - 6, gy - 38, 12, 9, '#46545e', '#22313a', '#7c8c96');
+    r(ctx, camX - 4, gy - 35, 4, 4, '#22313a'); r(ctx, camX - 3, gy - 34, 2, 2, '#62b0d4');
+    const ledOn = (playing && ok && k > 0.1) ? (Math.floor(idleT * 12) % 2 === 0 ? '#ff4a38' : '#ffe066') : (playing && !ok ? '#3d4a52' : (Math.floor(idleT * 3) % 2 === 0 ? '#e04838' : '#5e2a24'));
+    r(ctx, camX + 2, gy - 35, 2, 2, ledOn);
+
+    if (playing && ok && k > 0.12) {
+      ctx.fillStyle = 'rgba(255, 232, 130, 0.28)';
+      ctx.beginPath(); ctx.moveTo(camX - 5, gy - 34); ctx.lineTo(6, gy + 4); ctx.lineTo(camX - 2, gy + 4); ctx.fill();
+      if (k < 0.85) drawBubble(ctx, camX, gy - 41, '!', idleT);
+      const fx = Math.round(w - 52 - easeOut(clamp((k - 0.18) / 0.5, 0, 1)) * (w * 0.20));
+      const walking = k < 0.72 && Math.floor(idleT * 10) % 2 === 0;
+      blitAt(ctx, walking ? 'man_walk1' : 'man_stand', fx, gy + 2, true, 1);
+      r(ctx, fx - 10, gy - 14, 4, 6, '#22313a');
+      r(ctx, fx - 9, gy - 13, 2, 4, '#ffe678');
+      ctx.fillStyle = 'rgba(255, 230, 120, 0.24)';
+      ctx.fillRect(fx - 16, gy - 20, 16, 16);
+      if (k > 0.72) drawBubble(ctx, s1x, gy - 19, 'heart', idleT);
+    } else if (playing && !ok && k > 0.1) {
+      drawBubble(ctx, camX, gy - 41, 'zzz', idleT);
+    }
+
+    let wx = Math.round(w * 0.20 + Math.sin(idleT * 1.8) * 3);
+    let wDir = 'R';
+    let wy = gy + 2;
     if (playing && ok) {
-      ctx.fillStyle = (Math.floor(k * 10) % 2 === 0) ? '#f5ca63' : '#c93f32';
-      ctx.fillRect(w * 0.44 - 2, gy - 46, 8, 5);
-      // Light cone
-      ctx.fillStyle = 'rgba(245, 202, 99, 0.35)';
-      ctx.beginPath(); ctx.moveTo(w * 0.44, gy - 43); ctx.lineTo(24, gy); ctx.lineTo(w * 0.42, gy); ctx.fill();
-      drawFarmer(ctx, Math.round(w * 0.56), gy, true);
-    }
-    // Wolf moves in or flees!
-    const wx = playing ? (ok ? Math.max(12, w * 0.28 - k * 65) : w * 0.22 + k * (w * 0.44)) : w * 0.24;
-    ctx.fillStyle = '#48545c'; ctx.fillRect(wx - 12, gy - 16, 22, 11);
-    ctx.fillStyle = '#22313a'; ctx.fillRect(wx + 6, gy - 21, 9, 8); ctx.fillRect(wx - 10, gy - 6, 4, 6); ctx.fillRect(wx + 4, gy - 6, 4, 6);
-    ctx.fillStyle = '#f5ca63'; ctx.fillRect(wx + 11, gy - 19, 2, 2);
-  } else if (sc === 'crates') {
-    // Strawberry patch on left + farmer + stacked crates on right
-    for (let i = 0; i < 6; i++) {
-      const bx = 22 + i * 24;
-      ctx.fillStyle = '#3d7d3a'; ctx.fillRect(bx, gy - 12, 16, 12);
-      ctx.fillStyle = (!playing || ok || i < 2) ? '#d94832' : '#735834'; // turn brown/spoiled if bad!
-      ctx.fillRect(bx + 3, gy - 9, 4, 4); ctx.fillRect(bx + 9, gy - 6, 4, 4);
-    }
-    drawFarmer(ctx, Math.round(w * 0.50), gy, !playing || ok);
-    // Crates stack!
-    const crateCount = playing ? (ok ? 5 : 2) : 3;
-    for (let i = 0; i < crateCount; i++) {
-      const cx = Math.round(w * 0.66 + (i % 2) * 34);
-      const cy = gy - 18 - Math.floor(i / 2) * 18;
-      ctx.fillStyle = '#a87a45'; ctx.fillRect(cx, cy, 28, 16);
-      ctx.strokeStyle = '#5c3c24'; ctx.lineWidth = 2; ctx.strokeRect(cx, cy, 28, 16);
-      if (playing && (i < 3 || !ok)) {
-        ctx.fillStyle = '#d94832';
-        ctx.fillRect(cx + 4, cy + 3, 5, 5); ctx.fillRect(cx + 12, cy + 4, 5, 5); ctx.fillRect(cx + 20, cy + 3, 5, 5);
+      if (k < 0.24) wx = Math.round(w * 0.20 + (k / 0.24) * 16);
+      else {
+        const flee = easeOut((k - 0.24) / 0.76);
+        wx = Math.round(w * 0.20 + 16 - flee * (w * 0.38));
+        wDir = 'L';
+        wy = gy + 2 - Math.abs(Math.round(Math.sin(flee * 18) * 4));
+        if (k < 0.85) drawDust(ctx, wx + 14, gy + 2, 3);
       }
-    }
-    if (playing && !ok) {
-      // Hot sun + squished strawberries piling on ground!
-      ctx.fillStyle = '#f5ca63'; ctx.fillRect(w - 36, 10, 22, 22);
-      for (let i = 0; i < 6; i++) {
-        ctx.fillStyle = '#9c3124';
-        ctx.fillRect(w * 0.62 + i * 12, gy - 3, 8, 4);
-      }
-    }
-  } else if (sc === 'storm') {
-    // Dark storm clouds + lightning + farm battery indicator + greenhouse
-    const cloudX = playing ? 20 + k * 70 : 18;
-    ctx.fillStyle = '#384652';
-    ctx.fillRect(cloudX, 14, 78, 22); ctx.fillRect(cloudX + 14, 6, 48, 16);
-    if (playing && Math.floor(k * 8) % 2 === 1) {
-      ctx.fillStyle = '#f5e25d';
-      ctx.fillRect(cloudX + 34, 36, 6, 18); ctx.fillRect(cloudX + 30, 52, 8, 14);
-    }
-    // Battery meter box on left
-    const bx = 26, by = gy - 52;
-    ctx.fillStyle = '#22313a'; ctx.fillRect(bx, by, 34, 48); ctx.fillRect(bx + 10, by - 5, 14, 5);
-    const charge = playing ? (ok ? 0.85 : Math.max(0.06, 0.45 - k * 0.42)) : 0.55;
-    ctx.fillStyle = charge > 0.4 ? '#52b862' : '#d94832';
-    const bh = Math.round(40 * charge);
-    ctx.fillRect(bx + 4, by + 44 - bh, 26, bh);
-    // Barn on right — lit warm if ok, dark blackout if bad!
-    ctx.fillStyle = '#9c4332'; ctx.fillRect(w - 92, gy - 46, 66, 46);
-    ctx.fillStyle = '#5c3c24'; ctx.fillRect(w - 96, gy - 54, 74, 10);
-    ctx.fillStyle = (!playing || ok) ? '#f5ca63' : '#263238';
-    ctx.fillRect(w - 78, gy - 32, 16, 14); ctx.fillRect(w - 50, gy - 32, 16, 14);
-  } else if (sc === 'mail') {
-    // Inbox screen + flying vet envelope (red cross) + trash can
-    ctx.fillStyle = '#fbf7ef'; ctx.fillRect(22, 18, w * 0.52, h - 36);
-    ctx.strokeStyle = '#22313a'; ctx.lineWidth = 2; ctx.strokeRect(22, 18, w * 0.52, h - 36);
-    ctx.fillStyle = '#3e6d7d'; ctx.fillRect(22, 18, w * 0.52, 14);
-    // Trash can on right
-    const tx = w - 62, ty = gy - 32;
-    ctx.fillStyle = '#55626a'; ctx.fillRect(tx, ty, 30, 32);
-    ctx.fillStyle = '#22313a'; ctx.fillRect(tx - 3, ty - 4, 36, 5);
-    // Vet envelope with red cross
-    const ex = playing ? (ok ? 40 + k * 24 : 50 + k * (tx - 54)) : 46;
-    const ey = playing ? (ok ? 44 : 44 + k * (ty - 42)) : 46;
-    ctx.fillStyle = '#fff'; ctx.fillRect(ex, ey, 34, 22);
-    ctx.strokeStyle = '#22313a'; ctx.strokeRect(ex, ey, 34, 22);
-    ctx.fillStyle = '#c93f32'; ctx.fillRect(ex + 15, ey + 5, 4, 12); ctx.fillRect(ex + 11, ey + 9, 12, 4);
-  } else if (sc === 'bridge') {
-    // River valley + wooden bridge + hay truck!
-    ctx.fillStyle = '#4c9ec4'; ctx.fillRect(w * 0.28, gy + 4, w * 0.44, h - gy);
-    const cracked = playing && !ok && k > 0.45;
-    ctx.fillStyle = '#8b5e34';
-    if (!cracked) {
-      ctx.fillRect(w * 0.25, gy - 4, w * 0.50, 9);
-    } else {
-      ctx.fillRect(w * 0.25, gy - 4, w * 0.20, 9);
-      ctx.fillRect(w * 0.55, gy - 4, w * 0.20, 9);
-    }
-    // Truck driving across
-    const tx = playing ? (ok ? 24 + k * (w - 92) : 24 + Math.min(k, 0.5) * (w * 0.72)) : 26;
-    const ty = cracked ? gy - 10 + (k - 0.45) * 35 : gy - 20;
-    const loadH = (playing && !ok) ? 26 : 12;
-    ctx.fillStyle = '#e5be5c'; ctx.fillRect(tx, ty - loadH + 6, 30, loadH); // hay bales
-    ctx.fillStyle = '#d94832'; ctx.fillRect(tx + 28, ty - 4, 18, 16); // cab
-    ctx.fillStyle = '#22313a'; ctx.fillRect(tx + 4, ty + 10, 10, 10); ctx.fillRect(tx + 32, ty + 10, 10, 10);
-  } else if (sc === 'mushroom') {
-    // Feast table + basket + scanner beam + edible & red-spotted mushroom
-    ctx.fillStyle = '#a87a45'; ctx.fillRect(20, gy - 20, w - 40, 20);
-    // Basket on right
-    ctx.fillStyle = '#c99449'; ctx.fillRect(w - 86, gy - 44, 52, 24);
-    ctx.strokeStyle = '#5c3c24'; ctx.strokeRect(w - 86, gy - 44, 52, 24);
-    // Edible brown mushroom
-    ctx.fillStyle = '#755033'; ctx.fillRect(54, gy - 36, 18, 10);
-    ctx.fillStyle = '#efe2c4'; ctx.fillRect(60, gy - 26, 6, 6);
-    // Red spotted toxic mushroom moving either away (ok) or into basket (bad)!
-    const mx = playing ? (ok ? 105 - k * 45 : 105 + k * (w - 172)) : 105;
-    const my = playing && ok ? gy - 36 - Math.sin(k * Math.PI) * 26 : gy - 36;
-    ctx.fillStyle = '#d94832'; ctx.fillRect(mx, my, 20, 11);
-    ctx.fillStyle = '#fff'; ctx.fillRect(mx + 4, my + 3, 3, 3); ctx.fillRect(mx + 12, my + 5, 3, 3);
-    ctx.fillStyle = '#efe2c4'; ctx.fillRect(mx + 7, my + 11, 6, 7);
-    if (playing && !ok && k > 0.7) drawFarmer(ctx, w - 34, gy, false);
-  } else if (sc === 'drone') {
-    // Crops row + 1 weed + flying drone
-    for (let i = 0; i < 6; i++) {
-      const cx = 26 + i * 44;
-      ctx.fillStyle = i === 4 ? '#9c6e2b' : '#439448';
-      ctx.fillRect(cx, gy - 16, 16, 16);
-    }
-    const dx = playing ? 30 + k * (w - 90) : w * 0.48;
-    const dy = 26 + Math.sin(k * 8) * 3;
-    ctx.fillStyle = '#3a4850'; ctx.fillRect(dx - 14, dy, 28, 7);
-    ctx.fillStyle = '#89c4e1'; ctx.fillRect(dx - 18, dy - 4, 10, 3); ctx.fillRect(dx + 8, dy - 4, 10, 3);
-    // Spray stream: everywhere if bad, only over weed (i=4) if ok!
-    if (playing && (!ok || Math.abs(dx - (26 + 4 * 44)) < 28)) {
-      ctx.fillStyle = 'rgba(245, 202, 99, 0.55)';
-      ctx.fillRect(dx - 8, dy + 8, 16, gy - dy - 10);
-    }
-  } else if (sc === 'truck') {
-    // Market stall on right + road + truck
-    ctx.fillStyle = '#6c777d'; ctx.fillRect(0, gy - 2, w, 24);
-    ctx.fillStyle = '#d94832'; ctx.fillRect(w - 74, gy - 46, 56, 12); // stall awning
-    ctx.fillStyle = '#fbf7ef'; ctx.fillRect(w - 70, gy - 34, 48, 32);
-    if (playing && !ok && k > 0.5) {
-      // Closed gate sign!
-      ctx.fillStyle = '#c93f32'; ctx.fillRect(w - 64, gy - 24, 36, 14);
-      ctx.fillStyle = '#fff'; ctx.font = '700 8px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(tr('CHIUSO', 'CLOSED'), w - 46, gy - 14);
-    }
-    const tx = playing ? (ok ? 20 + k * (w - 135) : 20 + k * (w * 0.34)) : 28;
-    ctx.fillStyle = '#3f7696'; ctx.fillRect(tx, gy - 24, 38, 18);
-    ctx.fillStyle = '#22313a'; ctx.fillRect(tx + 4, gy - 8, 9, 9); ctx.fillRect(tx + 25, gy - 8, 9, 9);
-  } else if (sc === 'coop') {
-    // Wooden coop + door (closed early if ok, wide open with fox if bad)
-    ctx.fillStyle = '#a87a45'; ctx.fillRect(w - 106, gy - 54, 84, 54);
-    ctx.fillStyle = '#734b24'; ctx.fillRect(w - 112, gy - 62, 96, 10);
-    const doorClosed = playing && ok && k > 0.25;
-    ctx.fillStyle = doorClosed ? '#6b4724' : '#1b2229';
-    ctx.fillRect(w - 92, gy - 28, 22, 28);
-    // Fox sneaking from left
-    const fx = playing ? (ok ? 24 + Math.sin(k * 6) * 14 : 24 + k * (w - 130)) : 32;
-    ctx.fillStyle = '#d96b27'; ctx.fillRect(fx, gy - 15, 22, 11);
-    ctx.fillStyle = '#fff'; ctx.fillRect(fx - 6, gy - 13, 8, 6); // fluffy tail tip
-    ctx.fillStyle = '#22313a'; ctx.fillRect(fx + 18, gy - 14, 4, 3);
-  } else if (sc === 'milk') {
-    // Dairy shop counter + milk bottles
-    ctx.fillStyle = '#e8dec8'; ctx.fillRect(24, gy - 22, w - 48, 22);
-    const bottles = playing ? (ok ? 3 : 8) : 5;
-    for (let i = 0; i < bottles; i++) {
-      const bx = 38 + i * 28;
-      ctx.fillStyle = (playing && !ok && i >= 3) ? '#b8c98f' : '#ffffff'; // sour greenish tint if over-ordered!
-      ctx.fillRect(bx, gy - 44, 14, 22);
-      ctx.fillStyle = '#4c9ec4'; ctx.fillRect(bx + 2, gy - 48, 10, 5);
-    }
-    drawFarmer(ctx, w - 40, gy, !playing || ok);
-  } else if (sc === 'calf') {
-    // Little calf + smart collar + vet
-    const cx = w * 0.42;
-    ctx.fillStyle = '#8b5e34'; ctx.fillRect(cx - 18, gy - 24, 34, 18);
-    ctx.fillStyle = '#fbf7ef'; ctx.fillRect(cx - 10, gy - 20, 10, 8);
-    ctx.fillStyle = '#22313a'; ctx.fillRect(cx - 16, gy - 6, 4, 6); ctx.fillRect(cx + 10, gy - 6, 4, 6);
-    // Collar blinks red when alerting
-    ctx.fillStyle = (playing && ok && Math.floor(k * 10) % 2 === 0) ? '#f5ca63' : '#c93f32';
-    ctx.fillRect(cx + 12, gy - 23, 5, 10);
-    if (playing && ok) {
-      drawFarmer(ctx, Math.round(w * 0.72 - k * 34), gy, true);
     } else if (playing && !ok) {
-      // Fever sweat waves above calf
-      ctx.fillStyle = '#d94832';
-      ctx.fillRect(cx + 14, gy - 36 - (Math.floor(k * 8) % 4), 4, 8);
+      const sneak = easeInOut(k);
+      wx = Math.round(w * 0.20 + sneak * (w * 0.38));
+      wy = gy + 2 - (k > 0.55 ? Math.abs(Math.round(Math.sin(k * 16) * 3)) : 0);
+      if (k > 0.55) drawBubble(ctx, s1x, gy - 21, '!', idleT);
     }
-  } else {
-    // Egg incubator + heat lamp + eggs / chicks!
-    ctx.fillStyle = '#d9cdb8'; ctx.fillRect(46, gy - 32, w - 92, 32);
-    ctx.strokeStyle = '#5c3c24'; ctx.lineWidth = 2; ctx.strokeRect(46, gy - 32, w - 92, 32);
-    // Heat lamp above
-    const tooHot = playing && !ok;
-    ctx.fillStyle = tooHot ? '#e03e28' : '#f5ca63';
-    ctx.fillRect(w / 2 - 14, 14, 28, 12);
-    ctx.fillStyle = tooHot ? 'rgba(224, 62, 40, 0.28)' : 'rgba(245, 202, 99, 0.22)';
-    ctx.beginPath(); ctx.moveTo(w / 2 - 12, 26); ctx.lineTo(54, gy - 20); ctx.lineTo(w - 54, gy - 20); ctx.lineTo(w / 2 + 12, 26); ctx.fill();
+    if (wx > -18) drawDetailedWolf(ctx, wx, wy, 'dark', wDir, 0.94);
+
+  } else if (sc === 'crates') {
+    const blazing = playing && !ok && k > 0.35;
+    drawSky(ctx, w, gy, blazing ? 'hot' : 'day', idleT);
+    drawAlps(ctx, w, gy, 'day');
+    blitAt(ctx, 'ftree', 16, gy + 1, false, 1);
+    drawMeadow(ctx, w, h, gy, 'day');
+
+    // Raised wooden strawberry garden bed on left!
+    const bedW = Math.round(w * 0.44);
+    outlineBox(ctx, 6, gy + 2, bedW, 14, '#6b4a2e', '#3f281b', '#a87a45');
+    r(ctx, 7, gy + 11, bedW - 2, 4, '#9c6e42'); // timber raised-bed front plank!
     for (let i = 0; i < 4; i++) {
-      const ex = 74 + i * 44;
-      if (playing && ok && k > 0.5) {
-        // Cute yellow chicks hatched!
-        ctx.fillStyle = '#f5ca63'; ctx.fillRect(ex, gy - 42, 14, 12);
-        ctx.fillStyle = '#d96b27'; ctx.fillRect(ex + 13, gy - 37, 4, 3);
-        ctx.fillStyle = '#22313a'; ctx.fillRect(ex + 9, gy - 39, 2, 2);
-      } else {
-        ctx.fillStyle = tooHot ? '#8f4536' : '#fbf7ef';
-        ctx.fillRect(ex, gy - 42, 13, 16);
+      const bx = 10 + i * 20;
+      const by = gy + 4;
+      r(ctx, bx, by - 9, 16, 9, '#22313a');
+      r(ctx, bx + 1, by - 8, 14, 7, '#3d8a40');
+      r(ctx, bx + 3, by - 10, 10, 4, '#62bd57');
+      r(ctx, bx + 6, by - 9, 2, 2, '#ffffff'); // cute white strawberry blossom
+      const picked = playing && ok && k > 0.2 + i * 0.12;
+      const wilted = playing && !ok && k > 0.55 && i >= 1;
+      if (!picked) {
+        const bc = wilted ? '#6e3a28' : '#e03c2c';
+        const bh = wilted ? '#8c533c' : '#ff9482';
+        for (const [ox, oy] of [[2, -5], [8, -4], [11, -7]]) {
+          r(ctx, bx + ox, by + oy, 3, 3, bc);
+          r(ctx, bx + ox, by + oy, 1, 1, bh);
+        }
       }
+    }
+
+    // Packing shed awning on right!
+    const px0 = Math.round(w * 0.62);
+    r(ctx, px0 - 2, gy - 36, 3, 38, '#5c3c24'); r(ctx, w - 11, gy - 36, 3, 38, '#5c3c24');
+    for (let i = 0; i < 8; i++) {
+      r(ctx, px0 - 5 + i * 9, gy - 41, 9, 7, i % 2 === 0 ? '#cf4434' : '#fbf7ef');
+    }
+    r(ctx, px0 - 5, gy - 42, 72, 1, '#22313a'); r(ctx, px0 - 5, gy - 34, 72, 1, '#22313a');
+    outlineBox(ctx, px0 - 3, gy + 1, 66, 5, '#8b6238', '#22313a', '#ba8c5a');
+
+    // Farmer shuttling fresh strawberries!
+    const fxBase = Math.round(w * 0.52);
+    const fx = playing && ok ? Math.round(fxBase + Math.sin(k * Math.PI * 3) * 10) : fxBase;
+    const fSprite = playing && ok && k < 0.85 ? (Math.floor(idleT * 10) % 2 === 0 ? 'woman_carry1' : 'woman_carry2') : 'woman_stand';
+    blitAt(ctx, fSprite, fx, gy + 5, playing && !ok, 1.05);
+
+    const targetCrates = playing ? (ok ? 5 : 2) : 3;
+    for (let i = 0; i < targetCrates; i++) {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      const cx = px0 + col * 20;
+      const cy = gy + 1 - row * 12;
+      if (playing && k <= i * 0.14) continue;
+      const filled = playing && (i < 3);
+      if (!blitAt(ctx, 'crate', cx + 9, cy, false, 1.3)) outlineBox(ctx, cx, cy - 12, 18, 12, '#b3824c', '#22313a');
+      if (filled) {
+        for (let b = 0; b < 5; b++) {
+          r(ctx, cx + 3 + b * 3, cy - 13 - (b % 2), 3, 3, '#e03c2c');
+          r(ctx, cx + 3 + b * 3, cy - 13 - (b % 2), 1, 1, '#ff9482');
+        }
+      }
+    }
+    if (playing && ok && k > 0.72) {
+      drawBubble(ctx, fx, gy - 28, 'heart', idleT);
+      drawSparkle(ctx, px0 + 16, gy - 26, idleT);
+      drawSparkle(ctx, px0 + 48, gy - 20, idleT + 1);
+    }
+    if (playing && !ok && k > 0.45) {
+      for (let i = 0; i < 8; i++) {
+        r(ctx, px0 - 2 + i * 7, gy + 8 + (i % 2) * 2, 5, 3, '#8f2c22');
+        r(ctx, px0 + i * 7, gy + 7 + (i % 2) * 2, 2, 1, '#c44638');
+      }
+      for (let i = 0; i < 4; i++) {
+        const flx = px0 + 8 + i * 13 + Math.round(Math.sin(idleT * 10 + i * 2) * 4);
+        const fly = gy - 4 - Math.round(Math.abs(Math.cos(idleT * 9 + i)) * 8);
+        r(ctx, flx, fly, 2, 1, '#1c242b');
+      }
+      drawBubble(ctx, fx, gy - 28, '!', idleT);
+    }
+
+  } else if (sc === 'storm') {
+    const lightning = playing && ((k > 0.36 && k < 0.46) || (k > 0.64 && k < 0.73));
+    drawSky(ctx, w, gy, 'storm', idleT, lightning ? 0.85 : 0);
+    drawAlps(ctx, w, gy, 'storm');
+    drawMeadow(ctx, w, h, gy, 'storm');
+
+    const batX = 18;
+    const barnX = w - 52;
+    const powerAlive = !playing || ok || k < 0.60;
+    r(ctx, batX + 28, gy + 4, barnX - (batX + 26), 3, '#22313a');
+    r(ctx, batX + 28, gy + 5, barnX - (batX + 26), 1, powerAlive ? '#59c769' : '#55626a');
+    if (powerAlive) {
+      for (let p = 0; p < 3; p++) {
+        const px = batX + 30 + Math.floor(((idleT * 38 + p * 28) % Math.max(12, barnX - batX - 30)));
+        r(ctx, px, gy + 4, 4, 3, '#fff08a');
+      }
+    }
+
+    drawBarn(ctx, barnX, gy + 1, powerAlive, true, idleT);
+    const ghX = barnX - 30;
+    outlineBox(ctx, ghX, gy - 19, 28, 20, powerAlive ? '#d9f0c5' : '#32424d', '#22313a');
+    r(ctx, ghX + 2, gy - 18, 24, 16, powerAlive ? '#bce3d4' : '#26343d');
+    if (powerAlive) {
+      r(ctx, ghX + 4, gy - 16, 20, 4, '#fff2a6');
+      for (let i = 0; i < 4; i++) r(ctx, ghX + 4 + i * 5, gy - 6, 4, 5, '#469e4a');
+    } else {
+      for (let i = 0; i < 4; i++) r(ctx, ghX + 4 + i * 5, gy - 5, 4, 4, '#2a4a33');
+    }
+    r(ctx, ghX + 9, gy - 19, 1, 19, '#22313a'); r(ctx, ghX + 18, gy - 19, 1, 19, '#22313a');
+
+    // Farm Battery Cabinet with bold charge bars!
+    const by = gy - 44;
+    outlineBox(ctx, batX + 8, by - 4, 12, 5, '#7c8c96', '#22313a', '#b8c4cc');
+    outlineBox(ctx, batX, by, 28, 45, '#354552', '#22313a', '#5a6d7a');
+    outlineBox(ctx, batX + 3, by + 4, 22, 37, '#1d272e', '#11181c');
+    let charge = 0.55 + Math.sin(idleT * 2.5) * 0.04;
+    if (playing && ok) charge = k < 0.34 ? 0.55 + (k / 0.34) * 0.45 : 1.0 - ((k - 0.34) / 0.66) * 0.30;
+    if (playing && !ok) charge = Math.max(0.0, 0.42 - k * 0.68);
+    const litSegs = Math.round(charge * 6);
+    for (let s = 0; s < 6; s++) {
+      const sy = by + 35 - s * 6;
+      const on = s < litSegs;
+      const col = !on ? '#293640' : charge > 0.45 ? '#52c462' : charge > 0.2 ? '#f5b83d' : '#e03e2c';
+      r(ctx, batX + 5, sy, 18, 4, col);
+      if (on) r(ctx, batX + 6, sy, 6, 1, '#ffffff');
+    }
+    drawPxText(ctx, `${Math.round(charge * 100)}%`, batX + 14, by - 12, charge > 0.25 ? '#eef5f8' : '#ff6b57', '#22313a');
+
+    // Huge dramatic multi-lobe Thunderhead Cloud + heavy slanted rain + forked lightning!
+    const cx = Math.round((playing ? 12 + easeInOut(k) * (w * 0.36) : 14 + Math.sin(idleT * 0.9) * 6));
+    r(ctx, cx + 16, 2, 58, 12, '#495a69');
+    r(ctx, cx + 4, 8, 84, 15, '#33424f');
+    r(ctx, cx - 2, 14, 96, 12, '#24303b');
+    r(ctx, cx + 22, 6, 44, 8, '#627687');
+    const rainN = playing ? 22 : 9;
+    ctx.fillStyle = '#a2cce0';
+    for (let i = 0; i < rainN; i++) {
+      const rp = (idleT * 2.6 + i * 0.17) % 1;
+      const rx = cx + 4 + ((i * 19) % 86) - rp * 12;
+      const ry = 25 + rp * (gy - 22);
+      ctx.fillRect(Math.round(rx), Math.round(ry), 1, 5);
+    }
+    if (lightning) {
+      const lx = cx + 46;
+      r(ctx, lx, 25, 5, 16, '#fff6a1');
+      r(ctx, lx - 7, 39, 8, 16, '#fff6a1');
+      r(ctx, lx - 3, 53, 6, 22, '#ffe047');
+      r(ctx, lx + 1, 25, 2, 15, '#ffffff');
+      r(ctx, lx - 4, 40, 2, 14, '#ffffff');
+      r(ctx, lx - 1, 54, 2, 19, '#ffffff');
+    }
+    if (playing && ok && k > 0.78) drawBubble(ctx, barnX + 23, gy - 47, 'heart', idleT);
+    if (playing && !ok && k > 0.60) {
+      if (Math.floor(idleT * 14) % 2 === 0) {
+        drawSparkle(ctx, batX + 14, by + 2, idleT, '#78e0ff');
+        drawSparkle(ctx, batX + 25, by + 18, idleT + 0.5, '#ffe066');
+      }
+      drawBubble(ctx, barnX + 23, gy - 47, '!', idleT);
+    }
+
+  } else if (sc === 'mail') {
+    // Cozy wood-paneled farm office + window + bookshelf + widescreen Monitor + AI Filter Bot!
+    r(ctx, 0, 0, w, gy, '#eadcc3');
+    for (let x = 0; x < w; x += 12) r(ctx, x, 0, 1, gy, '#dccba9');
+    // Sunny farm window on top-right
+    const winX = w - 58;
+    outlineBox(ctx, winX, 7, 46, 32, '#8acae6', '#5c3c24');
+    r(ctx, winX + 2, 28, 42, 9, '#63a84f');
+    r(ctx, winX + 22, 8, 2, 30, '#5c3c24'); r(ctx, winX + 1, 22, 44, 2, '#5c3c24');
+    // Desk surface
+    r(ctx, 0, gy - 6, w, h - gy + 6, '#a67546');
+    r(ctx, 0, gy - 6, w, 2, '#5c3c24');
+    r(ctx, 0, gy - 4, w, 2, '#cfa06e');
+    // Cozy steaming coffee mug on desk!
+    outlineBox(ctx, 98, gy - 12, 8, 8, '#fbf7ef', '#22313a');
+    r(ctx, 106, gy - 10, 2, 4, '#22313a');
+    r(ctx, 100, gy - 15 - (Math.floor(idleT * 3) % 3), 1, 2, '#ffffff');
+    r(ctx, 103, gy - 16 - (Math.floor(idleT * 3 + 1) % 3), 1, 2, '#ffffff');
+
+    // Widescreen Farm Computer Monitor (balanced realistic proportions!)
+    const mx = 10, my = 14, mw = 80, mh = 56;
+    outlineBox(ctx, mx - 3, my - 3, mw + 6, mh + 6, '#46545e', '#22313a', '#7c8c96');
+    outlineBox(ctx, mx, my, mw, mh, '#fbf7ef', '#22313a');
+    outlineBox(ctx, mx + mw / 2 - 7, my + mh + 3, 14, Math.max(8, (gy - 8) - (my + mh + 3)), '#46545e', '#22313a');
+    outlineBox(ctx, mx + mw / 2 - 16, gy - 9, 32, 4, '#5e6f7a', '#22313a');
+    r(ctx, mx + 1, my + 1, mw - 2, 10, '#3e6d7d');
+    drawPxText(ctx, 'INBOX', mx + 17, my + 3, '#ffffff');
+    const rowCols = ['#52b862', '#4c9ec4', '#d8a443', '#8f9ca3'];
+    for (let i = 0; i < 4; i++) {
+      const ry = my + 14 + i * 10;
+      r(ctx, mx + 4, ry, mw - 8, 8, i === 0 && playing && ok && k > 0.65 ? '#d9f2d8' : '#efe6d6');
+      r(ctx, mx + 6, ry + 2, 4, 4, rowCols[i]);
+      r(ctx, mx + 13, ry + 2, 26 + (i % 2) * 14, 2, '#7d8a91');
+      r(ctx, mx + 13, ry + 5, 18, 1, '#aeb8bd');
+    }
+
+    // AI Filter Bot sitting on desk middle!
+    const botX = Math.round(w * 0.61);
+    blitAt(ctx, 'robot_herder', botX, gy - 5, false, 1);
+
+    // Trash Bin on right with hinged lid!
+    const tx = w - 34, ty = gy - 26;
+    const lidOpen = playing && !ok && k > 0.40 && k < 0.88;
+    outlineBox(ctx, tx, ty, 24, 24, '#6b7a82', '#22313a', '#98a7b0');
+    for (let i = 0; i < 3; i++) r(ctx, tx + 5 + i * 6, ty + 4, 2, 16, '#48545c');
+    if (lidOpen) outlineBox(ctx, tx + 20, ty - 14, 5, 16, '#48545c', '#22313a');
+    else outlineBox(ctx, tx - 2, ty - 4, 28, 5, '#48545c', '#22313a', '#7f9099');
+
+    const drawEnv = (ex, ey, vet) => {
+      outlineBox(ctx, ex, ey, 26, 17, vet ? '#ffffff' : '#fbe078', '#22313a');
+      r(ctx, ex + 2, ey + 2, 22, 1, vet ? '#d9e3e8' : '#d8a443');
+      r(ctx, ex + 5, ey + 4, 16, 1, vet ? '#d9e3e8' : '#d8a443');
+      if (vet) {
+        r(ctx, ex + 11, ey + 4, 4, 10, '#d93d2b');
+        r(ctx, ex + 8, ey + 7, 10, 4, '#d93d2b');
+      } else {
+        drawPxText(ctx, '%', ex + 13, ey + 6, '#9c5a18');
+      }
+    };
+
+    const startX = botX - 13, startY = 22 + Math.round(Math.sin(idleT * 3) * 2);
+    if (!playing) {
+      drawEnv(startX, startY, true);
+      drawEnv(startX + 8, startY + 21, false);
+      drawBubble(ctx, startX + 13, startY - 3, '!', idleT);
+    } else if (ok) {
+      const p = easeOut(clamp(k / 0.72, 0, 1));
+      const vx = startX + p * (mx + 26 - startX);
+      const vy = startY + p * (my + 16 - startY) - Math.sin(p * Math.PI) * 10;
+      drawEnv(vx, vy, true);
+      drawEnv(mx + mw - 28, my + 36, false);
+      if (k > 0.72) {
+        drawBubble(ctx, mx + 39, my + 12, 'check', idleT);
+        drawSparkle(ctx, mx + 18, my + 20, idleT);
+        drawSparkle(ctx, mx + 58, my + 24, idleT + 1.2);
+      }
+    } else {
+      const p = easeInOut(clamp(k / 0.76, 0, 1));
+      const vx = startX + p * (tx - 1 - startX);
+      const vy = startY + p * (ty - 2 - startY) - Math.sin(p * Math.PI) * 16;
+      if (k < 0.35) r(ctx, startX - 6, startY + 7, 38, 2, '#ff4a38');
+      if (k < 0.80) drawEnv(vx, vy, true);
+      else {
+        r(ctx, tx + 6, ty - 7, 10, 6, '#ffffff');
+        r(ctx, tx + 9, ty - 6, 3, 3, '#d93d2b');
+        drawBubble(ctx, tx + 12, ty - 14, 'x', idleT);
+      }
+    }
+
+  } else if (sc === 'bridge') {
+    drawSky(ctx, w, gy, 'day', idleT);
+    drawAlps(ctx, w, gy, 'day');
+    const gL = Math.round(w * 0.27), gR = Math.round(w * 0.73);
+    r(ctx, 0, gy, gL, h - gy, '#68aa50'); r(ctx, 0, gy, gL, 3, '#4c853c');
+    r(ctx, gR, gy, w - gR, h - gy, '#68aa50'); r(ctx, gR, gy, w - gR, 3, '#4c853c');
+    outlineBox(ctx, gL - 8, gy, 10, h - gy, '#7f8b91', '#22313a');
+    outlineBox(ctx, gR - 2, gy, 10, h - gy, '#7f8b91', '#22313a');
+    r(ctx, gL + 2, gy + 7, gR - gL - 4, h - gy - 7, '#3b8eb5');
+    r(ctx, gL + 2, gy + 7, gR - gL - 4, 3, '#68bede');
+    for (let i = 0; i < 6; i++) {
+      const rx = gL + 6 + Math.floor(((idleT * 18 + i * 19) % Math.max(10, gR - gL - 16)));
+      r(ctx, rx, gy + 11 + (i % 3) * 4, 7, 1, '#daf2fa');
+    }
+    blitAt(ctx, 'fpine', 12, gy + 1, false, 1);
+    blitAt(ctx, 'ftree', w - 14, gy + 1, false, 1);
+
+    const snap = playing && !ok && k > 0.44;
+    const midX = Math.round((gL + gR) / 2);
+    if (!snap) {
+      const sag = playing && !ok && k > 0.25 ? Math.round(Math.sin(k * 60) * 1.5) : 0;
+      r(ctx, gL + 4, gy + 4, 3, 10, '#5c3c24'); r(ctx, gR - 7, gy + 4, 3, 10, '#5c3c24');
+      outlineBox(ctx, gL - 4, gy - 1 + sag, gR - gL + 8, 6, '#9c6b43', '#22313a', '#c99763');
+      for (let x = gL; x < gR; x += 6) r(ctx, x, gy + sag, 1, 4, '#5c3c24');
+      for (let x = gL; x <= gR; x += 16) r(ctx, x, gy - 9 + sag, 2, 9, '#5c3c24');
+      r(ctx, gL, gy - 8 + sag, gR - gL, 1, '#d9b27c');
+    } else {
+      const drop = easeOut(clamp((k - 0.44) / 0.35, 0, 1));
+      ctx.save(); ctx.translate(gL, gy); ctx.rotate(drop * 0.52);
+      outlineBox(ctx, -2, -1, midX - gL, 6, '#9c6b43', '#22313a');
+      ctx.restore();
+      ctx.save(); ctx.translate(gR, gy); ctx.rotate(-drop * 0.52);
+      outlineBox(ctx, -(gR - midX), -1, gR - midX + 2, 6, '#9c6b43', '#22313a');
+      ctx.restore();
+      for (let i = 0; i < 5; i++) {
+        const sx = midX + (i - 2) * 10;
+        const sy = gy - 4 - Math.sin(drop * Math.PI) * (12 + (i % 2) * 8) + drop * 16;
+        r(ctx, sx, sy, 4, 2, '#8b5e34');
+      }
+    }
+
+    let tx = 22, ty = gy, rot = 0;
+    if (playing && ok) tx = 22 + easeInOut(k) * (w - 64);
+    else if (playing && !ok) {
+      if (k < 0.44) tx = 22 + (k / 0.44) * (midX - 36);
+      else {
+        const fall = easeOut(clamp((k - 0.44) / 0.42, 0, 1));
+        tx = midX - 14 + fall * 5;
+        ty = gy + fall * 14;
+        rot = fall * 0.28;
+      }
+    }
+    const bales = (playing && !ok) ? 6 : 2;
+    ctx.save();
+    ctx.translate(Math.round(tx + 16), Math.round(ty - 4));
+    ctx.rotate(rot);
+    for (let i = 0; i < bales; i++) {
+      const col = i % 2, row = Math.floor(i / 2);
+      outlineBox(ctx, -19 + col * 11, -18 - row * 8, 12, 9, '#ebd06a', '#5c3c24', '#fff0a8');
+      r(ctx, -16 + col * 11, -18 - row * 8, 1, 8, '#a87a32');
+      r(ctx, -11 + col * 11, -18 - row * 8, 1, 8, '#a87a32');
+    }
+    outlineBox(ctx, -21, -10, 25, 6, '#7a5230', '#22313a');
+    outlineBox(ctx, 2, -20, 16, 16, '#cf4434', '#22313a', '#eb6c5b');
+    outlineBox(ctx, 8, -17, 8, 7, '#a8ddf0', '#22313a');
+    r(ctx, 16, -9, 3, 3, '#ffe678');
+    const wName = `wheel_5_${Math.floor((playing ? k * 24 : 0)) % 4}`;
+    if (!blitAt(ctx, wName, -12, 4, false, 1)) outlineBox(ctx, -16, -5, 9, 9, '#22313a', '#11181c');
+    if (!blitAt(ctx, wName, 11, 4, false, 1)) outlineBox(ctx, 7, -5, 9, 9, '#22313a', '#11181c');
+    ctx.restore();
+
+    if (snap && k > 0.56) {
+      const sp = clamp((k - 0.56) / 0.35, 0, 1);
+      for (let i = -3; i <= 3; i++) {
+        r(ctx, midX + i * 7, gy + 8 - Math.sin(sp * Math.PI) * (12 + (Math.abs(i) % 2) * 5), 3, 3, '#eaf8ff');
+      }
+      drawBubble(ctx, midX, gy - 28, '!', idleT);
+    } else if (playing && ok && k > 0.78) {
+      drawBubble(ctx, tx + 22, gy - 32, 'heart', idleT);
+    }
+
+  } else if (sc === 'mushroom') {
+    // Cozy Alpine festival kitchen + wooden herb shelf + chef + red reject bin + AI optical scanner!
+    r(ctx, 0, 0, w, gy, '#eadcc4');
+    for (let y = 0; y < gy; y += 11) r(ctx, 0, y, w, 1, '#ddd0b6');
+    outlineBox(ctx, 10, 8, 34, 28, '#85c4e2', '#5c3c24');
+    blitAt(ctx, 'fpine', 21, 35, false, 0.75);
+    blitAt(ctx, 'fpine', 33, 35, false, 0.75);
+    r(ctx, 26, 9, 2, 26, '#5c3c24');
+
+    // Kitchen wall shelf with colorful spice/jam jars on top-right!
+    const shX = w - 62;
+    outlineBox(ctx, shX, 24, 52, 4, '#8b5e34', '#3f281b', '#ba8c5a');
+    for (let i = 0; i < 4; i++) {
+      const jc = ['#d94832', '#e8b648', '#52a858', '#9c5a78'][i];
+      outlineBox(ctx, shX + 4 + i * 12, 13, 8, 11, jc, '#22313a');
+      r(ctx, shX + 5 + i * 12, 11, 6, 3, '#fbf7ef');
+    }
+
+    // Wooden counter & conveyor belt
+    r(ctx, 0, gy - 4, w, h - gy + 4, '#9c6e42');
+    r(ctx, 0, gy - 4, w, 2, '#5c3c24');
+    // Red Reject Bin on left
+    blitAt(ctx, 'u_trash', 14, gy - 4, false, 1.2);
+    const beltX = 28, beltW = Math.round(w * 0.45);
+    outlineBox(ctx, beltX, gy - 12, beltW, 10, '#3a4850', '#22313a', '#55626a');
+    for (let i = 0; i < 6; i++) {
+      const bx = beltX + 3 + Math.floor(((idleT * 26 + i * 15) % (beltW - 6)));
+      r(ctx, bx, gy - 10, 2, 6, '#5f707a');
+    }
+
+    // Overhead Optical Scanner + animated laser beam!
+    const scanX = Math.round(beltX + beltW * 0.56);
+    outlineBox(ctx, scanX - 3, 2, 6, 15, '#46545e', '#22313a');
+    outlineBox(ctx, scanX - 13, 16, 26, 10, '#3a4850', '#22313a', '#7c8c96');
+    const scanAlert = playing && ok && k > 0.34 && k < 0.72;
+    r(ctx, scanX - 5, 19, 10, 4, scanAlert ? '#ff5242' : '#6be6f0');
+    ctx.fillStyle = scanAlert ? 'rgba(235, 68, 52, 0.36)' : 'rgba(90, 212, 224, 0.28)';
+    ctx.beginPath(); ctx.moveTo(scanX - 6, 26); ctx.lineTo(scanX - 18, gy - 12); ctx.lineTo(scanX + 18, gy - 12); ctx.lineTo(scanX + 6, 26); ctx.fill();
+
+    // Friendly Chef + Feast Soup Cauldron + Basket on right!
+    const potX = w - 34;
+    const toxicSoup = playing && !ok && k > 0.72;
+    const chefHop = toxicSoup ? Math.abs(Math.round(Math.sin(idleT * 16) * 3)) : 0;
+    blitAt(ctx, 'nonna_stand', potX + 20, gy - 4 - chefHop, true, 1.1);
+    outlineBox(ctx, potX - 16, gy - 25, 32, 22, '#333d45', '#1a2126', '#5e6b75');
+    r(ctx, potX - 14, gy - 26, 28, 4, toxicSoup ? '#96d938' : '#e8b658');
+    for (let i = 0; i < 3; i++) {
+      const sp = (idleT * 1.1 + i * 0.33) % 1;
+      const sx = potX - 7 + i * 7 + Math.sin(sp * 6 + i) * 2;
+      const sy = gy - 28 - sp * 15;
+      r(ctx, sx, sy, toxicSoup ? 4 : 3, toxicSoup ? 4 : 3, toxicSoup ? '#a4eb3b' : 'rgba(255,255,255,0.75)');
+    }
+    blitAt(ctx, 'u_basket', potX - 28, gy - 4, false, 1.25);
+
+    const goodX = playing ? Math.min(potX - 28, beltX + 12 + k * 82) : beltX + 16;
+    if (!playing || k < 0.65 || ok) blitAt(ctx, 'mush_good', goodX, gy - 11, false, 1.15);
+
+    let badX = beltX + 38, badY = gy - 11;
+    if (playing && ok) {
+      if (k < 0.38) badX = beltX + 38 + (k / 0.38) * (scanX - (beltX + 38));
+      else {
+        const fl = easeOut((k - 0.38) / 0.62);
+        badX = scanX - fl * (scanX - 14);
+        badY = gy - 11 - Math.sin(fl * Math.PI) * 34;
+      }
+      if (k > 0.72) drawBubble(ctx, potX, gy - 35, 'heart', idleT);
+    } else if (playing && !ok) {
+      const slide = easeInOut(clamp(k / 0.72, 0, 1));
+      badX = beltX + 38 + slide * (potX - (beltX + 38));
+      badY = gy - 11 - (slide > 0.75 ? Math.sin(((slide - 0.75) / 0.25) * Math.PI) * 14 : 0);
+      if (k > 0.74) drawBubble(ctx, potX, gy - 35, '!', idleT);
+    }
+    if (!(playing && !ok && k > 0.76) && !(playing && ok && k > 0.92)) {
+      blitAt(ctx, 'mush_bad', badX, badY, false, 1.2);
+    }
+
+  } else if (sc === 'drone') {
+    drawSky(ctx, w, gy, 'day', idleT);
+    drawAlps(ctx, w, gy, 'day');
+    drawMeadow(ctx, w, h, gy, 'day');
+    // Terraced raised garden furrow with wooden edging!
+    outlineBox(ctx, 6, gy + 2, w - 12, 14, '#6b4a2e', '#3f281b', '#a87a45');
+
+    const weedIdx = 4;
+    const weedX = Math.round(20 + weedIdx * ((w - 40) / 5));
+    for (let i = 0; i < 6; i++) {
+      const cx = Math.round(20 + i * ((w - 40) / 5));
+      if (i === weedIdx) {
+        const shrunk = playing && ok && k > 0.78;
+        if (!shrunk) {
+          r(ctx, cx - 7, gy - 11, 14, 13, '#22313a');
+          r(ctx, cx - 6, gy - 10, 12, 11, '#7c4c63');
+          r(ctx, cx - 2, gy - 15, 4, 6, '#9c5a78');
+          r(ctx, cx - 5, gy - 12, 2, 2, '#d97852'); r(ctx, cx + 4, gy - 12, 2, 2, '#d97852');
+        } else {
+          r(ctx, cx - 4, gy - 1, 8, 3, '#5c4028');
+        }
+      } else {
+        const soaked = playing && !ok && (18 + k * (w - 36)) > cx;
+        const leaf = soaked ? '#8c9640' : '#3f994a';
+        const hi = soaked ? '#b5b85c' : '#73cc68';
+        r(ctx, cx - 8, gy - 10, 16, 12, '#22313a');
+        r(ctx, cx - 7, gy - 9, 14, 10, leaf);
+        r(ctx, cx - 5, gy - 11, 10, 5, hi);
+        if (soaked) r(ctx, cx - 2, gy - 3, 2, 4, '#f5ca63');
+      }
+    }
+
+    const serum = !playing ? 1.0 : ok ? (k > 0.65 ? 0.85 : 1.0) : Math.max(0.04, 1.0 - k * 1.15);
+    outlineBox(ctx, 8, 7, 56, 13, '#22313a', '#141a1e');
+    r(ctx, 10, 9, Math.round(52 * serum), 9, serum > 0.3 ? '#f5c442' : '#e04838');
+    if (serum > 0.2) r(ctx, 10, 9, Math.round(52 * serum), 2, '#fff2a6');
+    drawPxText(ctx, 'BIO', 20, 11, '#22313a');
+
+    // Hero-sized spinning Drone flying closer over the crops!
+    const dx = playing ? 18 + easeInOut(k) * (w - 38) : Math.round(w * 0.48 + Math.sin(idleT * 1.6) * 8);
+    const dy = Math.round(gy * 0.46) + Math.round(Math.sin(idleT * 7) * 2);
+    const spraying = playing && (!ok || Math.abs(dx - weedX) < 15);
+    if (spraying) {
+      ctx.fillStyle = 'rgba(248, 212, 82, 0.44)';
+      ctx.beginPath(); ctx.moveTo(dx - 3, dy + 4); ctx.lineTo(dx - 16, gy + 2); ctx.lineTo(dx + 16, gy + 2); ctx.lineTo(dx + 3, dy + 4); ctx.fill();
+      for (let d = 0; d < 6; d++) {
+        const dp = (idleT * 4 + d * 0.17) % 1;
+        r(ctx, dx - 8 + (d * 5) % 16, dy + 6 + dp * (gy - dy - 6), 2, 2, '#fff09c');
+      }
+      if (!ok) {
+        // Golden money/serum waste sparkles floating away!
+        drawSparkle(ctx, dx - 10, dy + 14, idleT, '#ffd84d');
+        drawSparkle(ctx, dx + 10, dy + 22, idleT + 0.8, '#ff7a4d');
+      }
+    }
+    outlineBox(ctx, dx - 4, dy - 1, 8, 6, serum > 0.15 ? '#f5c442' : '#55626a', '#22313a');
+    blitAt(ctx, Math.floor(idleT * 18) % 2 === 0 ? 'drone_0' : 'drone_1', dx, dy + 1, false, 2);
+
+    if (playing && ok && k > 0.80) drawBubble(ctx, weedX, gy - 20, 'check', idleT);
+    if (playing && !ok && k > 0.72) drawBubble(ctx, dx, dy - 16, '!', idleT);
+
+  } else if (sc === 'truck') {
+    const late = playing && !ok && k > 0.45;
+    drawSky(ctx, w, gy, late ? 'day' : 'dawn', idleT);
+    drawAlps(ctx, w, gy, 'day');
+    // Charming village rooftops behind the market square!
+    const stX = w - 58;
+    outlineBox(ctx, stX - 18, gy - 36, 20, 34, '#e5d4b8', '#22313a');
+    r(ctx, stX - 20, gy - 41, 24, 6, '#9c4332');
+    outlineBox(ctx, stX + 34, gy - 44, 18, 42, '#f0e2c8', '#22313a');
+    r(ctx, stX + 32, gy - 49, 22, 6, '#7a3c2c');
+    // Festive colorful bunting flags strung across market!
+    const bCols = ['#e04838', '#f5ca63', '#4c9ec4', '#52b862'];
+    for (let i = 0; i < 7; i++) r(ctx, stX - 14 + i * 9, gy - 44 + Math.abs(i - 3), 5, 3, bCols[i % 4]);
+
+    drawMeadow(ctx, w, h, gy, 'day');
+    r(ctx, 0, gy - 3, w, 15, '#59636b');
+    r(ctx, 0, gy - 3, w, 1, '#22313a');
+    r(ctx, 0, gy + 12, w, 1, '#22313a');
+    for (let x = 6; x < w; x += 15) r(ctx, x, gy + 4, 8, 2, '#ebe4cf');
+
+    // Market clock post
+    outlineBox(ctx, stX - 10, gy - 34, 10, 10, '#fbf7ef', '#22313a');
+    r(ctx, stX - 6, gy - 24, 2, 22, '#3a4850');
+    r(ctx, stX - 6, gy - 31, 1, 3, '#22313a');
+    r(ctx, stX - 6, gy - 29, late ? 3 : -2, 1, '#c93f32');
+
+    // Farmers Market Stall with striped awning!
+    outlineBox(ctx, stX, gy - 32, 48, 30, '#fbf4e4', '#22313a');
+    for (let i = 0; i < 10; i++) r(ctx, stX - 2 + i * 5, gy - 38, 5, 8, i % 2 === 0 ? '#d94832' : '#ffffff');
+    r(ctx, stX - 2, gy - 39, 50, 1, '#22313a'); r(ctx, stX - 2, gy - 30, 50, 1, '#22313a');
+    if (late) {
+      outlineBox(ctx, stX + 2, gy - 28, 44, 24, '#59636b', '#22313a');
+      for (let y = gy - 24; y < gy - 6; y += 4) r(ctx, stX + 3, y, 42, 1, '#3a4248');
+      outlineBox(ctx, stX + 6, gy - 22, 36, 11, '#c93f32', '#22313a');
+      drawPxText(ctx, tr('CHIUSO', 'CLOSED'), stX + 24, gy - 19, '#ffffff');
+    } else {
+      blitAt(ctx, 'crate_mele', stX + 14, gy - 4, false, 1.2);
+      blitAt(ctx, 'crate_uva', stX + 34, gy - 4, false, 1.2);
+      if (playing && ok && k > 0.72) blitAt(ctx, 'man_stand', stX + 24, gy - 14, false, 0.9);
+    }
+
+    if (playing && !ok) {
+      const trX = Math.round(w * 0.44 + k * 12);
+      outlineBox(ctx, trX, gy - 16, 22, 13, '#8f7d3a', '#22313a', '#baaa5e');
+      r(ctx, trX + 14, gy - 14, 6, 5, '#a8ddf0');
+      r(ctx, trX + 3, gy - 4, 5, 5, '#22313a'); r(ctx, trX + 15, gy - 4, 5, 5, '#22313a');
+      if (k > 0.3) drawBubble(ctx, trX + 10, gy - 20, '!', idleT);
+    }
+
+    const tx = playing ? (ok ? 24 + easeOut(k) * (stX - 54) : 22 + easeOut(k) * (w * 0.22)) : 26;
+    const bounce = playing && k < 0.85 ? Math.round(Math.sin(idleT * 20) * 1) : 0;
+    if (!blitAt(ctx, 'offroad', tx, gy + 5 + bounce, false, 1)) outlineBox(ctx, tx - 16, gy - 14, 32, 14, '#3f7696', '#22313a');
+    if (playing && k < 0.8) drawDust(ctx, tx - 21, gy + 2, 2.5);
+    if (playing && ok && k > 0.76) drawBubble(ctx, stX + 24, gy - 45, 'heart', idleT);
+
+  } else if (sc === 'coop') {
+    const dark = playing && k > 0.22;
+    drawSky(ctx, w, gy, dark ? 'night' : 'dusk', idleT);
+    drawAlps(ctx, w, gy, dark ? 'night' : 'dusk');
+    blitAt(ctx, 'fpine', 14, gy + 1, false, 1);
+    drawMeadow(ctx, w, h, gy, dark ? 'night' : 'dusk');
+    drawFence(ctx, Math.round(w * 0.28), w - 70, gy + 1);
+
+    const cx = w - 68;
+    outlineBox(ctx, cx, gy - 42, 60, 43, '#9c6e42', '#22313a', '#bd8e5c');
+    for (let x = cx + 6; x < cx + 56; x += 6) r(ctx, x, gy - 40, 1, 39, '#7a522e');
+    for (let row = 0; row < 12; row++) {
+      const rw = 66 - row * 3;
+      if (rw < 8) break;
+      r(ctx, cx - 3 + Math.round(row * 1.5), gy - 42 - row, rw, 1, row % 2 === 0 ? '#4d3220' : '#6b472d');
+    }
+    const coopLit = !playing || ok || k < 0.6;
+    outlineBox(ctx, cx + 34, gy - 32, 18, 12, coopLit ? '#fce07c' : '#26323d', '#22313a');
+    if (playing && ok && k > 0.3) blitAt(ctx, 'unit_galline_0', cx + 43, gy - 21, true, 0.95);
+
+    const doorX = cx + 7, doorY = gy - 22;
+    outlineBox(ctx, doorX, doorY, 18, 22, '#182028', '#22313a');
+    const closedFrac = playing && ok ? easeOut(clamp((k - 0.16) / 0.28, 0, 1)) : 0;
+    const hatchH = Math.round(20 * closedFrac);
+    if (hatchH > 0) outlineBox(ctx, doorX + 1, doorY + 1, 16, hatchH, '#7d532d', '#22313a', '#a87648');
+    outlineBox(ctx, doorX + 4, doorY - 6, 10, 6, '#46545e', '#22313a');
+    r(ctx, doorX + 8, doorY - 4, 2, 2, closedFrac > 0.8 ? '#52c462' : '#f5b83d');
+    r(ctx, doorX - 10, gy - 1, 12, 3, '#a87a45');
+
+    const henIn = playing && ok && k > 0.20;
+    if (!henIn) {
+      const hx1 = cx - 12 + (playing && ok ? k * 75 : Math.round(Math.sin(idleT * 3) * 2));
+      const hFrame = Math.floor(idleT * 5) % 2 === 0 ? 'unit_galline_0' : 'unit_galline_1';
+      if (!(playing && !ok && k > 0.72)) {
+        blitAt(ctx, hFrame, hx1, gy + 2, false, 1.3);
+        blitAt(ctx, hFrame, hx1 - 15, gy + 4, true, 1.2);
+      }
+    }
+
+    let fx = 30 + Math.round(Math.sin(idleT * 2) * 3), fDir = 'R';
+    if (playing && ok) {
+      if (k < 0.56) fx = 30 + easeInOut(k / 0.56) * (doorX - 48);
+      else { fx = (doorX - 18) - easeInOut((k - 0.56) / 0.44) * 48; fDir = 'L'; }
+      if (k > 0.48 && k < 0.72) drawBubble(ctx, fx + 8, gy - 20, '?', idleT);
+      if (k > 0.72) drawBubble(ctx, cx + 43, gy - 44, 'heart', idleT);
+    } else if (playing && !ok) {
+      fx = 30 + easeInOut(clamp(k / 0.72, 0, 1)) * (doorX - 28);
+      if (k > 0.68) {
+        for (let i = 0; i < 6; i++) {
+          const ang = i * 1.1 + idleT * 3;
+          r(ctx, doorX + 6 + Math.cos(ang) * (8 + i * 2), doorY + 4 - Math.abs(Math.sin(ang)) * 14, 3, 2, '#fbf7ef');
+        }
+        drawBubble(ctx, doorX + 9, doorY - 12, '!', idleT);
+      }
+    }
+    if (!(playing && !ok && k > 0.78)) drawFox(ctx, fx, gy + 3, fDir, playing ? idleT * 1.5 : idleT * 0.4);
+
+  } else if (sc === 'milk') {
+    // Cozy Alpine Dairy Shop with wall chalkboard, cheese shelf & glowing milk jugs!
+    r(ctx, 0, 0, w, gy, '#f4ebd9');
+    for (let y = 0; y < gy - 10; y += 10) {
+      for (let x = 0; x < w; x += 10) if ((x / 10 + y / 10) % 2 === 0) r(ctx, x, y, 10, 10, '#e5f0f5');
+    }
+    r(ctx, 0, gy, w, h - gy, '#c9a67a');
+    for (let x = 0; x < w; x += 14) r(ctx, x, gy + 2, 7, h - gy, '#b38c5f');
+
+    // Hanging wooden Dairy Chalkboard sign!
+    outlineBox(ctx, 16, 10, 56, 22, '#2d4039', '#6b4f38');
+    drawPxText(ctx, tr('LATTE', 'MILK'), 44, 15, '#ffffff');
+    r(ctx, 24, 24, 40, 2, '#8fc0c8');
+
+    // Cheese & butter wooden shelf on back wall!
+    outlineBox(ctx, 84, 30, 56, 4, '#8b5e34', '#3f281b', '#ba8c5a');
+    blitAt(ctx, 'i_cheese', 98, 30, false, 1.2);
+    blitAt(ctx, 'i_cheese', 114, 30, false, 1.2);
+    blitAt(ctx, 'i_butter', 130, 30, false, 1.2);
+
+    // Wall Clock
+    outlineBox(ctx, w - 26, 8, 16, 16, '#ffffff', '#22313a');
+    const clkA = (playing ? k * Math.PI * 1.6 : 0.4) - Math.PI / 2;
+    r(ctx, w - 18, 15, 2, 2, '#22313a');
+    r(ctx, w - 18 + Math.round(Math.cos(clkA) * 4), 15 + Math.round(Math.sin(clkA) * 4), 2, 2, '#c93f32');
+
+    blitAt(ctx, 'nonna_stand', w - 34, gy - 10, true, 1.25);
+
+    const cntX = 18, cntW = w - 36;
+    outlineBox(ctx, cntX, gy - 16, cntW, 20, '#a67546', '#22313a', '#cfa06e');
+    r(ctx, cntX + 4, gy - 11, cntW - 8, 12, '#8b5e34');
+
+    const total = playing ? (ok ? 4 : 8) : 5;
+    const sold = playing ? Math.min(total, Math.floor(k * (ok ? 4.8 : 3.2))) : 0;
+    const sour = playing && !ok && k > 0.62;
+    for (let i = 0; i < total; i++) {
+      if (i < sold) continue;
+      const bx = cntX + 8 + i * Math.min(18, Math.floor((cntW - 44) / total));
+      const by = gy - 16;
+      const milkCol = sour ? '#b5cc72' : '#ffffff';
+      const hiCol = sour ? '#d4e396' : '#e6f5fa';
+      outlineBox(ctx, bx, by - 16, 12, 16, milkCol, '#22313a');
+      r(ctx, bx + 2, by - 14, 2, 11, hiCol);
+      outlineBox(ctx, bx + 2, by - 21, 8, 6, '#4c9ec4', '#22313a');
+      if (sour) {
+        const sy = by - 25 - Math.round((idleT * 6 + i) % 5);
+        r(ctx, bx + 4 + Math.round(Math.sin(idleT * 5 + i)), sy, 2, 3, '#7ea838');
+      }
+    }
+
+    if (playing && k < 0.78) {
+      const custX = Math.round(14 + Math.sin(k * Math.PI * 2.5) * 26);
+      blitAt(ctx, Math.floor(idleT * 10) % 2 === 0 ? 'boy_walk1' : 'boy_stand', Math.max(16, custX), gy + 11, false, 1.2);
+    }
+    if (playing && ok && k > 0.72) {
+      drawBubble(ctx, w - 34, gy - 41, 'heart', idleT);
+      drawSparkle(ctx, cntX + 26, gy - 26, idleT);
+      drawSparkle(ctx, cntX + 58, gy - 24, idleT + 1.1);
+    } else if (sour) {
+      drawBubble(ctx, w - 34, gy - 41, '!', idleT);
+    }
+
+  } else if (sc === 'calf') {
+    // Cozy Straw-Bedded Barn Stall with timber roof rafters & hanging warm barn lantern!
+    r(ctx, 0, 0, w, gy, '#8f623c');
+    for (let x = 0; x < w; x += 14) r(ctx, x, 0, 1, gy, '#6e492a');
+    // Heavy horizontal timber cross-beam + hanging barn lantern!
+    outlineBox(ctx, 0, 0, w, 9, '#5c3c24', '#22313a', '#7d532d');
+    const lanX = Math.round(w * 0.50);
+    r(ctx, lanX, 9, 2, 9, '#22313a');
+    outlineBox(ctx, lanX - 4, 18, 10, 11, '#fce07c', '#22313a');
+    ctx.fillStyle = 'rgba(255, 232, 130, 0.16)';
+    ctx.fillRect(lanX - 14, 14, 30, 24);
+    // Sunlit stall window
+    outlineBox(ctx, 14, 16, 36, 26, '#9fd4ed', '#4d321c');
+    r(ctx, 31, 17, 2, 24, '#4d321c'); r(ctx, 15, 28, 34, 2, '#4d321c');
+    // Wooden stall rail along mid-back
+    r(ctx, 0, gy - 24, w, 4, '#5c3c24'); r(ctx, 0, gy - 23, w, 2, '#9c6e42');
+
+    // Warm golden straw floor
+    r(ctx, 0, gy - 2, w, h - gy + 2, '#e3be62');
+    r(ctx, 0, gy - 2, w, 2, '#b8913b');
+    for (let i = 0; i < 16; i++) r(ctx, 6 + (i * 19) % (w - 14), gy + 2 + (i % 4) * 4, 7, 1, i % 2 === 0 ? '#f7de8b' : '#b88f37');
+    outlineBox(ctx, w - 42, gy - 22, 32, 20, '#ebd06a', '#5c3c24', '#fff0a8');
+    r(ctx, w - 32, gy - 21, 1, 18, '#a87a32'); r(ctx, w - 20, gy - 21, 1, 18, '#a87a32');
+
+    // Wall Thermometer Gauge
+    const tx = w - 20, ty = 14;
+    outlineBox(ctx, tx, ty, 10, 34, '#fbf7ef', '#22313a');
+    const temp = !playing ? 0.68 : ok ? Math.max(0.28, 0.78 - clamp((k - 0.52) / 0.4, 0, 1) * 0.5) : Math.min(0.98, 0.68 + k * 0.34);
+    const th = Math.round(28 * temp);
+    r(ctx, tx + 3, ty + 31 - th, 4, th, temp > 0.6 ? '#e03c2c' : '#4ab55c');
+    outlineBox(ctx, tx - 1, ty + 29, 12, 9, temp > 0.6 ? '#e03c2c' : '#4ab55c', '#22313a');
+
+    // Hero-sized Spotted Calf!
+    const calfX = Math.round(w * 0.38);
+    const calfSick = playing && !ok && k > 0.38;
+    const calfHappy = playing && ok && k > 0.62;
+    drawCalf(ctx, calfX, gy + 3, calfSick, calfHappy, idleT);
+
+    if (playing && ok) {
+      if (k < 0.55) {
+        const ring = Math.round((idleT * 18) % 14);
+        ctx.strokeStyle = '#ff6b57'; ctx.lineWidth = 1;
+        ctx.strokeRect(calfX + 12 - ring, gy - 16 - ring, ring * 2, ring * 2);
+      }
+      const vx = Math.round(w - 28 - easeOut(clamp(k / 0.58, 0, 1)) * (w * 0.28));
+      blitAt(ctx, k < 0.58 && Math.floor(idleT * 10) % 2 === 0 ? 'woman_walk1' : 'woman_stand', vx, gy + 5, true, 1.25);
+      outlineBox(ctx, vx - 13, gy - 9, 10, 8, '#ffffff', '#22313a');
+      r(ctx, vx - 9, gy - 8, 2, 6, '#d93d2b'); r(ctx, vx - 11, gy - 6, 6, 2, '#d93d2b');
+      if (k > 0.64) {
+        drawBubble(ctx, calfX + 12, gy - 38, 'heart', idleT);
+        drawSparkle(ctx, calfX - 12, gy - 30, idleT);
+      }
+    } else if (calfSick) {
+      for (let i = 0; i < 3; i++) {
+        const wy = gy - 26 - Math.round((idleT * 10 + i * 6) % 14);
+        r(ctx, calfX + 6 + i * 6 + Math.round(Math.sin(idleT * 6 + i)), wy, 2, 4, '#ff5942');
+      }
+      drawBubble(ctx, calfX + 14, gy - 30, '!', idleT);
+    }
+
+  } else {
+    // Cozy Wooden Hatchery Incubator Console with control knobs, dome lamp & hero-sized hatching Chicks!
+    const tooHot = playing && !ok && k > 0.22;
+    r(ctx, 0, 0, w, h, tooHot ? '#5e322a' : '#43525c');
+    const bx = 18, bw = w - 38;
+    // Wooden incubator cabinet frame + front control panel strip at bottom!
+    outlineBox(ctx, bx - 4, 8, bw + 8, h - 14, '#8b5e34', '#22313a', '#ba8c5a');
+    outlineBox(ctx, bx, 12, bw, gy - 6, tooHot ? '#6e3b30' : '#f4ece0', '#22313a');
+    // Control knobs & LED status indicator on wooden base!
+    for (let i = 0; i < 3; i++) outlineBox(ctx, bx + 10 + i * 16, gy + 9, 8, 8, '#3a4850', '#22313a', '#7c8c96');
+    outlineBox(ctx, bx + bw - 26, gy + 10, 18, 6, tooHot ? '#e03c2c' : '#52c462', '#22313a');
+
+    // Cozy golden straw nest inside incubator
+    r(ctx, bx + 2, gy - 12, bw - 4, 16, '#d9a443');
+    for (let i = 0; i < 18; i++) r(ctx, bx + 6 + (i * 15) % (bw - 14), gy - 10 + (i % 4) * 3, 7, 1, i % 2 === 0 ? '#f7d979' : '#9c6c24');
+
+    // Dome Infrared Heat Lamp + warm glow beam
+    const lx = Math.round(bx + bw / 2);
+    r(ctx, lx - 1, 12, 2, 7, '#22313a');
+    outlineBox(ctx, lx - 14, 18, 28, 8, '#3a4850', '#22313a', '#7c8c96');
+    const bulbCol = tooHot ? (Math.floor(idleT * 12) % 2 === 0 ? '#ff3b24' : '#ff8a3d') : '#ffe278';
+    r(ctx, lx - 9, 26, 18, 4, bulbCol);
+    ctx.fillStyle = tooHot ? 'rgba(255, 65, 38, 0.28)' : 'rgba(255, 228, 118, 0.26)';
+    ctx.beginPath(); ctx.moveTo(lx - 10, 30); ctx.lineTo(bx + 6, gy - 4); ctx.lineTo(bx + bw - 6, gy - 4); ctx.lineTo(lx + 10, 30); ctx.fill();
+
+    // Side Thermometer Gauge
+    const tx = w - 14;
+    outlineBox(ctx, tx, 14, 9, 48, '#fbf7ef', '#22313a');
+    const heat = tooHot ? Math.min(1, 0.55 + k * 0.55) : 0.52 + Math.sin(idleT * 2) * 0.03;
+    const hh = Math.round(40 * heat);
+    r(ctx, tx + 2, 58 - hh, 5, hh, tooHot ? '#e03c2c' : '#f0a832');
+
+    // 4 Hero-sized Eggs wobbling & hatching into adorable hopping Chicks!
+    for (let i = 0; i < 4; i++) {
+      const ex = Math.round(bx + 20 + i * ((bw - 40) / 3));
+      const ey = gy - 2;
+      if (playing && ok && k > 0.46 + i * 0.08) {
+        drawChick(ctx, ex, ey, idleT, i);
+      } else {
+        const wob = playing && ok && k > 0.14 ? Math.round(Math.sin(idleT * 26 + i * 2) * 1.5) : 0;
+        const crack = (playing && ok && k > 0.32) || (tooHot && k > 0.55);
+        drawEgg(ctx, ex, ey, wob, tooHot && k > 0.45, crack);
+        if (tooHot && k > 0.48) {
+          const sp = (idleT * 1.4 + i * 0.25) % 1;
+          r(ctx, ex - 2 + Math.round(Math.sin(sp * 6 + i) * 3), ey - 22 - sp * 16, 4, 4, `rgba(60, 48, 44, ${(1 - sp) * 0.72})`);
+        }
+      }
+    }
+    // Crisp glass highlight reflection streak
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(bx + 6, 16, 4, 24);
+    ctx.fillRect(bx + 12, 16, 2, 14);
+
+    if (playing && ok && k > 0.72) {
+      drawBubble(ctx, lx, 48, 'heart', idleT);
+      drawSparkle(ctx, bx + 24, 44, idleT);
+      drawSparkle(ctx, bx + bw - 24, 48, idleT + 1.2);
+    } else if (tooHot && k > 0.56) {
+      drawBubble(ctx, lx, 48, '!', idleT);
     }
   }
 }
@@ -438,12 +1388,47 @@ export class StakesGame {
     this.choice = null; // 'A' | 'B'
     this.phase = 'idle'; // 'idle' | 'anim' | 'done'
     this.animT = 0;
+    this.idleT = 0;
     this.raf = 0;
+    this.lastFrame = 0;
     this.tested = null;
+    this.animStart = 0;
+    this.pendingEv = null;
+    onSpritesReady(() => this.draw());
   }
 
   stopAnim() {
     if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+  }
+
+  startLoop() {
+    if (this.raf) return;
+    this.lastFrame = performance.now();
+    const tick = (now) => {
+      if (!this.canvas || !this.canvas.isConnected) { this.raf = 0; return; }
+      const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+      if (dt >= 0.032) {
+        this.lastFrame = now;
+        this.idleT += dt;
+        if (this.phase === 'anim') {
+          const dur = 2050;
+          this.animT = Math.min(1, (now - this.animStart) / dur);
+          if (this.animT >= 1) {
+            const ev = this.pendingEv;
+            let earned = 0;
+            if (ev && ev.pass) earned = this.host.recordPass('stakes', this.lv.id, ev.stars, 6);
+            this.tested = ev ? { ...ev, earned } : null;
+            this.phase = 'done';
+            this.raf = 0;
+            this.render();
+            return;
+          }
+        }
+        this.draw();
+      }
+      this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
   }
 
   load(i) {
@@ -454,6 +1439,7 @@ export class StakesGame {
     this.phase = 'idle';
     this.animT = 0;
     this.tested = null;
+    this.pendingEv = null;
     this.render();
   }
 
@@ -465,7 +1451,6 @@ export class StakesGame {
     const optB = isEn() ? lv.optBEn : lv.optB;
     this.host.updateHeader(this.li, STAKES_LEVELS.length, title);
 
-    // Loss badges swap dynamically depending on which mistake the player picked as heavier!
     const badgeA = this.choice === 'A' ? lv.heavy : this.choice === 'B' ? lv.light : '?';
     const badgeB = this.choice === 'B' ? lv.heavy : this.choice === 'A' ? lv.light : '?';
     const clsA = this.choice === 'A' ? 'heavy' : this.choice === 'B' ? 'light' : '';
@@ -517,6 +1502,7 @@ export class StakesGame {
     this.mount.querySelector('#stk-next')?.addEventListener('click', () => { if (this.li + 1 < STAKES_LEVELS.length) this.host.load(this.li + 1); });
 
     this.draw();
+    this.startLoop();
   }
 
   pick(side) {
@@ -531,34 +1517,26 @@ export class StakesGame {
   runTest() {
     if (!this.choice || this.phase === 'anim') return;
     this.stopAnim();
-    const ev = evaluateStakes(this.lv, this.choice);
+    this.pendingEv = evaluateStakes(this.lv, this.choice);
     this.phase = 'anim';
     this.animT = 0;
+    this.animStart = performance.now();
     this.tested = null;
     this.render();
-
-    const start = performance.now();
-    const dur = 1150;
-    const step = (now) => {
-      this.animT = Math.min(1, (now - start) / dur);
-      this.draw();
-      if (this.animT < 1) {
-        this.raf = requestAnimationFrame(step);
-      } else {
-        this.raf = 0;
-        let earned = 0;
-        if (ev.pass) earned = this.host.recordPass('stakes', this.lv.id, ev.stars, 6);
-        this.tested = { ...ev, earned };
-        this.phase = 'done';
-        this.render();
-      }
-    };
-    this.raf = requestAnimationFrame(step);
   }
 
   draw() {
     if (!this.canvas) return;
-    const { ctx, W: w, H: h } = fitPixelCanvas(this.canvas);
-    drawScene(ctx, w, h, this.lv, this.phase, this.choice, this.animT);
+    const rect = this.canvas.getBoundingClientRect();
+    const w = 196;
+    const h = clamp(Math.round(w * (rect.height / Math.max(1, rect.width))), 108, 138);
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    const ctx = this.canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    drawScene(ctx, w, h, this.lv, this.phase, this.choice, this.animT, this.idleT);
   }
 }
