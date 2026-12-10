@@ -120,13 +120,24 @@ function rng(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-export function makeScoutTest(lv, seed = 1) {
-  const r = rng(seed * 2654435761 + 41);
+export function rotZone(lv, x, y, rot = 0) {
+  let u = x, v = y;
+  const r = ((rot % 8) + 8) % 8;
+  if (r >= 4) u = 1 - u;
+  const q = r % 4;
+  if (q === 1) { const t = u; u = 1 - v; v = t; }
+  else if (q === 2) { u = 1 - u; v = 1 - v; }
+  else if (q === 3) { const t = u; u = v; v = 1 - t; }
+  return lv.zone(u, v);
+}
+
+export function makeScoutTest(lv, seed = 1, rot = 0) {
+  const r = rng(seed * 2654435761 + rot * 1013 + 41);
   const pts = [];
   for (let i = 0; i < lv.testN; i++) {
     const x = 0.06 + r() * 0.88;
     const y = 0.06 + r() * 0.88;
-    const c = lv.zone(x, y);
+    const c = rotZone(lv, x, y, rot);
     pts.push({ x, y, c, kind: c });
   }
   return pts;
@@ -171,21 +182,33 @@ export class ScoutOrchardGame {
     this.host = host;
     this.li = 0;
     this.mode = 'scout'; // 'scout' | 'line' | 'circle'
-    this.samples = [];   // [{ x, y, kind }]
+    this.samples = [];   // [{ x, y, c, kind }]
     this.fences = [];
     this.testPts = [];
     this.phase = 'play'; // 'play' | 'done'
     this.drag = null;
     this.lastEval = null;
+    this.rotByLevel = new Map();
+    this.rot = 0;
   }
 
-  load(i) {
+  load(i, rotate = false) {
+    const prev = this.rotByLevel.get(i);
+    if (prev === undefined) {
+      this.rot = 0;
+      this.rotByLevel.set(i, 0);
+    } else if (rotate || i === this.li) {
+      this.rot = (prev + 1) % 8;
+      this.rotByLevel.set(i, this.rot);
+    } else {
+      this.rot = prev;
+    }
     this.li = i;
     this.lv = SCOUT_LEVELS[i];
     this.mode = 'scout';
     this.samples = [];
     this.fences = [];
-    this.testPts = makeScoutTest(this.lv, i + 1);
+    this.testPts = makeScoutTest(this.lv, i + 1, this.rot);
     this.phase = 'play';
     this.drag = null;
     this.lastEval = null;
@@ -208,7 +231,7 @@ export class ScoutOrchardGame {
     if (this.phase === 'play') {
       if (this.mode === 'scout') {
         resHTML = left > 0
-          ? tr(`Tocca tra le nuvole per campionare (${left} rimaste), poi traccia i recinti!`, `Tap in the clouds to sample (${left} left), then draw your fences!`)
+          ? tr(`Tocca tra le nuvole per campionare un punto (${left} rimaste), poi traccia i recinti!`, `Tap through the clouds to sample a spot (${left} left), then draw fences!`)
           : tr('Campioni finiti! Ora scegli Recinto dritto o tondo (illimitati) e premi Blocca.', 'All samples used! Switch to Straight or Round fence (unlimited) and tap Lock.');
       } else {
         resHTML = tr(`Trascina sul prato per aggiungere recinti (${this.fences.length} messi · illimitati).`, `Drag on the field to add fences (${this.fences.length} placed · unlimited).`);
@@ -218,7 +241,7 @@ export class ScoutOrchardGame {
       const st = [0, 1, 2].map((k) => `<span class="o-star${k < ev.stars ? ' on' : ''}"></span>`).join('');
       const coinSpan = ev.earned > 0 ? `<span class="o-coins">+${ev.earned} ${spriteImgHTML('u_coin', 16, 16)}</span>` : '';
       resHTML = `<div class="o-res-top"><span class="o-stars">${st}</span><span>${tr('Test:', 'Test:')} <b>${Math.round(ev.testAcc * 100)}%</b></span>${coinSpan}</div>` +
-        `<div class="o-res-note">${ev.pass ? tr('Le nuvole si sono aperte: ottimo campionamento!', 'Clouds cleared: great sampling & boundary!') : tr(`Serve almeno ${Math.round(lv.pass * 100)}% sul test: campiona meglio il confine!`, `Need at least ${Math.round(lv.pass * 100)}% on test: sample closer to the border!`)}</div>`;
+        `<div class="o-res-note">${ev.pass ? tr('Le nuvole si sono aperte: ottimo campionamento!', 'Clouds cleared: great sampling & boundary!') : tr(`Serve almeno ${Math.round(lv.pass * 100)}% sul test: riprova (la mappa ruota)!`, `Need at least ${Math.round(lv.pass * 100)}% on test: retry (map rotates)!`)}</div>`;
     }
 
     const last = this.li === SCOUT_LEVELS.length - 1;
@@ -250,7 +273,7 @@ export class ScoutOrchardGame {
     this.mount.querySelector('#sc-undo')?.addEventListener('click', () => { this.fences.pop(); this.render(); });
     this.mount.querySelector('#sc-clear')?.addEventListener('click', () => { this.fences = []; this.render(); });
     this.mount.querySelector('#sc-lock')?.addEventListener('click', () => this.lock());
-    this.mount.querySelector('#sc-retry')?.addEventListener('click', () => this.load(this.li));
+    this.mount.querySelector('#sc-retry')?.addEventListener('click', () => this.load(this.li, true));
     this.mount.querySelector('#sc-next')?.addEventListener('click', () => { if (this.li + 1 < SCOUT_LEVELS.length) this.host.load(this.li + 1); });
 
     this.canvas.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -278,9 +301,9 @@ export class ScoutOrchardGame {
         this.render();
         return;
       }
-      const kind = this.lv.zone(p.x, p.y);
+      // Sample directly from the exact rotated ground truth right under the cursor (zero noise!)
+      const kind = rotZone(this.lv, p.x, p.y, this.rot);
       this.samples.push({ x: p.x, y: p.y, c: kind, kind });
-      // Auto-switch to line fence once budget runs out so player can immediately draw!
       if (this.budgetLeft() === 0 && this.fences.length === 0) this.mode = 'line';
       this.render();
       return;
@@ -332,82 +355,79 @@ export class ScoutOrchardGame {
       : this.fences;
     const evNow = activeFences.length && this.samples.length ? evaluate(this.samples, activeFences) : null;
 
-    withPixels(ctx, () => {
-      // Base orchard meadow
-      ctx.fillStyle = '#6da656'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#639b4d';
-      for (let y = 0; y < h; y += 16) for (let x = (y % 32 === 0 ? 0 : 8); x < w; x += 16) ctx.fillRect(x, y, 8, 8);
+    // Base orchard meadow (drawn directly in fitPixelCanvas CSS coordinates so 100% aligned with clicks!)
+    ctx.fillStyle = '#6da656'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#639b4d';
+    for (let y = 0; y < h; y += 16) for (let x = (y % 32 === 0 ? 0 : 8); x < w; x += 16) ctx.fillRect(x, y, 8, 8);
 
-      // Tint predicted tree vs sheep zones if fences exist
-      if (evNow) {
-        const step = 6;
-        for (let py = 0; py < h; py += step) {
-          for (let px = 0; px < w; px += step) {
-            const pred = classifyPoint(activeFences, evNow.winner, (px + step / 2) / w, (py + step / 2) / h);
-            ctx.fillStyle = pred === 'tree' ? 'rgba(62, 140, 68, 0.25)' : 'rgba(205, 86, 62, 0.24)';
-            ctx.fillRect(px, py, step, step);
+    // Tint predicted tree vs sheep zones if fences exist
+    if (evNow) {
+      const step = 6;
+      for (let py = 0; py < h; py += step) {
+        for (let px = 0; px < w; px += step) {
+          const pred = classifyPoint(activeFences, evNow.winner, (px + step / 2) / w, (py + step / 2) / h);
+          ctx.fillStyle = pred === 'tree' ? 'rgba(62, 140, 68, 0.28)' : 'rgba(205, 86, 62, 0.25)';
+          ctx.fillRect(px, py, step, step);
+        }
+      }
+    }
+
+    // While playing: cover in pixel clouds, punching only a tiny tight peek window around each sampled icon!
+    if (this.phase === 'play') {
+      const cStep = 6;
+      const peekPx = 15;
+      for (let py = 0; py < h; py += cStep) {
+        for (let px = 0; px < w; px += cStep) {
+          const mx = px + cStep / 2, my = py + cStep / 2;
+          let cleared = false;
+          for (const s of this.samples) {
+            if (Math.hypot(mx - s.x * w, my - s.y * h) < peekPx) { cleared = true; break; }
+          }
+          if (!cleared) {
+            const puff = ((Math.floor(px / 18) * 7 + Math.floor(py / 15) * 11) % 3);
+            ctx.fillStyle = puff === 0 ? 'rgba(235, 242, 246, 0.92)' : puff === 1 ? 'rgba(218, 229, 236, 0.92)' : 'rgba(246, 250, 252, 0.92)';
+            ctx.fillRect(px, py, cStep, cStep);
           }
         }
       }
+    }
 
-      // If still playing: cover everything in drifting pixel clouds, punching clear circular windows around sampled spots!
-      if (this.phase === 'play') {
-        const cStep = 5;
-        const rad = 0.088;
-        for (let py = 0; py < h; py += cStep) {
-          for (let px = 0; px < w; px += cStep) {
-            const ux = (px + cStep / 2) / w;
-            const uy = (py + cStep / 2) / h;
-            let cleared = false;
-            for (const s of this.samples) {
-              if (Math.hypot(ux - s.x, uy - s.y) < rad) { cleared = true; break; }
-            }
-            if (!cleared) {
-              const puff = ((Math.floor(px / 15) * 7 + Math.floor(py / 13) * 11) % 3);
-              ctx.fillStyle = puff === 0 ? 'rgba(235, 242, 246, 0.90)' : puff === 1 ? 'rgba(218, 229, 236, 0.90)' : 'rgba(246, 250, 252, 0.90)';
-              ctx.fillRect(px, py, cStep, cStep);
-            }
-          }
+    // Draw revealed unseen test points once locked!
+    if (this.phase === 'done' && this.lastEval) {
+      for (const p of this.testPts) {
+        const pred = classifyPoint(this.fences, this.lastEval.winner, p.x, p.y);
+        const wrong = pred !== p.kind;
+        const cx = Math.round(p.x * w), cy = Math.round(p.y * h);
+        if (p.kind === 'tree') drawTreePx(ctx, cx, cy, wrong);
+        else drawSheepPx(ctx, cx, cy, wrong);
+        if (wrong) {
+          ctx.strokeStyle = '#c43e29'; ctx.lineWidth = 2;
+          ctx.strokeRect(cx - 9, cy - 9, 18, 18);
         }
       }
+    }
 
-      // Draw revealed unseen test points once locked!
-      if (this.phase === 'done' && this.lastEval) {
-        for (const p of this.testPts) {
-          const pred = classifyPoint(this.fences, this.lastEval.winner, p.x, p.y);
-          const wrong = pred !== p.kind;
-          const cx = Math.round(p.x * w), cy = Math.round(p.y * h);
-          if (p.kind === 'tree') drawTreePx(ctx, cx, cy, wrong);
-          else drawSheepPx(ctx, cx, cy, wrong);
-          if (wrong) {
-            ctx.strokeStyle = '#c43e29'; ctx.lineWidth = 2;
-            ctx.strokeRect(cx - 8, cy - 8, 16, 16);
-          }
-        }
-      }
+    // Draw sampled ground-truth spots (tiny crisp yellow ring right around the single revealed icon!)
+    for (const s of this.samples) {
+      const cx = Math.round(s.x * w), cy = Math.round(s.y * h);
+      ctx.strokeStyle = '#f5ca63'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.stroke();
+      if (s.kind === 'tree') drawTreePx(ctx, cx, cy, false);
+      else drawSheepPx(ctx, cx, cy, false);
+    }
 
-      // Draw sampled training spots (with subtle yellow scout ring so player sees where they probed!)
-      for (const s of this.samples) {
-        const cx = Math.round(s.x * w), cy = Math.round(s.y * h);
-        ctx.strokeStyle = '#f5ca63'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(cx, cy, Math.round(w * 0.068), 0, Math.PI * 2); ctx.stroke();
-        if (s.kind === 'tree') drawTreePx(ctx, cx, cy, false);
-        else drawSheepPx(ctx, cx, cy, false);
+    // Draw fences (matching model.js normalized coordinates pixel-for-pixel!)
+    for (const f of activeFences) {
+      ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5;
+      ctx.beginPath();
+      if (f.type === 'line') {
+        ctx.moveTo(f.x1 * w, f.y1 * h); ctx.lineTo(f.x2 * w, f.y2 * h);
+      } else {
+        ctx.ellipse(f.mx * w, f.my * h, f.r * w, f.r * h, 0, 0, Math.PI * 2);
       }
-
-      // Draw fences
-      for (const f of activeFences) {
-        ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5;
-        ctx.beginPath();
-        if (f.type === 'line') {
-          ctx.moveTo(f.x1 * w, f.y1 * h); ctx.lineTo(f.x2 * w, f.y2 * h);
-        } else {
-          ctx.arc(f.mx * w, f.my * h, f.r * Math.min(w, h), 0, Math.PI * 2);
-        }
-        ctx.stroke();
-        ctx.strokeStyle = '#e5b869'; ctx.lineWidth = 2.5;
-        ctx.stroke();
-      }
-    });
+      ctx.stroke();
+      ctx.strokeStyle = '#e5b869'; ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
   }
 }

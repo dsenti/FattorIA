@@ -1,20 +1,17 @@
-// Station 6: La radura — General Data, Features & Outliers (3 tabs):
+// Station 6: La radura — Data, Features & Outliers (2 tabs):
 //   1. Gregge misterioso / Mystery Flock (Feature Axes, Clusters & Outliers)
 //   2. Sensori rotti / Sensor Detective (Spikes, Frozen Sensors & Noise Channels)
-//   3. Laboratorio raccolto / Harvest Lab (Feature Scaling & Engineered Ratios)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { AnomalyGame, anomalyHelpHTML, ANOMALY_LEVELS } from '../herd/anomaly.js';
 import { SensorsGame, sensorsHelpHTML, SENSOR_LEVELS } from './sensors.js';
-import { HarvestLabGame, harvestHelpHTML, HARVEST_LEVELS } from './harvest.js';
 import { tr, isEn, FLOCK_LEVELS_EN } from '../i18n.js';
 
 export const FLOCK_VERSION = 2;
 export const FLOCK_OPTIONS = {
   flock: { id: 'flock', label: '1. Gregge', labelEn: '1. Flock', levels: ANOMALY_LEVELS },
   sensors: { id: 'sensors', label: '2. Sensori', labelEn: '2. Sensors', levels: SENSOR_LEVELS },
-  harvest: { id: 'harvest', label: '3. Raccolto', labelEn: '3. Harvest', levels: HARVEST_LEVELS },
 };
-export const FLOCK_OPTION_IDS = ['flock', 'sensors', 'harvest'];
+export const FLOCK_OPTION_IDS = ['flock', 'sensors'];
 export const FLOCK_LEVELS = ANOMALY_LEVELS;
 
 const optLabel = (id) => (isEn() ? FLOCK_OPTIONS[id].labelEn : FLOCK_OPTIONS[id].label);
@@ -34,7 +31,6 @@ export function flockComplete(st) {
 
 export function helpHTML(opt = 'flock') {
   if (opt === 'sensors') return sensorsHelpHTML();
-  if (opt === 'harvest') return harvestHelpHTML();
   return anomalyHelpHTML();
 }
 
@@ -50,7 +46,6 @@ export class FlockGame {
     this.sub = {
       flock: new AnomalyGame(this.el.mount, this),
       sensors: new SensorsGame(this.el.mount, this),
-      harvest: new HarvestLabGame(this.el.mount, this),
     };
     this.el.levels.addEventListener('click', () => this.openLevels());
     this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));
@@ -138,10 +133,6 @@ export class FlockGame {
     this.app.save();
     if (earned > 0) this.app.earn({ coins: earned });
     return earned;
-  }
-
-  openForest() {
-    if (this.app.openForest) this.app.openForest();
   }
 
   openLevels() {

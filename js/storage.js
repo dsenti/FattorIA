@@ -107,7 +107,7 @@ function defaultMultiOption(version, optIds) {
 }
 
 export function defaultHerd() {
-  return { ...defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS), ghUpgrades: { radar: 0, sensor: 0, solar: 0, drip: 0 } };
+  return defaultMultiOption(HERD_LEVELS_VERSION, HERD_OPTION_IDS);
 }
 export const defaultFlock = () => defaultMultiOption(FLOCK_VERSION, FLOCK_OPTION_IDS);
 export const defaultForest = () => defaultMultiOption(FOREST_VERSION, FOREST_OPTION_IDS);
@@ -175,18 +175,7 @@ function sanitizeMultiOption(raw, version, optMap, optIds) {
 }
 
 export function sanitizeHerd(raw) {
-  const base = sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
-  const src = raw && raw.ghUpgrades && typeof raw.ghUpgrades === 'object' ? raw.ghUpgrades : {};
-  const clampUp = (v) => (Number.isInteger(v) ? Math.max(0, Math.min(3, v)) : 0);
-  return {
-    ...base,
-    ghUpgrades: {
-      radar: clampUp(src.radar),
-      sensor: clampUp(src.sensor),
-      solar: clampUp(src.solar),
-      drip: clampUp(src.drip),
-    },
-  };
+  return sanitizeMultiOption(raw, HERD_LEVELS_VERSION, HERD_OPTIONS, HERD_OPTION_IDS);
 }
 
 export function sanitizeFlock(raw, legacyHerd) {
@@ -214,15 +203,6 @@ export function sanitizeFlock(raw, legacyHerd) {
 }
 
 export function sanitizeForest(raw) {
-  if (raw && typeof raw === 'object' && !raw.options && Array.isArray(raw.passed)) {
-    return sanitizeMultiOption({
-      levelsVersion: FOREST_VERSION,
-      unlocked: raw.unlocked === true,
-      option: 'trees',
-      options: { knn: { passed: raw.passed, stars: raw.stars, current: raw.current } },
-      seenHelp: raw.seenHelp === true,
-    }, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
-  }
   return sanitizeMultiOption(raw, FOREST_VERSION, FOREST_OPTIONS, FOREST_OPTION_IDS);
 }
 

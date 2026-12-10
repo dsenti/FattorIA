@@ -423,7 +423,7 @@ export const HERD_RL_EN = {
   r_lupo: ['Watch Out for the Wolf', 'The wolf blocks the shortcut: raise the wolf penalty to keep the sheep safe!'],
   r_batteria: ['Low Battery!', 'The dry detour drains the battery, while the swamp is too muddy: find the right mud penalty!'],
   r_ponte: ['The Narrow Bridge', 'Mud in the center and wolf below: raise both penalties to take the clean path!'],
-  r_biscotto: ['Guide Signposts', 'Tap an empty tile along the way to place 1 guide signpost for the robot!'],
+  r_biscotto: ['The Rock Maze', 'Train the robot through the rock maze until the arrows reach the barn!'],
   r_burrone: ['Wolf Ridge', 'Classic cliff-walking problem: keep the wolf penalty high to stay safe!'],
   r_bivio: ['Balance the Penalties', 'Wolf on the right, dry detour too long: max out Wolf penalty and balance Mud!'],
   r_tempesta: ['Matese Pass', 'Final challenge: avoid the wolf and deep swamp without draining the battery on the long road!'],

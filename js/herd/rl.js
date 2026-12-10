@@ -10,7 +10,7 @@ import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 export const RL_HELP =
   '<h2>Il pascolo · Robot pastore</h2>' +
   '<p>Un piccolo <b>robot agricolo</b> deve riportare a casa la <b>pecora smarrita</b> fino all\'<b>ovile</b> prima che si scarichi la <b>batteria</b>!</p>' +
-  '<p>Imposta la <b>funzione di perdita (penalità)</b> per fango e lupi, e nei livelli avanzati pianta <b>segnali guida</b>. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
+  '<p>Imposta la <b>funzione di perdita (penalità)</b> per fango e lupi. Attenzione: punire troppo il fango può far fare giri troppo lunghi e scaricare la batteria, mentre arrivare sporco costa una <b>penalità pulizia</b>!</p>' +
   '<p>Premi <b>Addestra</b> per vedere le frecce imparare, poi premi <b>Prova</b>!</p>';
 
 export function rlHelpHTML() {
@@ -18,7 +18,7 @@ export function rlHelpHTML() {
     RL_HELP,
     '<h2>The Pasture · Sheepdog Robot</h2>' +
     '<p>A little <b>farm robot</b> has to guide a <b>lost sheep</b> back to the <b>barn</b> before its <b>battery</b> runs out!</p>' +
-    '<p>Tune the <b>loss function (penalties)</b> for mud and wolves, and in later levels plant <b>guide signposts</b>. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
+    '<p>Tune the <b>loss function (penalties)</b> for mud and wolves. Watch out: punishing mud too harshly may cause a detour that drains the battery, while arriving muddy incurs a <b>wash penalty</b>!</p>' +
     '<p>Tap <b>Train</b> to watch the policy arrows learn, then tap <b>Test</b>!</p>',
   );
 }
@@ -90,8 +90,8 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_biscotto', title: 'Segnali guida', treats: 1, battery: 12, maxMud: 0,
-    hint: 'Tocca una casella vuota a metà strada per piantare 1 segnale guida per il robot!',
+    id: 'r_biscotto', title: 'Il labirinto', treats: 0, battery: 12, maxMud: 0,
+    hint: 'Addestra il robot tra le rocce del labirinto finché le frecce arrivano all\'ovile!',
     defaults: { mud: -6, wolf: -18, eps: 0.45 },
     grid: [
       '.....G',
@@ -113,7 +113,7 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_bivio', title: 'Bilancia le penalità', treats: 1, battery: 9, maxMud: 1,
+    id: 'r_bivio', title: 'Bilancia le penalità', treats: 0, battery: 9, maxMud: 1,
     hint: 'Lupo a destra, giro asciutto troppo lungo: serve Lupo al massimo ma Fango bilanciato!',
     defaults: { mud: -6, wolf: 0, eps: 0.45 },
     grid: [
@@ -126,7 +126,7 @@ export const RL_LEVELS = [
     ],
   },
   {
-    id: 'r_tempesta', title: 'Passo del Matese', treats: 2, battery: 10, maxMud: 1,
+    id: 'r_tempesta', title: 'Passo del Matese', treats: 0, battery: 10, maxMud: 1,
     hint: 'Sfida finale: evita il lupo e la grande palude, ma non scaricare la batteria sul giro lungo!',
     defaults: { mud: -6, wolf: 0, eps: 0.45 },
     grid: [

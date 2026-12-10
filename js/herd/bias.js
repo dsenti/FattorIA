@@ -366,6 +366,8 @@ const clsLabel = (theme, cls) => {
   return isEn() ? side.en : side.it;
 };
 
+export const minCardsFor = (lv) => (lv.budget >= 8 ? 5 : 4);
+
 // ------------------------------------------------------------------ Pure ML model (Naive Bayes)
 export function trainBiasModel(selected, theme = 'wolf') {
   const n = selected.length;
@@ -374,38 +376,57 @@ export function trainBiasModel(selected, theme = 'wolf') {
   const badLabels = selected.filter((p) => p.badLabel).length;
 
   const count = (arr, fn) => arr.filter(fn).length;
-  const smooth = (c, tot, k) => (c + 0.55) / (tot + 0.55 * k);
+  // Exact rate-based log-odds: strictly 0 when both classes share the same feature rate (even if pos.length !== neg.length)
+  const rateOdds = (fn) => {
+    const rp = count(pos, fn) / Math.max(1, pos.length);
+    const rn = count(neg, fn) / Math.max(1, neg.length);
+    return Math.log((rp + 0.25) / (rn + 0.25));
+  };
 
   const posName = clsLabel(theme, 'pos');
   const negName = clsLabel(theme, 'neg');
+  const seenBgs = new Set(selected.map((x) => x.bg));
 
   const predict = (p) => {
     if (!pos.length) return { pred: 'neg', reason: tr(`Non hai scelto nessun esempio di "${posName}"!`, `You didn't include any "${posName}" examples!`) };
     if (!neg.length) return { pred: 'pos', reason: tr(`Non hai scelto nessun esempio di "${negName}"!`, `You didn't include any "${negName}" examples!`) };
 
-    const priorScore = Math.log((pos.length / n) / (neg.length / n)) * 1.75;
-    const bgScore = Math.log(smooth(count(pos, (x) => x.bg === p.bg), pos.length, 4) / smooth(count(neg, (x) => x.bg === p.bg), neg.length, 4)) * 1.6;
-    const tagScore = Math.log(smooth(count(pos, (x) => x.tag === p.tag), pos.length, 2) / smooth(count(neg, (x) => x.tag === p.tag), neg.length, 2)) * 1.65;
-    const zoomScore = Math.log(smooth(count(pos, (x) => x.zoom === p.zoom), pos.length, 2) / smooth(count(neg, (x) => x.zoom === p.zoom), neg.length, 2)) * 1.3;
-    const dirScore = Math.log(smooth(count(pos, (x) => x.dir === p.dir), pos.length, 2) / smooth(count(neg, (x) => x.dir === p.dir), neg.length, 2)) * 1.05;
-    const coatWeight = theme === 'wolf' ? 1.25 : 0;
-    const coatScore = coatWeight ? Math.log(smooth(count(pos, (x) => x.coat === p.coat), pos.length, 3) / smooth(count(neg, (x) => x.coat === p.coat), neg.length, 3)) * coatWeight : 0;
+    const priorScore = Math.log((pos.length / n) / (neg.length / n)) * 1.65;
+    const bgScore = rateOdds((x) => x.bg === p.bg) * 1.85;
+    const tagWeight = (theme === 'apple' || theme === 'vehicle') ? 1.85 : 0;
+    const tagScore = tagWeight ? rateOdds((x) => x.tag === p.tag) * tagWeight : 0;
+    const zoomScore = rateOdds((x) => x.zoom === p.zoom) * 1.0;
+    // Apples are radially symmetric — never invent a fake "direction" shortcut for apples!
+    const dirWeight = theme === 'apple' ? 0 : 0.95;
+    const dirScore = dirWeight ? rateOdds((x) => x.dir === p.dir) * dirWeight : 0;
+    const coatWeight = theme === 'wolf' ? 1.45 : 0;
+    const coatScore = coatWeight ? rateOdds((x) => x.coat === p.coat) * coatWeight : 0;
 
     const sawDogs = count(neg, (x) => x.kind === 'dog') > 0;
     const labelPurity = selected.filter((x) => !x.badLabel).length / Math.max(1, n);
     let shapeScore = 0;
-    if (p.kind === 'dog') shapeScore = sawDogs ? -1.15 * (2 * labelPurity - 0.85) : 0.85;
-    else if (p.cls === 'pos' || p.cls === 'wolf') shapeScore = 1.25 * (2 * labelPurity - 0.85);
-    else shapeScore = -1.3 * (2 * labelPurity - 0.85);
+    if (p.kind === 'dog') shapeScore = sawDogs ? -1.45 * (2 * labelPurity - 0.85) : 1.05;
+    else if (p.cls === 'pos' || p.cls === 'wolf') shapeScore = 1.55 * (2 * labelPurity - 0.85);
+    else shapeScore = -1.55 * (2 * labelPurity - 0.85);
 
-    const total = priorScore + bgScore + tagScore + coatScore + zoomScore + dirScore + shapeScore;
-    const pred = total >= 0 ? 'pos' : 'neg';
     const truth = (p.cls === 'pos' || p.cls === 'wolf') ? 'pos' : 'neg';
+    const unseenBg = !seenBgs.has(p.bg);
 
+    let total = priorScore + bgScore + tagScore + coatScore + zoomScore + dirScore + shapeScore;
+    let pred = total >= 0 ? 'pos' : 'neg';
     let reason = '';
-    if (pred !== truth) {
+
+    // If the AI has NEVER seen this test environment at all in training, it fails to generalize there!
+    if (unseenBg && pred === truth) {
+      pred = truth === 'pos' ? 'neg' : 'pos';
+      reason = tr(
+        `Ambiente mai visto ("${bgLabel(p.bg)}"): includi esempi anche su ${bgLabel(p.bg)} nel training!`,
+        `Unseen environment ("${bgLabel(p.bg)}"): include examples on ${bgLabel(p.bg)} in your training set!`,
+      );
+    } else if (pred !== truth) {
       if (badLabels > 0) reason = tr('Hai incluso carte con etichetta sbagliata: hanno confuso l\'IA!', 'Mislabeled cards in your training set confused the AI!');
       else if (p.kind === 'dog' && !sawDogs) reason = tr('L\'IA non ha mai visto cani pastori col collare tra i sicuri!', 'The AI never saw collared sheepdogs among safe examples!');
+      else if (unseenBg) reason = tr(`Ambiente mai visto ("${bgLabel(p.bg)}"): includi esempi anche su ${bgLabel(p.bg)}!`, `Unseen environment ("${bgLabel(p.bg)}"): include examples on ${bgLabel(p.bg)}!`);
       else {
         const sideOf = (s) => (s > 0 ? posName : negName);
         const cues = [
@@ -413,8 +434,8 @@ export function trainBiasModel(selected, theme = 'wolf') {
           { mag: Math.abs(bgScore), txt: tr(`Scorciatoia sfondo: l'IA collega "${bgLabel(p.bg)}" a ${sideOf(bgScore)}!`, `Background shortcut: AI linked "${bgLabel(p.bg)}" with ${sideOf(bgScore)}!`) },
           { mag: Math.abs(tagScore), txt: tr(`Scorciatoia bollino: l'IA guarda il bollino oro invece del soggetto!`, `Sticker shortcut: AI looked at the gold sticker instead of the subject!`) },
           { mag: Math.abs(coatScore), txt: tr(`Scorciatoia colore pelo: l'IA associa quel colore a ${sideOf(coatScore)}!`, `Fur-color shortcut: AI linked that coat color with ${sideOf(coatScore)}!`) },
-          { mag: Math.abs(zoomScore), txt: tr(`Scorciatoia zoom: l'IA associa "${p.zoom === 'close' ? 'primo piano' : 'lontano'}" a ${sideOf(zoomScore)}!`, `Zoom shortcut: AI linked "${p.zoom === 'close' ? 'close-up' : 'far shot'}" with ${sideOf(zoomScore)}!`) },
-          { mag: Math.abs(dirScore), txt: tr('Scorciatoia direzione: l\'IA guarda da che lato è girato il soggetto!', 'Direction shortcut: AI used which way the subject is facing!') },
+          { mag: Math.abs(zoomScore), txt: tr(`Scorciatoia dimensione: l'IA associa "${p.zoom === 'close' ? 'grande/vicino' : 'piccolo/lontano'}" a ${sideOf(zoomScore)}!`, `Size/zoom shortcut: AI linked "${p.zoom === 'close' ? 'large/close' : 'small/far'}" with ${sideOf(zoomScore)}!`) },
+          ...(dirWeight > 0 ? [{ mag: Math.abs(dirScore), txt: tr('Scorciatoia direzione: l\'IA guarda da che lato è girato il soggetto!', 'Direction shortcut: AI used which way the subject is facing!') }] : []),
         ].sort((a, b) => b.mag - a.mag);
         reason = cues[0].txt;
       }
@@ -426,6 +447,7 @@ export function trainBiasModel(selected, theme = 'wolf') {
 }
 
 export function evaluateBias(lv, selected) {
+  const minCards = minCardsFor(lv);
   const model = trainBiasModel(selected, lv.theme);
   const results = lv.test.map((p) => {
     const r = model.predict(p);
@@ -433,11 +455,12 @@ export function evaluateBias(lv, selected) {
     return { photo: p, pred: r.pred, ok: r.pred === truth, reason: r.reason };
   });
   const right = results.filter((r) => r.ok).length;
-  const pass = right >= lv.pass;
+  const enoughData = selected.length >= minCards;
+  const pass = enoughData && right >= lv.pass;
   const saved = Math.max(0, lv.budget - selected.length);
   const efficiencyBonus = pass ? Math.min(2, saved) : 0;
   const stars = !pass ? 0 : right === lv.test.length ? 3 : right >= lv.pass + 1 ? 2 : 1;
-  return { model, results, right, total: lv.test.length, pass, stars, efficiencyBonus, saved };
+  return { model, results, right, total: lv.test.length, pass, stars, efficiencyBonus, saved, enoughData, minCards };
 }
 
 // ------------------------------------------------------------------ Multi-Theme Pixel-Art Card Renderer
@@ -713,6 +736,7 @@ export class BiasGame {
   updateHeaderAndCounter(flashOver = false) {
     const lv = this.lv;
     const n = this.selected.size;
+    const minC = minCardsFor(lv);
     const tier = this.budgetTier(n);
     const title = isEn() ? lv.titleEn : lv.title;
     this.host.updateHeader(this.li, BIAS_LEVELS.length, `${title} · ${n}/${lv.budget}`);
@@ -722,8 +746,8 @@ export class BiasGame {
       pill.className = `bias-counter ${tier}${flashOver ? ' over-flash' : ''}`;
       pill.textContent = flashOver
         ? tr(`Massimo ${lv.budget} carte! Togli una carta o testa con meno carte.`, `Max ${lv.budget} cards! Deselect one or test with fewer.`)
-        : n === 0
-          ? tr(`0 / ${lv.budget} carte · Meno carte usi, più bonus!`, `0 / ${lv.budget} cards · Fewer cards = bonus coins!`)
+        : n < minC
+          ? tr(`${n} / ${lv.budget} carte · Scegli almeno ${minC} carte (${minC} = bonus max!)`, `${n} / ${lv.budget} cards · Pick at least ${minC} (${minC} = max bonus!)`)
           : n < lv.budget
             ? tr(`${n} / ${lv.budget} carte · Bonus efficienza: +${Math.min(2, lv.budget - n)}`, `${n} / ${lv.budget} cards · Efficiency bonus: +${Math.min(2, lv.budget - n)}`)
             : tr(`${n} / ${lv.budget} carte (massimo raggiunto)`, `${n} / ${lv.budget} cards (max reached)`);
@@ -733,7 +757,7 @@ export class BiasGame {
       }
     }
     const testBtn = this.mount.querySelector('#b-test');
-    if (testBtn) testBtn.disabled = n < 2;
+    if (testBtn) testBtn.disabled = n < minC;
   }
 
   cardHTML(p, theme, isSel) {
@@ -814,11 +838,12 @@ export class BiasGame {
 
     const last = this.li === BIAS_LEVELS.length - 1;
     const canNext = !last && this.host.isLevelOpen('curation', this.li + 1);
+    const minC = minCardsFor(lv);
     const actHTML = ev
       ? `<button class="btn big" id="b-edit">${tr('Modifica carte', 'Edit cards')}</button>` +
         `<button class="btn primary big${canNext ? ' ready' : ''}" id="b-next" ${canNext ? '' : 'disabled'}>${tr('Avanti', 'Next')}</button>`
       : `<button class="btn" id="b-clear" aria-label="${tr('Pulisci', 'Clear')}">✕</button>` +
-        `<button class="btn primary big" id="b-test" ${n < 2 ? 'disabled' : ''}>${tr('Metti alla prova l\'IA', 'Test AI')}</button>`;
+        `<button class="btn primary big" id="b-test" ${n < minC ? 'disabled' : ''}>${tr('Metti alla prova l\'IA', 'Test AI')}</button>`;
 
     this.mount.innerHTML =
       `<div class="bias-story">${story}</div>` +

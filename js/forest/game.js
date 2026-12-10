@@ -1,27 +1,21 @@
-// Station 7: Il bosco — Overfitting, Underfitting & Model Capacity (2 tabs):
-//   1. Alberi e capacità / Tree Capacity (1D Step-Regression Trees & 2D Classification Trees)
-//   2. Guida funghi (k-NN) / Mushroom Guide (k-NN Overfitting & Underfitting)
+// Station 7: Il bosco — Unified Overfitting, Underfitting & Model Capacity (13 levels):
+//   Levels 1–8: Decision Trees (1D Step Regression & 2D Classification, continuous split slider)
+//   Levels 9–13: Mushroom k-NN (pure k-capacity selection, sharply tuned)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { CapacityGame, CAPACITY_LEVELS, capacityHelpHTML } from './capacity.js';
-import { KNN_LEVELS, KnnGame, knnHelpHTML } from './knn.js';
-import { tr, isEn, FOREST_LEVELS_EN } from '../i18n.js';
+import { tr, isEn } from '../i18n.js';
 
-export const FOREST_VERSION = 2;
+export const FOREST_VERSION = 3;
 export const FOREST_OPTIONS = {
-  trees: { id: 'trees', label: '1. Alberi e capacità', labelEn: '1. Tree Capacity', levels: CAPACITY_LEVELS },
-  knn: { id: 'knn', label: '2. Guida funghi (k-NN)', labelEn: '2. Mushroom k-NN', levels: KNN_LEVELS },
+  trees: { id: 'trees', label: 'Capacità e Overfitting', labelEn: 'Capacity & Overfitting', levels: CAPACITY_LEVELS },
 };
-export const FOREST_OPTION_IDS = ['trees', 'knn'];
+export const FOREST_OPTION_IDS = ['trees'];
+export const FOREST_LEVELS = CAPACITY_LEVELS;
 
-const optLabel = (id) => (isEn() ? FOREST_OPTIONS[id].labelEn : FOREST_OPTIONS[id].label);
-const lvTitle = (id, lv) => {
-  if (!isEn()) return lv.title;
-  if (id === 'knn') return FOREST_LEVELS_EN[lv.id] || lv.title;
-  return lv.titleEn || lv.title;
-};
+const lvTitle = (lv) => (isEn() && lv.titleEn ? lv.titleEn : lv.title);
 
-export function helpHTML(opt = 'trees') {
-  return opt === 'knn' ? knnHelpHTML() : capacityHelpHTML();
+export function helpHTML() {
+  return capacityHelpHTML();
 }
 
 export class ForestGame {
@@ -33,86 +27,48 @@ export class ForestGame {
       tabs: $('f-opt-tabs'), levels: $('f-levels'), levelNo: $('f-level-no'),
       badge: $('f-count'), restart: $('f-restart'), mount: $('f-mount'),
     };
-    this.sub = {
-      trees: new CapacityGame(this.el.mount, this),
-      knn: new KnnGame(this.el.mount, this),
-    };
+    if (this.el.tabs) this.el.tabs.hidden = true;
+    this.sub = new CapacityGame(this.el.mount, this);
     this.el.levels.addEventListener('click', () => this.openLevels());
-    this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));
-    this.renderTabs();
+    this.el.restart.addEventListener('click', () => this.load(this.sub.li));
   }
 
   get st() { return this.app.getState().forest; }
   get unlockAll() { return this.app.unlockAllLevels ? this.app.unlockAllLevels() : !!this.app.getState().testMode; }
-  get activeOpt() { return FOREST_OPTIONS[this.st.option] ? this.st.option : 'trees'; }
-  currentSub() { return this.sub[this.activeOpt]; }
 
-  optState(id) {
-    const key = FOREST_OPTIONS[id] ? id : 'trees';
+  optState() {
     if (!this.st.options) this.st.options = {};
-    if (!this.st.options[key]) this.st.options[key] = { passed: [], stars: {}, current: null };
-    return this.st.options[key];
+    if (!this.st.options.trees) this.st.options.trees = { passed: [], stars: {}, current: null };
+    return this.st.options.trees;
   }
 
-  isLevelOpen(id, i) {
-    const key = FOREST_OPTIONS[id] ? id : 'trees';
-    const levels = FOREST_OPTIONS[key].levels;
-    const st = this.optState(key);
-    return this.unlockAll || i === 0 || levels.slice(0, i).every((l) => st.passed.includes(l.id));
+  isLevelOpen(_id, i) {
+    const st = this.optState();
+    return this.unlockAll || i === 0 || CAPACITY_LEVELS.slice(0, i).every((l) => st.passed.includes(l.id));
   }
 
-  helpHTML() { return helpHTML(this.activeOpt); }
+  helpHTML() { return capacityHelpHTML(); }
 
   show() {
     this.active = true;
-    this.renderTabs();
-    this.openOption(this.activeOpt);
-  }
-  hide() {
-    this.active = false;
-    clearInterval(this.sub.knn.animTimer);
-  }
-  refresh() {
-    this.renderTabs();
-    if (this.active && this.currentSub().lv) this.currentSub().render();
-  }
-  reset() {
-    clearInterval(this.sub.knn.animTimer);
-  }
-
-  renderTabs() {
-    if (!this.el.tabs) return;
-    this.el.tabs.innerHTML = FOREST_OPTION_IDS.map((id) => {
-      const on = this.activeOpt === id;
-      return `<button class="btn opt-tab${on ? ' on' : ''}" data-opt="${id}" aria-selected="${on}">${optLabel(id)}</button>`;
-    }).join('');
-    this.el.tabs.querySelectorAll('[data-opt]').forEach((b) => {
-      b.addEventListener('click', () => this.openOption(b.dataset.opt));
-    });
-  }
-
-  openOption(id) {
-    clearInterval(this.sub.knn.animTimer);
-    this.st.option = id;
-    this.app.save();
-    this.renderTabs();
-    const st = this.optState(id);
-    const levels = FOREST_OPTIONS[id].levels;
-    let i = levels.findIndex((l) => l.id === st.current);
-    if (i < 0) i = levels.findIndex((l) => !st.passed.includes(l.id));
+    const st = this.optState();
+    let i = CAPACITY_LEVELS.findIndex((l) => l.id === st.current);
+    if (i < 0) i = CAPACITY_LEVELS.findIndex((l) => !st.passed.includes(l.id));
     if (i < 0) i = 0;
     this.load(i);
   }
+  hide() { this.active = false; }
+  refresh() {
+    if (this.active && this.sub.lv) this.sub.render();
+  }
+  reset() { /* stateless */ }
 
   load(i) {
-    clearInterval(this.sub.knn.animTimer);
-    const id = this.activeOpt;
-    const levels = FOREST_OPTIONS[id].levels;
-    const st = this.optState(id);
-    if (!this.isLevelOpen(id, i)) i = Math.max(0, levels.findIndex((l) => !st.passed.includes(l.id)));
-    st.current = levels[i].id;
+    const st = this.optState();
+    if (!this.isLevelOpen('trees', i)) i = Math.max(0, CAPACITY_LEVELS.findIndex((l) => !st.passed.includes(l.id)));
+    st.current = CAPACITY_LEVELS[i].id;
     this.app.save();
-    this.currentSub().load(i);
+    this.sub.load(i);
   }
 
   updateHeader(li, total, badgeText) {
@@ -120,9 +76,8 @@ export class ForestGame {
     this.el.badge.textContent = badgeText;
   }
 
-  recordPass(optId, lvId, stars, coins) {
-    const key = FOREST_OPTIONS[optId] ? optId : 'trees';
-    const st = this.optState(key);
+  recordPass(_optId, lvId, stars, coins) {
+    const st = this.optState();
     const first = !st.passed.includes(lvId);
     if (first) st.passed.push(lvId);
     st.stars[lvId] = Math.max(st.stars[lvId] || 0, stars);
@@ -133,18 +88,16 @@ export class ForestGame {
   }
 
   openLevels() {
-    const id = this.activeOpt;
-    const opt = FOREST_OPTIONS[id];
-    const st = this.optState(id);
-    const curIdx = this.currentSub().li;
-    this.app.openSheet(`${tr('Il bosco', 'The Woods')} · ${optLabel(id)}`, (body) => {
+    const st = this.optState();
+    const curIdx = this.sub.li;
+    this.app.openSheet(tr('Il bosco · Capacità', 'The Woods · Capacity'), (body) => {
       let html = '<div class="s-levels-grid">';
-      opt.levels.forEach((lv, i) => {
-        const open = this.isLevelOpen(id, i);
+      CAPACITY_LEVELS.forEach((lv, i) => {
+        const open = this.isLevelOpen('trees', i);
         const s = st.stars[lv.id] || 0;
         const stars = [0, 1, 2].map((k) => `<span class="o-star small${k < s ? ' on' : ''}"></span>`).join('');
         html += `<button class="btn s-lv${i === curIdx ? ' on' : ''}${open ? '' : ' closed'}" data-i="${i}" ${open ? '' : 'disabled'}>` +
-          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lvTitle(id, lv)}</span>` +
+          `<span class="s-lv-no">${i + 1}</span><span class="s-lv-t">${lvTitle(lv)}</span>` +
           `<span class="s-lv-b">${open ? stars : spriteImgHTML('u_lock', 16, 16)}</span></button>`;
       });
       body.innerHTML = html + '</div>';

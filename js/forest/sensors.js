@@ -50,8 +50,8 @@ export const SENSOR_LEVELS = [
   {
     id: 'sn_negativo',
     title: 'Formaggi volanti?', titleEn: 'Negative Cheese?',
-    story: 'Due forme di formaggio segnano un peso negativo sulla bilancia! Rimuovi i 2 errori.',
-    storyEn: 'Two cheese wheels show negative weight on the scale! Tap both impossible readings to clean them.',
+    story: 'Controlla i dati della cantina: trova e ripulisci eventuali valori impossibili prima di addestrare l\'IA!',
+    storyEn: 'Inspect the cellar telemetry: spot and clean any impossible readings before training the AI!',
     channels: [
       { id: 'temp', name: 'Cantina', nameEn: 'Cellar', unit: '°C', status: 'ok', vals: [11, 11.5, 12, 11.8, 11.2, 11.5, 12, 11.4], badIdx: [] },
       { id: 'hum', name: 'Umidità', nameEn: 'Humidity', unit: '%', status: 'ok', vals: [74, 75, 76, 74, 75, 77, 76, 75], badIdx: [] },
@@ -62,20 +62,20 @@ export const SENSOR_LEVELS = [
   {
     id: 'sn_rumore',
     title: 'Colonna inutile!', titleEn: 'Useless Feature!',
-    story: 'Qualcuno ha collegato il contatore di "Chicchirichì del gallo" (rumore casuale) al modello meteo! Disattiva il canale inutile.',
-    storyEn: 'Someone wired a random "Rooster Crows" counter into the weather AI! Disable the noisy useless channel.',
+    story: 'Tra i dati meteo c\'è un segnale che non c\'entra nulla con la fattoria (puro rumore). Trovalo e disattivalo!',
+    storyEn: 'One channel in the weather feed has nothing to do with the farm (pure random noise). Find and disable it!',
     channels: [
       { id: 'temp', name: 'Temp', nameEn: 'Temp', unit: '°C', status: 'ok', vals: [14, 16, 18, 20, 22, 21, 19, 17], badIdx: [] },
       { id: 'hum', name: 'Umidità', nameEn: 'Humidity', unit: '%', status: 'ok', vals: [68, 64, 60, 55, 50, 53, 58, 63], badIdx: [] },
-      { id: 'crow', name: 'Canti gallo', nameEn: 'Rooster crows', unit: '#', status: 'noise', vals: [99, 2, 87, 5, 91, 1, 78, 3], badIdx: [] },
+      { id: 'social', name: 'Like social', nameEn: 'Social likes', unit: '#', status: 'noise', vals: [99, 2, 87, 5, 91, 1, 78, 3], badIdx: [] },
       { id: 'sun', name: 'Luce', nameEn: 'Sunlight', unit: '%', status: 'ok', vals: [30, 45, 65, 80, 90, 82, 60, 40], badIdx: [] },
     ],
   },
   {
     id: 'sn_decimale',
     title: 'Virgola saltata ×10', titleEn: 'Missing Decimal ×10',
-    story: 'Due misure di pioggia hanno perso la virgola e risultano 10 volte troppo alte! Pulisci i 2 picchi.',
-    storyEn: 'Two rainfall readings lost their decimal point and jumped 10× too high! Clean both spikes.',
+    story: 'Alcune misure di pioggia sembrano stranamente enormi! Ispeziona tutti i canali e ripulisci gli errori.',
+    storyEn: 'Some rainfall readings look suspiciously huge! Inspect all channels and clean any errors you spot.',
     channels: [
       { id: 'rain', name: 'Pioggia', nameEn: 'Rain', unit: 'mm', status: 'ok', vals: [4.2, 5.1, 48.0, 4.9, 5.4, 5.0, 52.0, 4.6], badIdx: [2, 6] },
       { id: 'temp', name: 'Temp', nameEn: 'Temp', unit: '°C', status: 'ok', vals: [16, 15, 14, 14, 15, 16, 15, 16], badIdx: [] },
@@ -85,9 +85,9 @@ export const SENSOR_LEVELS = [
   },
   {
     id: 'sn_doppio',
-    title: 'Picco + Sensore rotto', titleEn: 'Spike + Stuck Sensor',
-    story: 'Doppia diagnosi: un canale è congelato e un altro ha 2 valori anomali! Pulisci tutto.',
-    storyEn: 'Double check: one channel is frozen flat and another has 2 bad spikes! Fix both.',
+    title: 'Controllo stalla', titleEn: 'Barn Checkup',
+    story: 'Ispeziona bene tutti e quattro i sensori: disattiva quelli guasti e pulisci eventuali picchi assurdi!',
+    storyEn: 'Inspect all four sensors carefully: turn off any broken ones and clean any impossible spikes!',
     channels: [
       { id: 'temp', name: 'Temp', nameEn: 'Temp', unit: '°C', status: 'ok', vals: [18, 19, 88, 20, 21, 19, -40, 18], badIdx: [2, 6] },
       { id: 'hum', name: 'Umidità', nameEn: 'Humidity', unit: '%', status: 'ok', vals: [55, 53, 52, 50, 48, 51, 54, 56], badIdx: [] },
@@ -98,25 +98,25 @@ export const SENSOR_LEVELS = [
   {
     id: 'sn_trio',
     title: 'Stalla in disordine', titleEn: 'Messy Barn Feed',
-    story: 'Trova la colonna inutile (rumore), disattivala e ripulisci i 2 picchi impossibili nei sensori buoni!',
-    storyEn: 'Disable the useless noise column AND remove the 2 impossible spikes in the good sensors!',
+    story: 'I dati della stalla sono sporchi! Decidi tu quali sensori disattivare e quali picchi rimuovere.',
+    storyEn: 'The barn feed is messy! Decide for yourself which channels to disable and which spikes to remove.',
     channels: [
       { id: 'temp', name: 'Temp', nameEn: 'Temp', unit: '°C', status: 'ok', vals: [20, 21, 22, 115, 22, 21, 20, 19], badIdx: [3] },
       { id: 'milk', name: 'Latte', nameEn: 'Milk', unit: 'L', status: 'ok', vals: [28, 29, 30, 29, 28, -9, 30, 31], badIdx: [5] },
-      { id: 'luck', name: 'Nuvole/ora', nameEn: 'Random ID', unit: '#', status: 'noise', vals: [4, 98, 11, 95, 3, 89, 7, 92], badIdx: [] },
+      { id: 'soccer', name: 'Gol calcio', nameEn: 'Soccer goals', unit: '#', status: 'noise', vals: [4, 98, 11, 95, 3, 89, 7, 92], badIdx: [] },
       { id: 'hum', name: 'Umidità', nameEn: 'Humidity', unit: '%', status: 'ok', vals: [52, 54, 55, 53, 51, 50, 52, 54], badIdx: [] },
     ],
   },
   {
     id: 'sn_finale',
     title: 'Revisione completa', titleEn: 'Full Telemetry Audit',
-    story: 'Sfida finale: 1 sensore congelato, 1 canale di rumore casuale e 2 picchi anomali nei sensori sani!',
-    storyEn: 'Final audit: 1 frozen sensor, 1 random noise channel, AND 2 impossible spikes in the good channels!',
+    story: 'Audit finale senza suggerimenti: controlla ogni grafico e lascia solo dati puliti e utili per l\'IA!',
+    storyEn: 'Final audit with no hints: inspect every chart and keep only clean, useful data for the AI!',
     channels: [
       { id: 'temp', name: 'Temp', nameEn: 'Temp', unit: '°C', status: 'ok', vals: [16, 17, 19, 20, 99, 19, 18, 17], badIdx: [4] },
       { id: 'hum', name: 'Umidità', nameEn: 'Humidity', unit: '%', status: 'stuck', vals: [64, 64, 64, 64, 64, 64, 64, 64], badIdx: [] },
       { id: 'wt', name: 'Peso mele', nameEn: 'Apple g', unit: 'g', status: 'ok', vals: [160, 165, 172, 168, 170, 166, 1740, 169], badIdx: [6] },
-      { id: 'rand', name: 'Dado vento', nameEn: 'Lucky roll', unit: '#', status: 'noise', vals: [95, 6, 88, 12, 99, 4, 83, 9], badIdx: [] },
+      { id: 'rand', name: 'Numero random', nameEn: 'Random number', unit: '#', status: 'noise', vals: [95, 6, 88, 12, 99, 4, 83, 9], badIdx: [] },
     ],
   },
 ];

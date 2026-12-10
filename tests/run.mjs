@@ -15,18 +15,16 @@ import { truckSpec, PIPE_COLOUR } from '../js/sorting/trucks.js';
 import { defaultSort, sanitizeSort, defaultLab, sanitizeLab, defaultHerd, sanitizeHerd, defaultQuiz, sanitizeQuiz, defaultFlock, sanitizeFlock, defaultForest, sanitizeForest } from '../js/storage.js';
 import { ORCHARD_LEVELS, makeEndlessLevel } from '../js/orchard/levels.js';
 import * as O from '../js/orchard/model.js';
-import { SCOUT_LEVELS, makeScoutTest, evaluateScout } from '../js/orchard/scout.js';
-import { BIAS_LEVELS, evaluateBias } from '../js/herd/bias.js';
+import { SCOUT_LEVELS, rotZone, makeScoutTest, evaluateScout } from '../js/orchard/scout.js';
+import { BIAS_LEVELS, minCardsFor, evaluateBias } from '../js/herd/bias.js';
 import { RL_LEVELS, createAgent, trainEpisodes, runGreedyPolicy } from '../js/herd/rl.js';
 import { STAKES_LEVELS, evaluateStakes } from '../js/herd/stakes.js';
-import { GH_LEVELS, GH_UPGRADES, simulateGreenhouse } from '../js/herd/greenhouse.js';
 import { ANOMALY_LEVELS, makeFlock, evaluateAnomaly } from '../js/herd/anomaly.js';
 import { CARDS, ROUNDS, CHOICES, VILLAGERS } from '../js/quiz/cards.js';
 import * as Q from '../js/quiz/model.js';
 import { flockComplete } from '../js/forest/flock.js';
 import { SENSOR_LEVELS, evaluateSensors } from '../js/forest/sensors.js';
-import { HARVEST_LEVELS, evaluateHarvest } from '../js/forest/harvest.js';
-import { CAPACITY_LEVELS, evaluateCapacity } from '../js/forest/capacity.js';
+import { CAPACITY_LEVELS, KNN_K_VALUES, evaluateCapacity } from '../js/forest/capacity.js';
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
 import { VALLEY_ITEMS } from '../js/valley.js';
 import {
@@ -689,14 +687,15 @@ test('frutteto: line + circle evaluation, handles, stars, multi-option lab saves
   assert.equal(cEv.score, 1);
   assert.ok(O.lineHandles({ type: 'line', x1: 0.4, y1: 0.5, x2: 0.6, y2: 0.5 }).length === 2);
 
-  // Station 4 Tab 2: Foggy Orchard (10 levels, active sampling + unlimited fences)
+  // Station 4 Tab 2: Foggy Orchard (10 levels, active sampling + rotation on restart + unlimited fences)
   assert.equal(SCOUT_LEVELS.length, 10);
   assert.equal(new Set(SCOUT_LEVELS.map((l) => l.id)).size, 10);
+  assert.notEqual(rotZone(SCOUT_LEVELS[0], 0.2, 0.2, 0), rotZone(SCOUT_LEVELS[0], 0.2, 0.2, 2), 'rotZone rotates ground truth on restart');
   for (let i = 0; i < SCOUT_LEVELS.length; i++) {
     const lv = SCOUT_LEVELS[i];
-    const testPts = makeScoutTest(lv, i + 1);
+    const testPts = makeScoutTest(lv, i + 1, 0);
     assert.ok(testPts.length >= 24, `${lv.id}: test map populated`);
-    const samples = testPts.slice(0, lv.budget).map((p) => ({ x: p.x, y: p.y, c: lv.zone(p.x, p.y) }));
+    const samples = testPts.slice(0, lv.budget).map((p) => ({ x: p.x, y: p.y, c: rotZone(lv, p.x, p.y, 0) }));
     const emptyRes = evaluateScout(lv, [], samples, testPts);
     assert.ok(!emptyRes.pass, `${lv.id}: 0 fences must fail (got ${emptyRes.acc})`);
   }
@@ -740,19 +739,31 @@ test('piazza: 48 cards well formed; 4 rounds (2-way and 3-way); Catalogo saves',
 });
 
 // ------------------------------------------------------------------ Station 4 Tab 1: Dataset Curation (10 multi-theme levels)
-test('frutteto tab 1 (dataset curation): 10 multi-theme levels, balanced curation solves every level & fewer cards earn bonus', () => {
+test('frutteto tab 1 (dataset curation): 10 multi-theme levels, no fake apple direction, min 4-5 cards, balanced sets pass', () => {
   assert.equal(BIAS_LEVELS.length, 10);
   assert.equal(new Set(BIAS_LEVELS.map((l) => l.id)).size, 10);
   const themes = new Set(BIAS_LEVELS.map((l) => l.theme));
   assert.ok(themes.has('wolf') && themes.has('apple') && themes.has('insect') && themes.has('vehicle'), '4 diverse themes');
 
-  // On apple sticker shortcut level, picking only no-sticker rotten & sticker-fresh fails!
+  // Cannot win with only 2 training cards!
+  const lv0 = BIAS_LEVELS[0];
+  assert.equal(minCardsFor(lv0), 4);
+  const twoOnly = [lv0.album[0], lv0.album[6]];
+  assert.ok(!evaluateBias(lv0, twoOnly).pass, '2 training cards must NEVER win a level');
+
+  // Apples: sticker-biased set fails (and NEVER claims a direction shortcut!), while balanced 4-card apple set passes 6/6!
   const appleLv = BIAS_LEVELS.find((l) => l.id === 'b_mele_cassette');
   const naiveApples = [
     ...appleLv.album.filter((p) => p.cls === 'pos' && p.tag === 'none').slice(0, 3),
     ...appleLv.album.filter((p) => p.cls === 'neg' && p.tag === 'sticker').slice(0, 3),
   ];
-  assert.ok(!evaluateBias(appleLv, naiveApples).pass, 'b_mele_cassette: sticker-biased dataset should fail');
+  const naiveRes = evaluateBias(appleLv, naiveApples);
+  assert.ok(!naiveRes.pass, 'b_mele_cassette: sticker-biased dataset should fail');
+  assert.ok(naiveRes.results.every((r) => !/direzione|direction/i.test(r.reason)), 'apples must never claim direction shortcut');
+
+  const balanced4Apples = ['r1', 'r4', 'f3', 'f4'].map((id) => appleLv.album.find((p) => p.id === id));
+  const balRes = evaluateBias(appleLv, balanced4Apples);
+  assert.ok(balRes.pass && balRes.right === 6, `balanced 4-card apple set must pass 6/6 (got ${balRes.right}/6)`);
 
   for (const lv of BIAS_LEVELS) {
     const clean = lv.album.filter((p) => !p.badLabel);
@@ -779,14 +790,14 @@ test('frutteto tab 1 (dataset curation): 10 multi-theme levels, balanced curatio
   }
 });
 
-// ------------------------------------------------------------------ Station 5: Loss Functions (RL, Stakes & Threshold, Smart Greenhouse)
-test('pascolo tab 1 (RL robot pastore): 9 levels, no curiosity needed, Level 3 wolf always attacks at wolf=0', () => {
+// ------------------------------------------------------------------ Station 5: Loss Functions (RL without signposts, Illustrated Stakes)
+test('pascolo tab 1 (RL robot pastore): 9 levels, no curiosity/signposts, Level 3 wolf always attacks at wolf=0', () => {
   assert.equal(RL_LEVELS.length, 9);
   assert.equal(new Set(RL_LEVELS.map((l) => l.id)).size, 9);
+  assert.ok(RL_LEVELS.every((l) => l.treats === 0), 'signposts removed from all RL levels');
   const tradeoffs = RL_LEVELS.filter((l) => l.maxMud > 0);
   assert.deepEqual(tradeoffs.map((l) => l.id), ['r_batteria', 'r_bivio', 'r_tempesta']);
 
-  // Level 3 (r_lupo): with wolf=0, the robot MUST take the shortcut through the wolf and get attacked!
   const lupoLv = RL_LEVELS[2];
   assert.equal(lupoLv.id, 'r_lupo');
   const agLupoZero = createAgent(lupoLv);
@@ -818,54 +829,21 @@ test('pascolo tab 1 (RL robot pastore): 9 levels, no curiosity needed, Level 3 w
   }
 });
 
-test('pascolo tab 2 (Stakes & Threshold): 12 classification + regression scenarios solvable and neutral fails asymmetric ones', () => {
+test('pascolo tab 2 (Illustrated Stakes & Loss): 12 animated farm scenarios with heavy/light loss swap', () => {
   assert.equal(STAKES_LEVELS.length, 12);
   assert.equal(new Set(STAKES_LEVELS.map((l) => l.id)).size, 12);
-  assert.ok(STAKES_LEVELS.some((l) => l.mode === 'cls') && STAKES_LEVELS.some((l) => l.mode === 'reg'), 'both classification and quantile regression');
   for (const lv of STAKES_LEVELS) {
-    const probe = evaluateStakes(lv, 0);
-    const good = evaluateStakes(lv, probe.bestS);
-    assert.ok(good.pass && good.stars === 3, `${lv.id}: bestS=${probe.bestS} should pass with 3 stars (loss ${good.loss})`);
-    const opposite = probe.bestS >= 0 ? -4 : 4;
-    const bad = evaluateStakes(lv, opposite);
-    assert.ok(!bad.pass, `${lv.id}: opposite slider ${opposite} should fail (loss ${bad.loss} vs best ${probe.bestLoss})`);
+    assert.ok(lv.answer === 'A' || lv.answer === 'B', `${lv.id}: valid answer`);
+    assert.ok(lv.heavy < lv.light, `${lv.id}: heavy loss more negative than light`);
+    const good = evaluateStakes(lv, lv.answer);
+    assert.ok(good.pass && good.stars === 3, `${lv.id}: right choice passes with 3 stars`);
+    const bad = evaluateStakes(lv, lv.answer === 'A' ? 'B' : 'A');
+    assert.ok(!bad.pass, `${lv.id}: wrong choice fails`);
   }
 });
 
-test('pascolo tab 3 (Smart Greenhouse): 8 multi-factor campaigns + 4-track upgrade shop', () => {
-  assert.equal(GH_LEVELS.length, 8);
-  assert.equal(new Set(GH_LEVELS.map((l) => l.id)).size, 8);
-  assert.equal(GH_UPGRADES.length, 4);
-  const fullUp = { radar: 3, sensor: 3, solar: 3, drip: 3 };
-  for (const lv of GH_LEVELS) {
-    let passed = false;
-    for (const wDry of [2, 5, 8]) {
-      for (const wMold of [1, 5, 8]) {
-        for (const wTemp of [2, 5, 9]) {
-          for (const wCost of [1, 4, 7]) {
-            const sim = simulateGreenhouse(lv, { wDry, wMold, wTemp, wCost }, fullUp);
-            if (sim.pass) { passed = true; break; }
-          }
-          if (passed) break;
-        }
-        if (passed) break;
-      }
-      if (passed) break;
-    }
-    assert.ok(passed, `${lv.id}: must be solvable with tuned loss weights + upgrades`);
-  }
-  // Level 1 should be solvable even with 0 upgrades!
-  const lv0 = GH_LEVELS[0];
-  let lv0Pass = false;
-  for (const wDry of [3, 6, 8]) for (const wMold of [2, 5]) for (const wTemp of [3, 6]) for (const wCost of [2, 5]) {
-    if (simulateGreenhouse(lv0, { wDry, wMold, wTemp, wCost }, {}).pass) lv0Pass = true;
-  }
-  assert.ok(lv0Pass, 'gh_fragole: level 1 solvable with 0 upgrades');
-});
-
-// ------------------------------------------------------------------ Station 6: General Data, Outliers & Features (3 tabs)
-test('la radura (3 tabs — Flock, Sensor Detective, Harvest Feature Lab): all levels solvable', () => {
-  // Tab 1: Mystery Flock (9 levels)
+// ------------------------------------------------------------------ Station 6: Data, Outliers & Features (2 tabs)
+test('la radura (2 tabs — Mystery Flock & Sensor Detective): all levels solvable, counts hidden on Sensors Lv 3-8', () => {
   assert.equal(ANOMALY_LEVELS.length, 9);
   assert.equal(new Set(ANOMALY_LEVELS.map((l) => l.id)).size, 9);
   const st = defaultFlock();
@@ -882,85 +860,50 @@ test('la radura (3 tabs — Flock, Sensor Detective, Harvest Feature Lab): all l
   }
   assert.equal(flockComplete(st), true, 'completing all 9 flock levels unlocks forest');
 
-  // Tab 2: Sensor Detective (8 levels)
   assert.equal(SENSOR_LEVELS.length, 8);
   assert.equal(new Set(SENSOR_LEVELS.map((l) => l.id)).size, 8);
-  for (const lv of SENSOR_LEVELS) {
+  SENSOR_LEVELS.forEach((lv, i) => {
     const emptyRes = evaluateSensors(lv, new Set(), new Map());
     assert.ok(!emptyRes.pass, `${lv.id}: untouched broken sensors must fail`);
     const dis = new Set(lv.channels.filter((c) => c.status !== 'ok').map((c) => c.id));
     const rem = new Map(lv.channels.filter((c) => c.badIdx?.length).map((c) => [c.id, new Set(c.badIdx)]));
     const cleanRes = evaluateSensors(lv, dis, rem);
     assert.ok(cleanRes.pass && cleanRes.stars === 3, `${lv.id}: exact cleaning passes with 3 stars`);
-  }
-
-  // Tab 3: Harvest Feature Lab (6 levels — scaling & engineered features)
-  assert.equal(HARVEST_LEVELS.length, 6);
-  assert.equal(new Set(HARVEST_LEVELS.map((l) => l.id)).size, 6);
-  const bestAxes = {
-    hv_scale1: ['wt', 'acid', true],
-    hv_density: ['density', 'acid', true],
-    hv_scale2: ['wt', 'sug', true],
-    hv_sweet: ['sweet', 'wt', true],
-    hv_combo1: ['density', 'wt', true],
-    hv_two_ratios: ['density', 'sweet', true],
-  };
-  const mkR = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  for (let i = 0; i < HARVEST_LEVELS.length; i++) {
-    const lv = HARVEST_LEVELS[i];
-    const pts = lv.gen(mkR(i * 133 + 17));
-    const startEv = evaluateHarvest(pts, lv.startAxes[0], lv.startAxes[1], lv.startNorm);
-    assert.ok(startEv.acc < lv.pass, `${lv.id}: starting raw/unengineered config must fail (got ${startEv.acc})`);
-    const [bx, by, bn] = bestAxes[lv.id];
-    const winEv = evaluateHarvest(pts, bx, by, bn);
-    assert.ok(winEv.acc >= lv.pass, `${lv.id}: solved config (${bx},${by},norm=${bn}) must pass (got ${winEv.acc})`);
-  }
+    if (i >= 2) {
+      assert.ok(!/\b[12]\b/.test(lv.story) && !/\b[12]\b/.test(lv.storyEn), `${lv.id}: levels 3-8 must not leak bad counts`);
+    }
+  });
 });
 
-// ------------------------------------------------------------------ Station 7: Overfitting, Underfitting & Capacity (2 tabs)
-test('il bosco (2 tabs — Tree Capacity & k-NN mushrooms): capacity sweet-spots & k-NN Train vs Test', () => {
-  // Tab 1: Tree Capacity (8 levels — 1D step regression + 2D classification)
-  assert.equal(CAPACITY_LEVELS.length, 8);
-  assert.equal(new Set(CAPACITY_LEVELS.map((l) => l.id)).size, 8);
+// ------------------------------------------------------------------ Station 7: Unified Capacity & Overfitting (8 Tree Slider + 5 Sharp Mushroom k-NN)
+test('il bosco (13 unified levels — Tree Capacity slider & sharp Mushroom k-NN): Forest Berries 8 vs 16 differ, k-NN has sharp 1-2 k sweet spots', () => {
+  assert.equal(CAPACITY_LEVELS.length, 13);
+  assert.equal(new Set(CAPACITY_LEVELS.map((l) => l.id)).size, 13);
   const mkR = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+
+  // Forest Berries (cp_2d_linea): 8 splits and 16 splits must produce distinct trees (9 vs 17 boxes)!
+  const fbIdx = CAPACITY_LEVELS.findIndex((l) => l.id === 'cp_2d_linea');
+  const fbData = CAPACITY_LEVELS[fbIdx].gen(mkR((fbIdx + 1) * 4099 + 17));
+  const fb8 = evaluateCapacity(CAPACITY_LEVELS[fbIdx], fbData, 8);
+  const fb16 = evaluateCapacity(CAPACITY_LEVELS[fbIdx], fbData, 16);
+  assert.ok(fb16.model.boxes.length > fb8.model.boxes.length, `cp_2d_linea: 16 splits (${fb16.model.boxes.length}) must split further than 8 (${fb8.model.boxes.length})`);
+
   for (let i = 0; i < CAPACITY_LEVELS.length; i++) {
     const lv = CAPACITY_LEVELS[i];
     const data = lv.gen(mkR((i + 1) * 4099 + 17));
-    const results = lv.options.map((cap) => ({ cap, ...evaluateCapacity(lv, data, cap) }));
-    assert.ok(results.some((r) => r.pass), `${lv.id}: at least one capacity passes`);
-    const startRes = results.find((r) => r.cap === lv.startCap);
-    assert.ok(!startRes.pass, `${lv.id}: startCap=${lv.startCap} should not already pass`);
-  }
-
-  // Tab 2: k-NN mushrooms (12 levels, now reporting both trainAcc & test acc)
-  assert.equal(KNN_LEVELS.length, 12);
-  assert.equal(new Set(KNN_LEVELS.map((l) => l.id)).size, 12);
-  for (let i = 0; i < KNN_LEVELS.length; i++) {
-    const lv = KNN_LEVELS[i];
-    const { train, test: te } = makeKnnData(lv, i + 1);
-    const removed = new Set(train.filter((m) => m.noisy).slice(0, lv.cleanBudget).map((m) => m.id));
-    const [gx, gy] = lv.signal;
-    const bestK = lv.id === 'k_assi_overfit' ? 5 : 3;
-    const res = evaluateKnn(lv, train, te, removed, gx, gy, bestK);
-    assert.ok(res.pass && typeof res.trainAcc === 'number', `${lv.id}: knn acc ${res.acc} < ${lv.pass}`);
-    if (lv.id !== 'k_intro') {
-      const [sx, sy] = lv.startAxes;
-      const startRes = evaluateKnn(lv, train, te, new Set(), sx, sy, lv.startK);
-      assert.ok(!startRes.pass, `${lv.id}: starting config (${sx},${sy},k=${lv.startK}) should fail, got ${startRes.acc}`);
+    if (lv.mode === 'knn') {
+      const passingKs = KNN_K_VALUES.filter((k) => evaluateCapacity(lv, data, k).pass);
+      assert.ok(passingKs.length >= 1 && passingKs.length <= 2, `${lv.id}: expected sharp 1-2 passing ks out of 8, got [${passingKs}]`);
+    } else {
+      const caps = Array.from({ length: lv.maxCap }, (_, k) => k + 1);
+      const results = caps.map((c) => evaluateCapacity(lv, data, c));
+      assert.ok(results.some((r) => r.pass), `${lv.id}: at least one split count passes`);
+      assert.ok(results.some((r) => !r.pass), `${lv.id}: bad split counts fail`);
     }
-  }
-  for (const id of ['k_assi_overfit', 'k_assi_radure', 'k_assi_fascia', 'k_matese']) {
-    const idx = KNN_LEVELS.findIndex((l) => l.id === id);
-    const lv = KNN_LEVELS[idx];
-    const { train, test: te } = makeKnnData(lv, idx + 1);
-    const removed = new Set(train.filter((m) => m.noisy).slice(0, lv.cleanBudget).map((m) => m.id));
-    const [gx, gy] = lv.signal;
-    const badKRes = evaluateKnn(lv, train, te, removed, gx, gy, lv.startK);
-    assert.ok(!badKRes.pass, `${lv.id}: good axes with startK=${lv.startK} must still fail (got ${badKRes.acc})`);
   }
 });
 
-test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4-7 multi-tab saves sanitize cleanly', () => {
+test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4-7 saves sanitize cleanly', () => {
   const existingPlayer = {
     playerId: '11111111-2222-4333-8444-555555555555',
     name: { e: 0, n: 0, a: 0, num: 12 },
@@ -986,13 +929,12 @@ test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4
   assert.deepEqual(migrated.sort.solved, ['rosse-verdi', 'mele-patate'], 'sorting progress untouched');
   assert.deepEqual(migrated.sort.sensors, ['naso'], 'sorting sensors untouched');
 
+  // Removed greenhouse option cleanly falls back to 'rl'
   const h = sanitizeHerd({
     levelsVersion: 3, unlocked: true, option: 'greenhouse',
-    ghUpgrades: { radar: 2, sensor: 9, solar: -1, drip: 1 },
     options: { rl: { passed: ['r_prato', 'nope'], stars: { r_prato: 5 }, current: 'r_fango' } },
   });
-  assert.equal(h.option, 'greenhouse');
-  assert.deepEqual(h.ghUpgrades, { radar: 2, sensor: 3, solar: 0, drip: 1 }, 'greenhouse upgrades clamped 0..3');
+  assert.equal(h.option, 'rl');
   assert.deepEqual(h.options.rl.passed, ['r_prato']);
   assert.equal(h.options.rl.stars.r_prato, 3);
 
@@ -1005,13 +947,14 @@ test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4
   assert.deepEqual(fl.options.flock.passed, ['a_due']);
   assert.equal(fl.options.flock.current, 'a_assi');
 
-  // Legacy flat forest migrates cleanly into forest.options.knn
+  // Unified forest sanitizes cleanly
   const f = sanitizeForest({
-    levelsVersion: 1, unlocked: true, passed: ['k_intro', 'nope'], stars: { k_intro: 3 }, current: 'k_overfit',
+    levelsVersion: 3, unlocked: true, option: 'trees',
+    options: { trees: { passed: ['cp_mele_scalini', 'nope'], stars: { cp_mele_scalini: 3 }, current: 'cp_knn_rumore' } },
   });
   assert.equal(f.unlocked, true);
-  assert.deepEqual(f.options.knn.passed, ['k_intro']);
-  assert.equal(f.options.knn.current, 'k_overfit');
+  assert.deepEqual(f.options.trees.passed, ['cp_mele_scalini']);
+  assert.equal(f.options.trees.current, 'cp_knn_rumore');
 });
 
 test('progression: levels require passing every previous level (unless unlocked in debug)', () => {
@@ -1243,11 +1186,9 @@ test('i18n: IT/EN language toggle + 100% English content coverage across all sta
   for (const lv of BIAS_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `bias EN: ${lv.id}`);
   for (const lv of SCOUT_LEVELS) assert.ok(lv.titleEn && lv.hintEn, `scout EN: ${lv.id}`);
   for (const lv of RL_LEVELS) assert.ok(HERD_RL_EN[lv.id]?.[0] && HERD_RL_EN[lv.id]?.[1], `rl EN: ${lv.id}`);
-  for (const lv of STAKES_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `stakes EN: ${lv.id}`);
-  for (const lv of GH_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `greenhouse EN: ${lv.id}`);
+  for (const lv of STAKES_LEVELS) assert.ok(lv.titleEn && lv.storyEn && lv.optAEn && lv.optBEn && lv.goodEn && lv.badEn, `stakes EN: ${lv.id}`);
   for (const lv of ANOMALY_LEVELS) assert.ok(FLOCK_LEVELS_EN[lv.id], `flock EN: ${lv.id}`);
   for (const lv of SENSOR_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `sensors EN: ${lv.id}`);
-  for (const lv of HARVEST_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `harvest EN: ${lv.id}`);
   for (const lv of CAPACITY_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `capacity EN: ${lv.id}`);
   for (const lv of KNN_LEVELS) assert.ok(FOREST_LEVELS_EN[lv.id], `forest EN: ${lv.id}`);
 });

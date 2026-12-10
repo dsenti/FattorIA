@@ -1,12 +1,10 @@
-// Station 5: Il pascolo — Loss Functions & Optimization (3 tabs):
+// Station 5: Il pascolo — Loss Functions (2 tabs):
 //   1. Robot pastore / Sheepdog Robot (RL Penalties)
-//   2. Soglia e rischi / Stakes & Threshold (Asymmetric Classification & Over/Under Loss)
-//   3. Serra intelligente / Smart Greenhouse (Multi-Factor Loss + Upgrades Shop)
+//   2. Soglia e rischi / Stakes & Loss (Illustrated Asymmetric Loss Choice)
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { HERD_OPTIONS, HERD_OPTION_IDS } from './levels.js';
 import { RLGame, rlHelpHTML } from './rl.js';
 import { StakesGame, stakesHelpHTML } from './stakes.js';
-import { GreenhouseGame, greenhouseHelpHTML } from './greenhouse.js';
 import { tr, isEn, HERD_RL_EN } from '../i18n.js';
 
 const optLabel = (id) => (isEn() ? HERD_OPTIONS[id].labelEn : HERD_OPTIONS[id].label);
@@ -18,7 +16,6 @@ const levelTitle = (id, lv) => {
 
 export function helpHTML(opt = 'rl') {
   if (opt === 'stakes') return stakesHelpHTML();
-  if (opt === 'greenhouse') return greenhouseHelpHTML();
   return rlHelpHTML();
 }
 
@@ -34,7 +31,6 @@ export class HerdGame {
     this.sub = {
       rl: new RLGame(this.el.mount, this),
       stakes: new StakesGame(this.el.mount, this),
-      greenhouse: new GreenhouseGame(this.el.mount, this),
     };
     this.el.levels.addEventListener('click', () => this.openLevels());
     this.el.restart.addEventListener('click', () => this.load(this.currentSub().li));
@@ -68,7 +64,7 @@ export class HerdGame {
   hide() {
     this.active = false;
     this.sub.rl.stopAnim(true);
-    this.sub.greenhouse.stopAnim();
+    this.sub.stakes.stopAnim();
   }
   refresh() {
     this.renderTabs();
@@ -76,7 +72,7 @@ export class HerdGame {
   }
   reset() {
     this.sub.rl.stopAnim(true);
-    this.sub.greenhouse.stopAnim();
+    this.sub.stakes.stopAnim();
   }
 
   renderTabs() {
@@ -92,7 +88,7 @@ export class HerdGame {
 
   openOption(id) {
     this.sub.rl.stopAnim(true);
-    this.sub.greenhouse.stopAnim();
+    this.sub.stakes.stopAnim();
     this.herd.option = id;
     this.app.save();
     this.renderTabs();

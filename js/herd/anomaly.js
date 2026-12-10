@@ -248,7 +248,7 @@ export class AnomalyGame {
     this.ay = this.lv.startAxes[1];
     this.flags = [];
     this.marked = new Set();
-    this.tool = this.lv.mode === 'anomaly' ? 'mark' : 'flag';
+    this.tool = this.lv.anomaliesCount > 0 ? 'mark' : 'flag';
     this.evalRes = null;
     this.render();
   }
@@ -295,11 +295,13 @@ export class AnomalyGame {
         else if (this.marked.size < this.lv.anomaliesCount) this.marked.add(best);
       }
     } else {
-      // Tap near existing flag removes it; otherwise place up to k flags
+      // Tap near existing flag removes it; placing beyond k drops the oldest flag (FIFO queue)!
       const hit = this.flags.findIndex((fl) => Math.hypot((fl.x - ux) * g.s, (fl.y - uy) * g.s) < 20);
       if (hit >= 0) this.flags.splice(hit, 1);
-      else if (this.flags.length < this.lv.k) this.flags.push({ x: ux, y: uy });
-      else this.flags[this.flags.length - 1] = { x: ux, y: uy };
+      else {
+        if (this.flags.length >= this.lv.k) this.flags.shift();
+        this.flags.push({ x: ux, y: uy });
+      }
     }
     this.draw();
     this.renderStatus();
@@ -444,14 +446,13 @@ export class AnomalyGame {
     }
     const passed = this.st.passed.includes(lv.id) || this.host.unlockAll;
     if (nextBtn) {
-      if (isLast && this.host.openForest) {
-        nextBtn.textContent = tr('Vai nel bosco', 'Enter The Woods');
-        nextBtn.disabled = !passed;
-      } else {
-        nextBtn.textContent = tr('Avanti', 'Next');
-        nextBtn.disabled = !passed || isLast;
-      }
+      nextBtn.textContent = tr('Avanti', 'Next');
+      nextBtn.disabled = !passed || isLast;
     }
+    const markPill = this.mount.querySelector('[data-tool="mark"]');
+    if (markPill) markPill.textContent = `${tr('Segna intruso', 'Mark intruder')} (${this.marked.size}/${lv.anomaliesCount})`;
+    const flagPill = this.mount.querySelector('[data-tool="flag"]');
+    if (flagPill) flagPill.textContent = `${tr('Bandierina', 'Flag')} (${this.flags.length}/${lv.k})`;
     this.host.updateHeader(this.li, ANOMALY_LEVELS.length, anomTitle(lv));
   }
 
@@ -464,8 +465,8 @@ export class AnomalyGame {
 
     const toolBar = lv.mode === 'both'
       ? `<div class="rl-row"><span class="rl-lbl">${tr('Strumento', 'Tool')}</span><div class="rl-pills">` +
-        `<button class="btn rl-pill${this.tool === 'flag' ? ' on' : ''}" data-tool="flag">${tr('Bandierina', 'Flag')} (${this.flags.length}/${lv.k})</button>` +
         `<button class="btn rl-pill${this.tool === 'mark' ? ' on' : ''}" data-tool="mark">${tr('Segna intruso', 'Mark intruder')} (${this.marked.size}/${lv.anomaliesCount})</button>` +
+        `<button class="btn rl-pill${this.tool === 'flag' ? ' on' : ''}" data-tool="flag">${tr('Bandierina', 'Flag')} (${this.flags.length}/${lv.k})</button>` +
         '</div></div>'
       : '';
 
@@ -487,8 +488,7 @@ export class AnomalyGame {
     this.mount.querySelector('#an-clear').addEventListener('click', () => { this.flags = []; this.marked.clear(); this.evalRes = null; this.draw(); this.renderStatus(); });
     this.mount.querySelector('#an-verify').addEventListener('click', () => this.verify());
     this.mount.querySelector('#an-next').addEventListener('click', () => {
-      if (this.li === ANOMALY_LEVELS.length - 1 && this.host.openForest) this.host.openForest();
-      else this.host.load(this.li + 1);
+      if (this.li + 1 < ANOMALY_LEVELS.length) this.host.load(this.li + 1);
     });
     this.draw();
     this.renderStatus();
