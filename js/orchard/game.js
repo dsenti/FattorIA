@@ -65,6 +65,7 @@ export class OrchardGame {
   hide() {
     this.active = false;
     this.sub.curation.clearFlipTimers();
+    this.sub.scout.stopAnim();
   }
   refresh() {
     this.renderTabs();
@@ -72,6 +73,7 @@ export class OrchardGame {
   }
   reset() {
     this.sub.curation.clearFlipTimers();
+    this.sub.scout.stopAnim();
   }
 
   renderTabs() {
@@ -87,6 +89,7 @@ export class OrchardGame {
 
   openOption(id) {
     this.sub.curation.clearFlipTimers();
+    this.sub.scout.stopAnim();
     this.lab.option = id;
     this.app.save();
     this.renderTabs();
