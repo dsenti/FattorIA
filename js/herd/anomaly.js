@@ -474,7 +474,7 @@ export class AnomalyGame {
       `<div class="rl-stage"><div class="rl-head"><b>${anomTitle(lv)}</b>` +
       `<button class="btn rl-mini" id="an-clear">${tr('Pulisci', 'Clear')}</button></div>` +
       `<div class="rl-canvas-wrap an-canvas-wrap"><canvas id="an-canvas"></canvas></div>` +
-      `<div class="rl-controls">${axisBtns('x', this.ax)}${axisBtns('y', this.ay)}${toolBar}</div></div>` +
+      `<div class="rl-controls">${toolBar}${axisBtns('x', this.ax)}${axisBtns('y', this.ay)}</div></div>` +
       `<div class="s-bottom"><div class="o-result" id="an-status"></div>` +
       `<div class="s-actions">` +
       `<button class="btn primary big" id="an-verify">${tr('Verifica', 'Check')}</button>` +
