@@ -628,9 +628,17 @@ const STATIONS = {
     seenHelp: () => state.sort.seenHelp, markSeenHelp: () => { state.sort.seenHelp = true; },
     isUnlocked: () => state.sort.unlocked, markUnlocked: () => { state.sort.unlocked = true; },
   },
+  flock: {
+    title: 'La pulizia dati', titleEn: 'Data Cleaning', prevTitle: 'Lo smistamento',
+    placeSel: '#place-flock', lockSel: '#place-flock-lock', bigLockSel: '#place-flock-biglock', screen: 'screen-flock', lectureNo: 4,
+    pitch: 'Ripulisci i sensori rotti e smaschera gli intrusi nel gregge!',
+    help: () => showFlockHelp(),
+    seenHelp: () => state.flock.seenHelp, markSeenHelp: () => { state.flock.seenHelp = true; },
+    isUnlocked: () => state.flock.unlocked, markUnlocked: () => { state.flock.unlocked = true; },
+  },
   lab: {
-    title: 'Il campionamento', titleEn: 'Sampling', prevTitle: 'Lo smistamento',
-    placeSel: '#place-lab', lockSel: '#place-lab-lock', bigLockSel: '#place-lab-biglock', screen: 'screen-lab', lectureNo: 4,
+    title: 'Il campionamento', titleEn: 'Sampling', prevTitle: 'La pulizia dati',
+    placeSel: '#place-lab', lockSel: '#place-lab-lock', bigLockSel: '#place-lab-biglock', screen: 'screen-lab', lectureNo: 5,
     pitch: 'Scegli dati bilanciati ed esplora il frutteto tra le nuvole per mettere i recinti giusti.',
     help: () => showLabHelp(),
     seenHelp: () => state.lab.seenHelp, markSeenHelp: () => { state.lab.seenHelp = true; },
@@ -638,22 +646,14 @@ const STATIONS = {
   },
   herd: {
     title: 'L\'addestramento', titleEn: 'Training', prevTitle: 'Il campionamento',
-    placeSel: '#place-barn', lockSel: '#place-barn-lock', bigLockSel: '#place-barn-biglock', screen: 'screen-herd', lectureNo: 5,
+    placeSel: '#place-barn', lockSel: '#place-barn-lock', bigLockSel: '#place-barn-biglock', screen: 'screen-herd', lectureNo: 6,
     pitch: 'Decidi quali errori pesano di più e addestra il robot pastore con le penalità giuste!',
     help: () => showHerdHelp(),
     seenHelp: () => state.herd.seenHelp, markSeenHelp: () => { state.herd.seenHelp = true; },
     isUnlocked: () => state.herd.unlocked, markUnlocked: () => { state.herd.unlocked = true; },
   },
-  flock: {
-    title: 'La pulizia dati', titleEn: 'Data Cleaning', prevTitle: 'L\'addestramento',
-    placeSel: '#place-flock', lockSel: '#place-flock-lock', bigLockSel: '#place-flock-biglock', screen: 'screen-flock', lectureNo: 6,
-    pitch: 'Ripulisci i sensori rotti e smaschera gli intrusi nel gregge!',
-    help: () => showFlockHelp(),
-    seenHelp: () => state.flock.seenHelp, markSeenHelp: () => { state.flock.seenHelp = true; },
-    isUnlocked: () => state.flock.unlocked, markUnlocked: () => { state.flock.unlocked = true; },
-  },
   forest: {
-    title: 'La taratura', titleEn: 'Model Tuning', prevTitle: 'La pulizia dati',
+    title: 'La taratura', titleEn: 'Model Tuning', prevTitle: 'L\'addestramento',
     placeSel: '#place-forest', lockSel: '#place-forest-lock', bigLockSel: '#place-forest-biglock', screen: 'screen-forest', lectureNo: 7,
     pitch: 'Trova il numero perfetto di vicini k e tagli dell\'albero senza overfitting né underfitting!',
     help: () => showForestHelp(),
@@ -719,6 +719,7 @@ async function unlockValleyReward(itemId, { onNext = null, nextLabel = null, ext
 
 // Celebratory Congrats modal when completing a station unlocks a Special Monument in My Valley Shop!
 async function notifyStationMilestone(stationId) {
+  if (stationId === 'herd' && pendingKeys.includes('forest')) return;
   const raw = STATION_MONUMENTS[stationId];
   if (!raw || state.valley.includes(raw.id)) return;
   const it = valleyInfo(raw);
@@ -745,34 +746,62 @@ async function notifyStationMilestone(stationId) {
 const pendingKeys = [];
 let keyWaitTimer = 0;
 
+// Automatic Golden Key unlocks triggered upon completing the prerequisite station.
+// Each target station can ALSO be unlocked directly with its teacher lecture code.
+const AUTO_UNLOCK_PAIRS = [
+  { from: 'quiz', target: 'weigh' },
+  { from: 'flock', target: 'lab' },
+  { from: 'herd', target: 'forest' },
+];
+
 async function celebrateKey(targetId) {
   const st = STATIONS[targetId];
   if (!st) return;
   const title = stTitle(st);
-  const autoOpen = targetId === 'weigh';
-  const bodyHTML = autoOpen
-    ? '<div class="key-celebrate">' +
-        '<div class="key-stage" aria-hidden="true">' +
-          '<div class="key-glow"></div>' +
-          '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
-          '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
-          KEY_SVG_BIG +
-        '</div>' +
+  const keyStage =
+    '<div class="key-stage" aria-hidden="true">' +
+      '<div class="key-glow"></div>' +
+      '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
+      '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
+      KEY_SVG_BIG +
+    '</div>';
+
+  let bodyHTML = '';
+  if (targetId === 'weigh') {
+    bodyHTML =
+      '<div class="key-celebrate">' +
+        keyStage +
         `<h2>${tr('Chiave conquistata!', 'Key unlocked!')}</h2>` +
         `<p>${tr(`Ottimo lavoro! Hai superato tutti e 4 i giri de La piazza e hai sbloccato <b>${title}</b>!`, `Great job! You finished all 4 rounds in The Square and unlocked <b>${title}</b>!`)}</p>` +
         `<p>${tr('In più ora nel negozio <b>La mia valle</b> puoi comprare la <b>Fontana della Piazza</b>!', 'Plus you unlocked the <b>Village Fountain</b> to buy in the <b>My Valley</b> shop!')}</p>` +
-      '</div>'
-    : '<div class="key-celebrate">' +
-        '<div class="key-stage" aria-hidden="true">' +
-          '<div class="key-glow"></div>' +
-          '<span class="key-spark s1"></span><span class="key-spark s2"></span>' +
-          '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
-          KEY_SVG_BIG +
-        '</div>' +
+      '</div>';
+  } else if (targetId === 'lab') {
+    bodyHTML =
+      '<div class="key-celebrate">' +
+        keyStage +
+        `<h2>${tr('Chiave conquistata!', 'Key found!')}</h2>` +
+        `<p>${tr(`Ottimo lavoro! Hai completato <b>La pulizia dati</b> e hai trovato la chiave per <b>${title}</b>!`, `Great job! You completed <b>Data Cleaning</b> and found a key to the <b>${title}</b> levels!`)}</p>` +
+        `<p>${tr(`<b>${title}</b> ora è sbloccato sulla tua mappa!`, `<b>${title}</b> is now unlocked on your map!`)}</p>` +
+      '</div>';
+  } else if (targetId === 'forest') {
+    bodyHTML =
+      '<div class="key-celebrate">' +
+        keyStage +
+        `<h2>${tr('Chiave conquistata!', 'Key found!')}</h2>` +
+        `<p>${tr(`Ottimo lavoro! Hai completato <b>L'addestramento</b> e hai trovato la chiave per <b>${title}</b>!`, `Great job! You completed <b>Training</b> and found a key to the <b>${title}</b> levels!`)}</p>` +
+        `<p>${tr(`<b>${title}</b> ora è sbloccata sulla tua mappa! In più nel negozio <b>La mia valle</b> ora puoi comprare il <b>Faro del pastore</b>!`, `<b>${title}</b> is now unlocked on your map! Plus you unlocked the <b>Shepherd's Lighthouse</b> to buy in the <b>My Valley</b> shop!`)}</p>` +
+      '</div>';
+  } else {
+    bodyHTML =
+      '<div class="key-celebrate">' +
+        keyStage +
         `<h2>${tr('Chiave conquistata!', 'Key unlocked!')}</h2>` +
         `<p>${tr('Ottimo lavoro! Hai trovato la chiave d\'oro per la prossima stazione!', 'Great job! You found the golden key for the next station!')}</p>` +
         `<p>${tr(`Torna sulla mappa, tocca il lucchetto dorato e inserisci il <b>codice della lezione ${st.lectureNo}</b>.`, `Return to the map, tap the golden lock and enter the <b>lecture ${st.lectureNo} code</b>.`)}</p>` +
       '</div>';
+  }
+
+  const autoOpen = AUTO_UNLOCK_PAIRS.some((p) => p.target === targetId);
   const btns = autoOpen
     ? [{ label: tr('Vai alla mappa', 'Go to map'), value: 'map', cls: 'primary' }, { label: tr('Resta qui', 'Stay here'), value: 'stay' }]
     : [{ label: tr('Fantastico!', 'Awesome!'), value: 'ok', cls: 'primary' }];
@@ -798,17 +827,22 @@ function flushKeyCelebrations() {
 }
 
 function checkKeyUnlocks(silent = false) {
-  // Only completing all 4 rounds of La piazza awards the automatic Golden Key & unlocks La pesatura.
-  // All later stations (Lo smistamento, Il frutteto, Il pascolo, La radura, Il bosco) unlock strictly
-  // via the lecture passcodes given by the teacher (never an automatic mid-game key popup).
-  if (!state.keys.includes('weigh') && stationCompleted('quiz')) {
-    const wasUnlocked = STATIONS.weigh.isUnlocked();
-    state.keys.push('weigh');
-    state.weighUnlocked = true;
-    if (!guestMode) saveState(state);
-    if (!silent && !wasUnlocked && !pendingKeys.includes('weigh')) {
-      pendingKeys.push('weigh');
+  let changed = false;
+  for (const { from, target } of AUTO_UNLOCK_PAIRS) {
+    const st = STATIONS[target];
+    if (!st) continue;
+    if (!state.keys.includes(target) && stationCompleted(from)) {
+      const wasUnlocked = st.isUnlocked();
+      state.keys.push(target);
+      st.markUnlocked();
+      changed = true;
+      if (!silent && !wasUnlocked && !pendingKeys.includes(target)) {
+        pendingKeys.push(target);
+      }
     }
+  }
+  if (changed) {
+    if (!guestMode) saveState(state);
     if (!$('#screen-map').hidden) renderMap();
     flushKeyCelebrations();
   }
@@ -822,10 +856,20 @@ function askPasscode(id) {
       'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:',
       'Complete all 4 rounds in <b>The Square</b> to open it automatically, or enter the code given by your teacher:',
     )
-    : tr(
-      'Inserisci il <b>codice della lezione</b> dato dal prof per aprire questo lucchetto:',
-      'Enter the <b>lecture code</b> given by your teacher to unlock this station:',
-    );
+    : id === 'lab'
+      ? tr(
+        'Completa <b>La pulizia dati</b> per sbloccarlo automaticamente, oppure inserisci il codice dato dal prof:',
+        'Complete <b>Data Cleaning</b> to unlock it automatically, or enter the code given by your teacher:',
+      )
+      : id === 'forest'
+        ? tr(
+          'Completa <b>L\'addestramento</b> per sbloccarla automaticamente, oppure inserisci il codice dato dal prof:',
+          'Complete <b>Training</b> to unlock it automatically, or enter the code given by your teacher:',
+        )
+        : tr(
+          'Inserisci il <b>codice della lezione</b> dato dal prof per aprire questo lucchetto:',
+          'Enter the <b>lecture code</b> given by your teacher to unlock this station:',
+        );
   return new Promise((resolve) => {
     const m = $('#modal');
     $('#modal-body').innerHTML =

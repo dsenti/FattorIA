@@ -214,15 +214,16 @@ export const CONFIG = {
   FOREST: { UNLOCK_COST: 0, K: 3, LIVES: 3, WALK_MS: 900, REVEAL_MS: 1100, MAX_PAY: 10, REPLAY_FACTOR: 0 },
 
   // Course progression: La piazza (AI or not AI) is open from the start.
-  // Finishing each station awards a Golden Key for the next station; entering that lecture's
-  // passcode opens the gate (no QR code). Edit LECTURE_CODES freely before each lecture.
-  COURSE_ORDER: ['quiz', 'weigh', 'sort', 'lab', 'herd', 'flock', 'forest'],
+  // Completing La piazza automatically unlocks Weighing; completing Data Cleaning automatically
+  // unlocks Sampling; completing Training automatically unlocks Model Tuning. Every locked station
+  // can also be opened directly with its teacher lecture code.
+  COURSE_ORDER: ['quiz', 'weigh', 'sort', 'flock', 'lab', 'herd', 'forest'],
   LECTURE_CODES: {
     weigh: 'RETTA',
     sort: 'ALBERO',
+    flock: 'RADURA',
     lab: 'CONFINE',
     herd: 'ROBOT',
-    flock: 'RADURA',
     forest: 'FUNGHI',
   },
   WEIGH_KEY_FARMERS: 5,

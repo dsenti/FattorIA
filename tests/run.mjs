@@ -1072,11 +1072,14 @@ test('la mia valle + lecture passcodes: 20 escalating valley items + 6 special s
   }
   for (let i = 1; i < regular.length; i++) assert.ok(regular[i].cost > regular[i - 1].cost, `${regular[i].id} cost strictly increases`);
   for (let i = 1; i < special.length; i++) assert.ok(special[i].cost > special[i - 1].cost, `${special[i].id} special cost increases`);
-  assert.equal(CONFIG.COURSE_ORDER[0], 'quiz', 'course starts with La piazza (AI or not AI)');
+  assert.deepEqual(CONFIG.COURSE_ORDER, ['quiz', 'weigh', 'sort', 'flock', 'lab', 'herd', 'forest'], 'course order: Data Cleaning -> Sampling -> Training -> Model Tuning');
   for (const id of CONFIG.COURSE_ORDER.slice(1)) {
     const code = CONFIG.LECTURE_CODES[id];
     assert.ok(typeof code === 'string' && code.trim().length >= 3, `lecture code for ${id}`);
   }
+  const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
+  const adminIds = [...adminSrc.matchAll(/\{\s*id:\s*'([a-z]+)',\s*lecture:\s*\d+/g)].map((m) => m[1]);
+  assert.deepEqual(adminIds, CONFIG.COURSE_ORDER.slice(1), 'admin console lecture order matches COURSE_ORDER');
   const base = { playerId: '11111111-2222-4333-8444-555555555555', coins: 50 };
   const fresh = sanitize(base);
   assert.equal(fresh.weighUnlocked, false, 'fresh save has La pesatura locked behind La piazza key + passcode');
