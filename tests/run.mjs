@@ -971,6 +971,18 @@ test('saves: existing Stations 1-3 + coins/valley preserved 100%, and Stations 4
   assert.deepEqual(fl.options.flock.passed, ['a_due']);
   assert.equal(fl.options.flock.current, 'a_assi');
 
+  // Misplaced flock IDs under options.sensors recover cleanly into options.flock
+  const flRec = sanitizeFlock({
+    levelsVersion: 3, unlocked: true, option: 'flock',
+    options: {
+      sensors: { passed: ['sn_picco', 'a_due'], stars: { sn_picco: 3, a_due: 3 } },
+      flock: { passed: [], stars: {} },
+    },
+  });
+  assert.deepEqual(flRec.options.sensors.passed, ['sn_picco']);
+  assert.deepEqual(flRec.options.flock.passed, ['a_due']);
+  assert.equal(flRec.options.flock.stars.a_due, 3);
+
   // Unified forest sanitizes cleanly
   const f = sanitizeForest({
     levelsVersion: 4, unlocked: true, option: 'trees',

@@ -238,7 +238,7 @@ export class AnomalyGame {
   }
 
   get levels() { return ANOMALY_LEVELS; }
-  get st() { return this.host.optState('anomaly'); }
+  get st() { return this.host.optState('flock'); }
 
   load(i) {
     this.li = i;
@@ -314,7 +314,7 @@ export class AnomalyGame {
       const replay = this.st.passed.includes(this.lv.id);
       const base = res.stars === 3 ? 10 : 7;
       const coins = Math.round(base * (replay ? CONFIG.FLOCK.REPLAY_FACTOR : 1));
-      const earned = this.host.recordPass('anomaly', this.lv.id, res.stars, coins);
+      const earned = this.host.recordPass('flock', this.lv.id, res.stars, coins);
       this.evalRes.coins = earned ?? coins;
     }
     this.draw();

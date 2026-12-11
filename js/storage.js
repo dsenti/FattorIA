@@ -189,6 +189,23 @@ export function sanitizeFlock(raw, legacyHerd) {
         seenHelp: raw.seenHelp === true,
       }, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
     }
+    // Recover any Flock level IDs (e.g. a_due) that may have been written under options.sensors
+    const flockValid = new Set(FLOCK_OPTIONS.flock.levels.map((l) => l.id));
+    const rawSensors = raw.options?.sensors;
+    const misplaced = Array.isArray(rawSensors?.passed) ? rawSensors.passed.filter((id) => flockValid.has(id)) : [];
+    if (misplaced.length) {
+      const prevFlock = raw.options?.flock || {};
+      const mergedPassed = [...new Set([...(Array.isArray(prevFlock.passed) ? prevFlock.passed : []), ...misplaced])];
+      const mergedStars = { ...(prevFlock.stars && typeof prevFlock.stars === 'object' ? prevFlock.stars : {}) };
+      for (const id of misplaced) {
+        const s = rawSensors?.stars?.[id];
+        if (Number.isInteger(s) && s > (mergedStars[id] || 0)) mergedStars[id] = s;
+      }
+      return sanitizeMultiOption({
+        ...raw,
+        options: { ...raw.options, flock: { ...prevFlock, passed: mergedPassed, stars: mergedStars } },
+      }, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
+    }
     return sanitizeMultiOption(raw, FLOCK_VERSION, FLOCK_OPTIONS, FLOCK_OPTION_IDS);
   }
   const legacy = legacyHerd && legacyHerd.options && legacyHerd.options.anomaly;

@@ -60,8 +60,13 @@ export class FlockGame {
   }
   currentSub() { return this.sub[this.activeOpt]; }
 
+  optKey(id) {
+    const norm = id === 'anomaly' ? 'flock' : id;
+    return FLOCK_OPTIONS[norm] ? norm : FLOCK_OPTION_IDS[0];
+  }
+
   optState(id) {
-    const key = FLOCK_OPTIONS[id] ? id : FLOCK_OPTION_IDS[0];
+    const key = this.optKey(id);
     if (!this.st.options) this.st.options = {};
     if (!this.st.options[key]) this.st.options[key] = { passed: [], stars: {}, current: null };
     return this.st.options[key];
@@ -76,7 +81,7 @@ export class FlockGame {
   }
 
   isLevelOpen(id, i) {
-    const key = FLOCK_OPTIONS[id] ? id : FLOCK_OPTION_IDS[0];
+    const key = this.optKey(id);
     if (!this.isOptionOpen(key)) return false;
     const levels = FLOCK_OPTIONS[key].levels;
     const st = this.optState(key);
@@ -146,7 +151,7 @@ export class FlockGame {
   }
 
   recordPass(optId, lvId, stars, coins) {
-    const key = FLOCK_OPTIONS[optId] ? optId : FLOCK_OPTION_IDS[0];
+    const key = this.optKey(optId);
     const st = this.optState(key);
     const wasDone = FLOCK_OPTIONS[key].levels.every((l) => st.passed.includes(l.id));
     const first = !st.passed.includes(lvId);
