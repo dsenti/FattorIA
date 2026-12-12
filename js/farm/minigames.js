@@ -79,7 +79,7 @@ export function scoreWinterCurve(curve, splits) {
   return { ...mine, bestCap: best.cap, pass, perfect, verdict, coins, speedBonus };
 }
 
-export function openWinterAnalytics(overlay, { seasonNo, onEarn, onDone }) {
+export function openWinterAnalytics(overlay, { seasonNo, getProfile, onEarn, onDone }) {
   const curves = makeWinterCurves(seasonNo);
   let idx = 0;
   let splits = 0;
@@ -174,7 +174,7 @@ export function openWinterAnalytics(overlay, { seasonNo, onEarn, onDone }) {
 
     const plotCv = overlay.querySelector('#wm-plot');
     drawPlot(plotCv, cur, tested || ev);
-    drawWinterOffice(overlay.querySelector('#wm-scene'), performance.now() / 1000);
+    drawWinterOffice(overlay.querySelector('#wm-scene'), performance.now() / 1000, getProfile ? getProfile() : null);
 
     overlay.querySelector('#wm-range')?.addEventListener('input', (e) => {
       splits = Number(e.target.value);
@@ -211,7 +211,7 @@ export function openWinterAnalytics(overlay, { seasonNo, onEarn, onDone }) {
   const loop = (now) => {
     const sc = overlay.querySelector('#wm-scene');
     if (sc && !overlay.hidden) {
-      drawWinterOffice(sc, now / 1000);
+      drawWinterOffice(sc, now / 1000, getProfile ? getProfile() : null);
       raf = requestAnimationFrame(loop);
     }
   };

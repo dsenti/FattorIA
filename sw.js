@@ -22,6 +22,7 @@ const FILES = [
   'js/stats.js',
   'js/pixel.js',
   'js/valley.js',
+  'js/profile.js',
   'js/version.js',
   'assets/fonts/chakra-petch-600.woff2',
   'assets/fonts/chakra-petch-700.woff2',

@@ -39,9 +39,17 @@ import {
   makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
 import {
-  fieldUVToNorm, tractorSeedPose, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx, drawNeighborReaction,
+  fieldUVToNorm, tractorSeedPose, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
+  drawNeighborReaction, NEIGHBOR_CELEBRATIONS, NEIGHBOR_ANGER_STYLES,
 } from '../js/farm/art.js';
-import { healthFromStress } from '../js/farm/game.js';
+import { healthFromStress, selectLossDrivenFarmerTip } from '../js/farm/game.js';
+import {
+  ETHICS_DIMENSIONS, ETHICS_QUESTIONS, ETHICS_ARCHETYPES, EXAMPLE_PARTICIPANTS,
+  HAIR_STYLES, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
+  isValidEthicsAnswers, computeEthicsDimensions, dimensionToPercent,
+  matchEthicsArchetypes, computeInfluentialQuestions, evaluateEthicsProfile,
+  defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas,
+} from '../js/profile.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
   registerAccount, loginAccount, syncAccount, fetchRanking,
@@ -1058,7 +1066,7 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
   const allJs = walk('js').filter((x) => x.endsWith('.js'));
 
   for (const f of allJs) {
-    if (f.startsWith('js/orchard') || f.startsWith('js/herd') || f.startsWith('js/quiz') || f.startsWith('js/forest') || f.startsWith('js/farm')) {
+    if (f.startsWith('js/orchard') || f.startsWith('js/herd') || f.startsWith('js/quiz') || f.startsWith('js/forest') || f.startsWith('js/farm') || f === 'js/profile.js') {
       const src = read(f);
       assert.ok(!emoji.test(src), `${f}: emoji ${(src.match(emoji) || [])[0]}`);
       if (!f.startsWith('js/herd/bias.js') && !f.startsWith('js/herd/levels.js') && !f.startsWith('js/herd/game.js') && !f.startsWith('js/orchard/game.js') && !f.startsWith('js/farm/')) {
@@ -1437,6 +1445,154 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   const pRow3 = tractorSeedPose(0.12);
   assert.deepEqual([pRow0.row, pRow1.row, pRow2.row, pRow3.row], [0, 1, 2, 3], 'tractor passes through all 4 rows');
   assert.deepEqual([pRow0.dir, pRow1.dir, pRow2.dir, pRow3.dir], [1, -1, 1, -1], 'tractor alternates direction across rows');
+
+  // 10. All 6 happy celebrations & 5 angry neighbor animations draw cleanly
+  assert.equal(NEIGHBOR_CELEBRATIONS.length, 6);
+  assert.equal(NEIGHBOR_ANGER_STYLES.length, 5);
+  for (const st of NEIGHBOR_CELEBRATIONS) {
+    const m = makeMockCtx();
+    drawNeighborReaction({ width: 304, height: 112, getContext: () => m }, 'love', 1.4, 'em_termostato', st);
+    assert.ok(m.count >= 18, `neighbor celebration ${st} draws scene`);
+  }
+  for (const st of NEIGHBOR_ANGER_STYLES) {
+    const m = makeMockCtx();
+    drawNeighborReaction({ width: 304, height: 112, getContext: () => m }, 'angry', 1.4, 'em_termostato', st);
+    assert.ok(m.count >= 18, `neighbor anger ${st} draws scene`);
+  }
+
+  // 11. Loss-driven farmer hints: never suggests seeding after buying Seeder Tractor (up.seeder >= 1),
+  //     and picks whichever issue is costing the most harvest ATM!
+  const fieldsWithTractor = [
+    {
+      owned: true,
+      cropId: 'wheat',
+      upgrades: { seeder: 1, camera: 0, birdDefense: 0, fungicide: 0, fungusLab: 0, soilProbe: 0, irrigation: 0, fertilizer: 0, autoSorter: 0 },
+    },
+  ];
+  const rtOnlyUnsown = [
+    {
+      cropId: 'wheat',
+      seededFrac: 0,
+      lossByCause: { seeding: 0.45, birds: 0, fungus: 0, dry: 0, nut: 0 },
+      birds: [],
+    },
+  ];
+  assert.equal(
+    selectLossDrivenFarmerTip(fieldsWithTractor, rtOnlyUnsown),
+    null,
+    'never recommends seeding once player already bought a Seeder Tractor (up.seeder >= 1)',
+  );
+
+  // When both dryness (mild) and birds (severe!) are hurting Field #1, birds win because bird loss is higher!
+  const rtBirdsWorst = [
+    {
+      cropId: 'wheat',
+      seededFrac: 1,
+      dryAlert: true,
+      dryUrgency: 0.25,
+      killedByBirds: 2,
+      lossByCause: { seeding: 0, birds: 0.85, fungus: 0, dry: 0.12, nut: 0 },
+      birds: [{ id: 1, type: 'crow', state: 'peck' }],
+    },
+  ];
+  const tipBirds = selectLossDrivenFarmerTip(fieldsWithTractor, rtBirdsWorst);
+  assert.ok(tipBirds && tipBirds.trackId === 'birdDefense', `expected birdDefense when birds cost the most, got ${tipBirds?.trackId}`);
+  const dismissed = new Set(['0:birdDefense']);
+  const tipNext = selectLossDrivenFarmerTip(fieldsWithTractor, rtBirdsWorst, dismissed);
+  assert.ok(tipNext && tipNext.trackId === 'irrigation', `dismissing bird tip falls back to next costliest issue (irrigation), got ${tipNext?.trackId}`);
+
+  // Settings toggle farmTips persists cleanly
+  assert.equal(sanitize({}).farmTips, true);
+  assert.equal(sanitize({ farmTips: false }).farmTips, false);
+});
+
+test('farmer profile, wardrobe & 15-question 7D AI ethics spider test (Maya, Leo, Noor, Eli + counterfactuals)', () => {
+  assert.equal(ETHICS_DIMENSIONS.length, 7);
+  assert.equal(ETHICS_QUESTIONS.length, 15);
+  assert.equal(ETHICS_ARCHETYPES.length, 12);
+
+  // Bilingual 100% IT + EN coverage across all questions, dimensions, archetypes & wardrobe items
+  for (const d of ETHICS_DIMENSIONS) assert.ok(d.name && d.nameEn && d.low && d.lowEn && d.high && d.highEn, `dim i18n: ${d.id}`);
+  for (const q of ETHICS_QUESTIONS) assert.ok(q.q && q.qEn && q.minLbl && q.minLblEn && q.maxLbl && q.maxLblEn && q.labels.length === 5 && q.labelsEn.length === 5, `q i18n: ${q.id}`);
+  for (const a of ETHICS_ARCHETYPES) assert.ok(a.playfulName && a.playfulNameEn && a.canonicalName && a.canonicalNameEn && a.desc && a.descEn, `arch i18n: ${a.id}`);
+  for (const h of HAIR_STYLES) assert.ok(h.name && h.nameEn);
+  for (const it of [...FARMER_HATS, ...FARMER_OUTFITS, ...FARMER_GADGETS]) assert.ok(it.name && it.nameEn && it.desc && it.descEn, `wardrobe i18n: ${it.id}`);
+
+  // Validation rules (Section 10): reject untouched nulls, floats, out-of-range, or wrong length
+  assert.equal(isValidEthicsAnswers(Array(15).fill(null)), false, 'untouched sliders rejected');
+  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), null]), false, '14/15 answered rejected');
+  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 3.5]), false, 'float rejected');
+  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 0]), false, '0 rejected');
+  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 6]), false, '6 rejected');
+  assert.equal(isValidEthicsAnswers(Array(15).fill(3)), true, '15 integers 1..5 accepted');
+
+  // All 3s -> exact seven scores of 3, 50% each, and zero single-question positive counterfactual influence
+  const neutral = evaluateEthicsProfile(Array(15).fill(3));
+  assert.deepEqual(neutral.dims, [3, 3, 3, 3, 3, 3, 3], 'all 3s produce seven exact scores of 3');
+  assert.deepEqual(neutral.percentages, [50, 50, 50, 50, 50, 50, 50]);
+  assert.equal(neutral.influential.noPositiveInfluence, true, 'all-3s reports overall combination determined result');
+
+  // Extreme answers stay strictly in [1, 5]
+  for (const fillVal of [1, 5]) {
+    const d = computeEthicsDimensions(Array(15).fill(fillVal));
+    assert.ok(d.every((v) => v >= 1 && v <= 5), `extreme ${fillVal} stays in [1, 5]`);
+  }
+  assert.equal(dimensionToPercent(1), 0);
+  assert.equal(dimensionToPercent(3), 50);
+  assert.equal(dimensionToPercent(5), 100);
+
+  // Validate all 4 Example Participants (Maya, Leo, Noor, Eli) to full floating-point precision!
+  for (const ex of EXAMPLE_PARTICIPANTS) {
+    const res = evaluateEthicsProfile(ex.answers);
+    assert.ok(res, `${ex.name}: valid profile`);
+    res.dims.forEach((got, i) => {
+      assert.ok(
+        Math.abs(got - ex.expectedDims[i]) < 1e-9,
+        `${ex.name} D${i + 1}: expected ${ex.expectedDims[i]}, got ${got}`,
+      );
+    });
+    assert.equal(res.primary.archetype.id, ex.expectedId, `${ex.name}: expected ${ex.expectedCanonicalEn}, got ${res.primary.archetype.canonicalNameEn}`);
+    assert.equal(res.primary.archetype.canonicalNameEn, ex.expectedCanonicalEn);
+    assert.ok(res.primary.similarity > res.secondary.similarity, `${ex.name}: primary similarity > secondary`);
+    assert.ok(res.influential.mostInfluential && res.influential.mostInfluential.influence > 0, `${ex.name}: has dynamic most influential question`);
+    assert.ok(res.influential.mostInfluential.affectedDims.length >= 1, `${ex.name}: most influential question lists affected dimensions`);
+  }
+
+  // Save sanitization & uncustomized shadow face -> quiz unlock free dual rewards
+  const defP = defaultProfile();
+  assert.equal(defP.quizDone, false);
+  assert.equal(resolveFarmerAppearance(defP).customized, false, 'starts uncustomized in shadow');
+  const sanUnlocked = sanitizeProfile({
+    hair: 'long',
+    quizDone: true,
+    rewardClaimed: true,
+    answers: EXAMPLE_PARTICIPANTS[0].answers,
+    hat: 'ethics_emerald',
+    outfit: 'ethics_gold',
+    gadget: 'bee_drone',
+    ownedGadgets: ['none', 'bee_drone'],
+  });
+  assert.equal(sanUnlocked.quizDone, true);
+  assert.equal(sanUnlocked.hair, 'long');
+  assert.equal(sanUnlocked.hat, 'ethics_emerald');
+  assert.equal(sanUnlocked.outfit, 'ethics_gold');
+  assert.equal(sanUnlocked.gadget, 'bee_drone');
+  const app = resolveFarmerAppearance(sanUnlocked);
+  assert.equal(app.customized, true);
+  assert.equal(app.hair, 'long');
+  assert.equal(app.hatId, 'ethics_emerald');
+  assert.equal(app.outfitId, 'ethics_gold');
+  assert.equal(app.gadgetId, 'bee_drone');
+
+  // Shadow vs revealed avatar drawing works in mock canvas
+  let shadowRects = 0, colorRects = 0;
+  const mockCv = (counter) => ({
+    width: 28, height: 28,
+    getContext: () => ({ imageSmoothingEnabled: false, clearRect() {}, fillRect() { counter(); } }),
+  });
+  drawFarmerAvatarCanvas(mockCv(() => shadowRects++), defP);
+  drawFarmerAvatarCanvas(mockCv(() => colorRects++), sanUnlocked);
+  assert.ok(shadowRects >= 8 && colorRects > shadowRects, `shadow (${shadowRects}) vs detailed customized avatar (${colorRects})`);
 });
 
 await Promise.all(pending);

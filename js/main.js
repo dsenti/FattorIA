@@ -32,6 +32,8 @@ import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/fl
 import { ForestGame, FOREST_LEVELS, helpHTML as forestHelpHTML } from './forest/game.js';
 import { FarmGame } from './farm/game.js';
 import { farmHelpHTML } from './farm/data.js';
+import { drawTinyFarmerPreviewCanvas } from './farm/art.js';
+import { openProfileSheet, renderTopbarProfileIcons } from './profile.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
   tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
@@ -1038,6 +1040,7 @@ function renderMap() {
     : '';
   $('#map-player').textContent = who + stats;
   renderCoins(false);
+  renderTopbarProfileIcons(state.profile);
 
   for (const id of Object.keys(STATIONS)) {
     const st = STATIONS[id];
@@ -1442,12 +1445,27 @@ function openBoard() {
   });
 }
 
+function openProfile() {
+  openProfileSheet({
+    openSheet,
+    getState: () => state,
+    save,
+    renderCoins,
+    toast,
+    drawTinyFarmerPreview: drawTinyFarmerPreviewCanvas,
+    onAppearanceChanged: () => {
+      farmGame.refresh();
+    },
+  });
+}
+
 // ------------------------------------------------------------ settings
 function openSettings() {
   openSheet(tr('⚙️ Impostazioni', '⚙️ Settings'), (body) => {
     const drawSettings = () => {
       $('#sheet-title').textContent = tr('⚙️ Impostazioni', '⚙️ Settings');
       const lang = getLang();
+      const tipsOn = state.farmTips !== false;
       const activeAcc = guestMode
         ? tr('👤 Ospite (progressi non salvati)', '👤 Guest (progress not saved)')
         : (state.name ? formatName(state.name) : '—');
@@ -1469,6 +1487,13 @@ function openSettings() {
           '<div class="lang-btns" role="group" aria-label="Language">' +
             `<button type="button" class="btn lang-btn" data-lang="it" aria-pressed="${lang === 'it'}">${FLAG_IT_SVG}<span>Italiano</span></button>` +
             `<button type="button" class="btn lang-btn" data-lang="en" aria-pressed="${lang === 'en'}">${FLAG_EN_SVG}<span>English</span></button>` +
+          '</div>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          `<div>${tr('<b>Consigli del contadino</b> (suggerimenti in basso nella fattoria):', '<b>Farmer hints</b> (upgrade tips at the bottom of My Farm):')}</div>` +
+          '<div class="lang-btns" role="group" aria-label="Farmer hints">' +
+            `<button type="button" class="btn lang-btn" data-farmtips="on" aria-pressed="${tipsOn}">${tr('Attivi', 'On')}</button>` +
+            `<button type="button" class="btn lang-btn" data-farmtips="off" aria-pressed="${!tipsOn}">${tr('Disattivati', 'Off')}</button>` +
           '</div>' +
         '</div>' +
         `<div class="settings-row">${tr('Account attivo su questo dispositivo:', 'Active account on this device:')}<br><b>${activeAcc}</b>` +
@@ -1502,6 +1527,14 @@ function openSettings() {
       body.querySelectorAll('[data-lang]').forEach((b) => {
         b.addEventListener('click', () => {
           setLang(b.dataset.lang);
+          drawSettings();
+        });
+      });
+      body.querySelectorAll('[data-farmtips]').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.farmTips = b.dataset.farmtips === 'on';
+          save();
+          farmGame.refresh();
           drawSettings();
         });
       });
@@ -1593,6 +1626,7 @@ $('#btn-farm-map').addEventListener('click', () => openFarm());
 $('#fm-back').addEventListener('click', () => showScreen('screen-map'));
 $('#fm-help').addEventListener('click', showFarmHelp);
 $('#fm-shop').addEventListener('click', () => farmGame.openShop());
+$('#fm-profile').addEventListener('click', openProfile);
 $('#fm-back').innerHTML = svg40(ICON.map, 26);
 $('#fm-help').innerHTML = svg40(ICON.help, 26);
 $('#fm-shop').innerHTML = svg40(ICON.shop, 26);
@@ -1616,6 +1650,7 @@ $('#map-time').addEventListener('click', () => {
 });
 $('#btn-shop').innerHTML = svg40(ICON.shop, 26);
 $('#btn-board').innerHTML = svg40(ICON.trophy, 26);
+renderTopbarProfileIcons(state.profile);
 for (const id of ['#btn-settings', '#w-settings', '#s-settings', '#l-settings', '#h-settings', '#q-settings', '#fl-settings', '#f-settings', '#fm-settings']) {
   $(id).innerHTML = svg40(ICON.cog, 26);
   if (id !== '#btn-settings') $(id).addEventListener('click', openSettings);
@@ -1626,6 +1661,7 @@ $('#w-shop').innerHTML = svg40(ICON.shop, 26);
 for (const id of ['#screen-map', '#screen-weigh']) $(`${id} .coin-ic-slot`).innerHTML = svg40(ICON.coin, 18, 'coin-ic');
 $('#btn-shop').addEventListener('click', () => openShop(() => renderMap(), 'valley', 'map'));
 $('#btn-board').addEventListener('click', openBoard);
+$('#btn-profile').addEventListener('click', openProfile);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#w-back').addEventListener('click', () => showScreen('screen-map'));
 $('#w-shop').addEventListener('click', () => openShop(null, 'weigh', 'weigh'));
@@ -1634,6 +1670,7 @@ $('#w-help').addEventListener('click', showHelp);
 // Refresh active game screens whenever language changes in Settings.
 onLangChange(() => {
   renderMap();
+  renderTopbarProfileIcons(state.profile);
   if (!$('#screen-weigh').hidden && game.refresh) game.refresh();
   sortGame.refresh();
   labGame.refresh();
@@ -1659,7 +1696,7 @@ if (IS_DEBUG) {
   state.testMode = true;
   window.fattoriaDebug = {
     game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame, farmGame,
-    getState: () => state, save, renderMap, openStation, openFarm, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
+    getState: () => state, save, renderMap, openStation, openFarm, openProfile, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
     setLang, getLang, isGuest: () => guestMode, enterGuestMode,
   };
   installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); farmGame.refresh(); } });

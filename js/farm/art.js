@@ -10,6 +10,7 @@
 // Zero raw emoji.
 import { CROP_BY_ID, FIELD_COSTS, canUnlockAdditionalFields } from './data.js';
 import { tr } from '../i18n.js';
+import { resolveFarmerAppearance } from '../profile.js';
 
 const INK = '#22313a';
 const OL = '#2e3a3c';
@@ -81,11 +82,12 @@ function shadowEllipse(ctx, x, y, rx, ry, a = 0.24) {
 }
 
 // ================================================================== 1. WINTER FARMHOUSE OFFICE SCENE
-export function drawWinterOffice(canvas, t = 0) {
+export function drawWinterOffice(canvas, t = 0, profile = null) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
+  const app = resolveFarmerAppearance(profile);
 
   // Warm tongue-and-groove timber cabin wall with wood grain
   px(ctx, 0, 0, W, H, '#6d4c34');
@@ -149,27 +151,49 @@ export function drawWinterOffice(canvas, t = 0) {
   px(ctx, 0, H - 22, W, 3, '#b5835a');
   px(ctx, 0, H - 19, W, 19, '#8b5e3c');
 
-  // Farmer sitting at desk in plaid flannel & knit pom-pom beanie
+  // Farmer sitting at desk (reflecting player's customized hair, shirt, hat & gadget!)
   const bob = Math.round(Math.sin(t * 4) * 1);
   const fx = 122, fy = H - 56 + bob;
   px(ctx, fx - 13, fy + 7, 7, 26, INK);
   px(ctx, fx - 12, fy + 8, 5, 24, '#4a3222');
   px(ctx, fx - 7, fy + 9, 22, 23, INK);
-  px(ctx, fx - 6, fy + 10, 20, 21, '#c94a38');
-  px(ctx, fx - 2, fy + 10, 4, 21, '#912e22');
-  px(ctx, fx - 6, fy + 16, 20, 3, '#912e22');
+  px(ctx, fx - 6, fy + 10, 20, 21, app.outfit.shirt);
+  px(ctx, fx - 2, fy + 10, 4, 21, app.outfit.overalls);
   px(ctx, fx + 12, fy + 17, 16, 7, INK);
-  px(ctx, fx + 12, fy + 18, 15, 5, '#d95845');
+  px(ctx, fx + 12, fy + 18, 15, 5, app.outfit.shirtHi);
   px(ctx, fx + 26, fy + 19, 5, 4, '#f2c6a0');
-  // Head + knit winter beanie
+  // Head + customized hair & hat
   px(ctx, fx - 4, fy - 6, 18, 16, INK);
   px(ctx, fx - 3, fy - 5, 16, 14, '#f2c6a0');
   px(ctx, fx + 7, fy + 2, 5, 3, '#e0a982');
-  px(ctx, fx - 6, fy - 12, 22, 8, INK);
-  px(ctx, fx - 5, fy - 11, 20, 6, '#3b6e8c');
-  px(ctx, fx - 5, fy - 7, 20, 2, '#558fb0');
-  px(ctx, fx + 1, fy - 16, 6, 4, '#f5ca63');
-  px(ctx, fx + 9, fy - 1, 2, 3, INK);
+  if (app.hair === 'long') {
+    px(ctx, fx - 6, fy - 5, 5, 18, INK);
+    px(ctx, fx - 5, fy - 4, 4, 16, '#593720');
+    px(ctx, fx - 4, fy - 3, 2, 12, '#784c2e');
+  } else {
+    px(ctx, fx - 4, fy - 4, 3, 6, '#4f311c');
+  }
+  const hatCol = app.hatId === 'ethics_emerald' ? '#2d9d6a' : app.hatId === 'red_cap' ? '#d63b2f' : app.hatId === 'solar_hat' ? '#264673' : '#3b6e8c';
+  if (app.hatId === 'none' || app.hatId === 'holo_crown') {
+    px(ctx, fx - 5, fy - 9, 18, 5, '#593720');
+    if (app.hatId === 'holo_crown') px(ctx, fx - 4, fy - 13, 18, 2, '#00e5ff');
+  } else {
+    px(ctx, fx - 6, fy - 12, 22, 8, INK);
+    px(ctx, fx - 5, fy - 11, 20, 6, hatCol);
+    px(ctx, fx + 1, fy - 16, 6, 4, '#f5ca63');
+  }
+  if (app.gadgetId === 'ar_visor') {
+    px(ctx, fx + 6, fy - 2, 8, 4, '#1ee6a8');
+  } else if (app.gadgetId === 'shades') {
+    px(ctx, fx + 6, fy - 2, 8, 4, '#11161c');
+  } else {
+    px(ctx, fx + 9, fy - 1, 2, 3, INK);
+  }
+  if (app.gadgetId === 'bee_drone') {
+    const by = Math.round(Math.sin(t * 7) * 2);
+    px(ctx, fx - 14, fy - 12 + by, 6, 4, INK);
+    px(ctx, fx - 13, fy - 11 + by, 4, 2, '#ffd43b');
+  }
 
   // Desktop PC Monitor with glowing scatter plot & step-tree curve
   const mx = 166, my = H - 73;
@@ -202,7 +226,23 @@ export function drawWinterOffice(canvas, t = 0) {
 }
 
 // ================================================================== 2. NEIGHBOR CONSULTING PROBLEM DIORAMAS & REACTION
-export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '') {
+export const NEIGHBOR_CELEBRATIONS = ['hearts', 'dance', 'hat_toss', 'trophy_toast', 'star_coins', 'sunflower_rainbow'];
+export const NEIGHBOR_ANGER_STYLES = ['storm', 'tantrum_stomp', 'volcano_fist', 'waterfall_heartbreak', 'pitchfork_fume'];
+
+const NEIGHBOR_LOOK_BY_EMAIL = {
+  em_termostato:       { shirt: '#c95c48', overalls: '#3d6b8c', hat: '#f5d47e', band: '#b84435', joy: 'dance',             anger: 'storm' },
+  em_latte:            { shirt: '#3a8c54', overalls: '#2c4d63', hat: '#e8eef2', band: '#2b9348', joy: 'hearts',            anger: 'tantrum_stomp', longHair: true },
+  em_foglia:           { shirt: '#8446b0', overalls: '#4f3a63', hat: '#f2cf78', band: '#7a45b5', joy: 'hat_toss',          anger: 'waterfall_heartbreak', longHair: true },
+  em_etichetta:        { shirt: '#2b728e', overalls: '#5c4330', hat: '#d9b382', band: '#1d3557', joy: 'dance',             anger: 'volcano_fist' },
+  em_registro:         { shirt: '#d9822b', overalls: '#364958', hat: '#f5d47e', band: '#2f8a52', joy: 'trophy_toast',      anger: 'pitchfork_fume' },
+  em_prezzo:           { shirt: '#b83b5e', overalls: '#2d3a4a', hat: '#ffe08a', band: '#b83b5e', joy: 'hat_toss',          anger: 'tantrum_stomp' },
+  em_gelata:           { shirt: '#3b6e8c', overalls: '#523a28', hat: '#e8c167', band: '#c94c38', joy: 'hearts',            anger: 'volcano_fist' },
+  em_funghi_veleno:    { shirt: '#5b7f3b', overalls: '#4a3525', hat: '#c8966c', band: '#2d6a4f', joy: 'star_coins',        anger: 'waterfall_heartbreak' },
+  em_irrigazione_diga: { shirt: '#1e7899', overalls: '#3d5a6c', hat: '#f5d47e', band: '#00b4d8', joy: 'sunflower_rainbow', anger: 'storm', longHair: true },
+  em_allergene:        { shirt: '#9c6644', overalls: '#3b4d5e', hat: '#f8f5ec', band: '#c9821e', joy: 'trophy_toast',      anger: 'pitchfork_fume' },
+};
+
+export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '', styleOverride = '') {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
@@ -555,41 +595,112 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '') 
     }
   }
 
-  // ---- LEFT STAGE: Expressive Neighbor Farmer (pointing at problem, heart-eyes joy, or steaming fury!)
+  // ---- LEFT STAGE: Expressive Neighbor Farmer with 6 joyful celebrations & 5 distinct angry animations!
+  const look = NEIGHBOR_LOOK_BY_EMAIL[emailId] || NEIGHBOR_LOOK_BY_EMAIL.em_termostato;
+  const joyStyle = (mood === 'love' && styleOverride) ? styleOverride : look.joy;
+  const angerStyle = (mood === 'angry' && styleOverride) ? styleOverride : look.anger;
+
   const cx = hasScene ? 52 : Math.round(W / 2);
   const cy = Math.round(H / 2) + 12;
-  const shakeX = mood === 'angry' ? Math.round(Math.sin(t * 28) * 2) : 0;
-  const bobY = mood === 'love' ? Math.round(Math.abs(Math.sin(t * 6)) * -3) : 0;
-  const nx = cx + shakeX, ny = cy + bobY;
 
-  // Overalls & plaid shirt
+  let dxPose = 0;
+  let dyPose = 0;
+  if (mood === 'love') {
+    if (joyStyle === 'dance') {
+      dxPose = Math.round(Math.sin(t * 9) * 7);
+      dyPose = Math.round(Math.abs(Math.cos(t * 9)) * -5);
+    } else if (joyStyle === 'hat_toss' || joyStyle === 'star_coins') {
+      dyPose = Math.round(Math.abs(Math.sin(t * 8)) * -8);
+    } else {
+      dyPose = Math.round(Math.abs(Math.sin(t * 6)) * -3);
+    }
+  } else if (mood === 'angry') {
+    if (angerStyle === 'tantrum_stomp') {
+      dyPose = Math.round(Math.abs(Math.sin(t * 18)) * -6);
+      dxPose = Math.round(Math.sin(t * 9) * 3);
+    } else {
+      dxPose = Math.round(Math.sin(t * 28) * 2);
+    }
+  }
+  const nx = cx + dxPose, ny = cy + dyPose;
+
+  // Rainbow backdrop behind neighbor for 'sunflower_rainbow' celebration!
+  if (mood === 'love' && joyStyle === 'sunflower_rainbow') {
+    const rCols = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4'];
+    rCols.forEach((rc, ri) => {
+      ctx.strokeStyle = rc;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, ny - 2, 34 - ri * 3, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+    });
+  }
+
+  // Dancing / jumping legs when leaping or stomping!
+  if ((mood === 'love' && (joyStyle === 'dance' || joyStyle === 'star_coins')) || (mood === 'angry' && angerStyle === 'tantrum_stomp')) {
+    const kick = Math.round(Math.sin(t * 14) * 5);
+    px(ctx, nx - 11 - Math.max(0, kick), ny + 29, 7, 6, INK);
+    px(ctx, nx + 4 + Math.max(0, -kick), ny + 29, 7, 6, INK);
+  }
+
+  // Overalls & neighbor-colored shirt
   px(ctx, nx - 17, ny + 8, 34, 24, INK);
-  px(ctx, nx - 15, ny + 10, 30, 22, '#c95c48');
-  px(ctx, nx - 11, ny + 13, 22, 19, '#3d6b8c');
-  px(ctx, nx - 10, ny + 10, 4, 8, '#3d6b8c');
-  px(ctx, nx + 6, ny + 10, 4, 8, '#3d6b8c');
+  px(ctx, nx - 15, ny + 10, 30, 22, look.shirt);
+  px(ctx, nx - 11, ny + 13, 22, 19, look.overalls);
+  px(ctx, nx - 10, ny + 10, 4, 8, look.overalls);
+  px(ctx, nx + 6, ny + 10, 4, 8, look.overalls);
   px(ctx, nx - 9, ny + 14, 2, 2, '#f5ca63');
   px(ctx, nx + 7, ny + 14, 2, 2, '#f5ca63');
 
-  // Gesturing arm pointing right toward the animated problem diorama!
+  // Gesturing / celebrating / raging arms
   if (hasScene && mood === 'ask') {
     const pointBob = Math.round(Math.sin(t * 5) * 1.5);
     px(ctx, nx + 16, ny + 11 + pointBob, 15, 7, INK);
-    px(ctx, nx + 16, ny + 12 + pointBob, 11, 5, '#c95c48');
+    px(ctx, nx + 16, ny + 12 + pointBob, 11, 5, look.shirt);
     px(ctx, nx + 27, ny + 12 + pointBob, 5, 4, '#f4c7a1');
+  } else if (mood === 'love' && (joyStyle === 'dance' || joyStyle === 'hat_toss' || joyStyle === 'star_coins')) {
+    const wave = joyStyle === 'dance' ? Math.round(Math.sin(t * 9) * 6) : -5;
+    px(ctx, nx - 24, ny + 2 + wave, 8, 12, INK);
+    px(ctx, nx - 23, ny + 3 + wave, 6, 10, look.shirt);
+    px(ctx, nx + 16, ny + 2 - wave, 8, 12, INK);
+    px(ctx, nx + 17, ny + 3 - wave, 6, 10, look.shirt);
+  } else if (mood === 'angry' && angerStyle === 'volcano_fist') {
+    const shake = Math.round(Math.sin(t * 24) * 4);
+    px(ctx, nx + 16, ny - 2 + shake, 8, 14, INK);
+    px(ctx, nx + 17, ny - 1 + shake, 6, 10, look.shirt);
+    px(ctx, nx + 16, ny - 6 + shake, 7, 6, '#e66353'); // shaking raised fist!
   }
 
-  // Head & Woven Straw Hat
-  const skin = mood === 'angry' ? '#e66353' : '#f4c7a1';
-  const skinSh = mood === 'angry' ? '#c94738' : '#dba881';
+  // Head (+ optional long hair locks!)
+  const skin = mood === 'angry' ? (angerStyle === 'waterfall_heartbreak' ? '#f4c7a1' : '#e66353') : '#f4c7a1';
+  const skinSh = mood === 'angry' && angerStyle !== 'waterfall_heartbreak' ? '#c94738' : '#dba881';
+  if (look.longHair) {
+    px(ctx, nx - 16, ny - 10, 5, 21, INK);
+    px(ctx, nx + 11, ny - 10, 5, 21, INK);
+    px(ctx, nx - 15, ny - 9, 4, 19, '#593720');
+    px(ctx, nx + 11, ny - 9, 4, 19, '#593720');
+  }
   px(ctx, nx - 13, ny - 14, 26, 23, INK);
   px(ctx, nx - 11, ny - 12, 22, 19, skin);
   px(ctx, nx - 11, ny + 3, 22, 4, skinSh);
-  px(ctx, nx - 21, ny - 18, 42, 5, INK);
-  px(ctx, nx - 19, ny - 17, 38, 3, '#e8c167');
-  px(ctx, nx - 13, ny - 26, 26, 9, INK);
-  px(ctx, nx - 11, ny - 24, 22, 7, '#f5d47e');
-  px(ctx, nx - 11, ny - 19, 22, 2, '#b84435');
+
+  // Hat (tossed high in the air on 'hat_toss', knocked onto ground on 'tantrum_stomp', popped off by flames on 'volcano_fist'!)
+  const drawHatAt = (hx0, hy0) => {
+    px(ctx, hx0 - 21, hy0, 42, 5, INK);
+    px(ctx, hx0 - 19, hy0 + 1, 38, 3, look.hat);
+    px(ctx, hx0 - 13, hy0 - 8, 26, 9, INK);
+    px(ctx, hx0 - 11, hy0 - 6, 22, 7, look.hat);
+    px(ctx, hx0 - 11, hy0 - 1, 22, 2, look.band);
+  };
+  if (mood === 'love' && joyStyle === 'hat_toss') {
+    const tossH = 14 + Math.round(Math.abs(Math.sin(t * 8)) * 16);
+    drawHatAt(nx + Math.round(Math.sin(t * 6) * 4), Math.max(8, ny - 18 - tossH));
+  } else if (mood === 'angry' && angerStyle === 'tantrum_stomp') {
+    // Hat lying knocked over on the grass while neighbor stomps!
+    drawHatAt(cx - 20, H - 16);
+  } else if (!(mood === 'angry' && angerStyle === 'volcano_fist')) {
+    drawHatAt(nx, ny - 18);
+  }
 
   const drawHeart = (hx, hy, col = '#e63946') => {
     px(ctx, hx - 4, hy - 3, 4, 4, INK);
@@ -604,17 +715,91 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '') 
   };
 
   if (mood === 'love') {
-    drawHeart(nx - 5, ny - 4, '#e0243c');
-    drawHeart(nx + 6, ny - 4, '#e0243c');
-    px(ctx, nx - 5, ny + 2, 10, 3, INK);
-    px(ctx, nx - 4, ny + 2, 8, 2, '#ffffff');
-    for (let i = 0; i < 4; i++) {
-      const ang = t * 3.2 + (i * Math.PI) / 2;
-      const hx = cx + Math.round(Math.cos(ang) * 32);
-      const hy = ny - 14 + Math.round(Math.sin(ang) * 13);
-      drawHeart(hx, hy, i % 2 === 0 ? '#e63946' : '#ff6b8b');
+    // Beaming smile on all celebrations
+    px(ctx, nx - 6, ny + 1, 12, 4, INK);
+    px(ctx, nx - 5, ny + 1, 10, 3, '#ffffff');
+
+    if (joyStyle === 'hearts') {
+      // 1. Classic Heart-Eyes & Orbiting Hearts!
+      drawHeart(nx - 5, ny - 4, '#e0243c');
+      drawHeart(nx + 6, ny - 4, '#e0243c');
+      for (let i = 0; i < 4; i++) {
+        const ang = t * 3.2 + (i * Math.PI) / 2;
+        drawHeart(cx + Math.round(Math.cos(ang) * 32), ny - 14 + Math.round(Math.sin(ang) * 13), i % 2 === 0 ? '#e63946' : '#ff6b8b');
+      }
+    } else {
+      // Happy '^ ^' crescent eyes for dancing / cheering celebrations!
+      px(ctx, nx - 7, ny - 6, 5, 2, INK);
+      px(ctx, nx - 8, ny - 4, 2, 2, INK);
+      px(ctx, nx - 3, ny - 4, 2, 2, INK);
+      px(ctx, nx + 3, ny - 6, 5, 2, INK);
+      px(ctx, nx + 2, ny - 4, 2, 2, INK);
+      px(ctx, nx + 7, ny - 4, 2, 2, INK);
+      // Rosy happy cheeks
+      px(ctx, nx - 9, ny - 1, 3, 2, '#ff8fab');
+      px(ctx, nx + 7, ny - 1, 3, 2, '#ff8fab');
+    }
+
+    if (joyStyle === 'dance') {
+      // 2. Joyful Folk Jig Dance + Floating Pixel Musical Notes!
+      const nCols = ['#ff006e', '#3a86ff', '#ffbe0b', '#06d6a0'];
+      for (let i = 0; i < 4; i++) {
+        const prog = ((t * 1.1 + i * 0.25) % 1);
+        const mx = cx + (i % 2 === 0 ? -28 : 26) + Math.round(Math.sin(t * 6 + i) * 4);
+        const my = ny + 4 - Math.round(prog * 36);
+        const mc = nCols[i];
+        px(ctx, mx, my, 5, 4, mc);
+        px(ctx, mx + 3, my - 8, 2, 9, mc);
+        px(ctx, mx + 3, my - 8, 5, 2, mc);
+      }
+    } else if (joyStyle === 'hat_toss') {
+      // 3. Hat Toss + Falling Colorful Confetti Shower!
+      const cCols = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#ff70a6'];
+      for (let i = 0; i < 14; i++) {
+        const fx0 = Math.max(4, cx - 38 + ((i * 13) % 78));
+        const fy0 = 4 + Math.round(((t * 32 + i * 11) % (H - 16)));
+        px(ctx, fx0, fy0, 3, 3, cCols[i % cCols.length]);
+      }
+    } else if (joyStyle === 'trophy_toast') {
+      // 4. Hoisting Gleaming Golden Harvest Trophy Cup + Starburst Fireworks!
+      const tx0 = nx + 22, ty0 = ny - 8 + Math.round(Math.sin(t * 7) * 2);
+      px(ctx, nx + 15, ny + 6, 8, 5, look.shirt);
+      px(ctx, tx0 - 6, ty0 - 10, 13, 10, INK);
+      px(ctx, tx0 - 5, ty0 - 9, 11, 8, '#ffd43b');
+      px(ctx, tx0 - 3, ty0 - 8, 3, 5, '#fff3b0');
+      px(ctx, tx0 - 2, ty0, 5, 4, '#e09f1f');
+      px(ctx, tx0 - 5, ty0 + 4, 11, 3, INK);
+      // Popping starburst fireworks
+      const fwPhase = (t * 2.2) % 1;
+      const fwR = 4 + fwPhase * 12;
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3;
+        px(ctx, cx - 26 + Math.cos(a) * fwR, 18 + Math.sin(a) * fwR, 3, 3, k % 2 ? '#ffd43b' : '#ff4d6d');
+      }
+    } else if (joyStyle === 'star_coins') {
+      // 5. High Star-Jumps + Parabolic Spinning Gold Coins Fountain!
+      for (let i = 0; i < 6; i++) {
+        const p = ((t * 1.4 + i * 0.17) % 1);
+        const dirC = i % 2 === 0 ? -1 : 1;
+        const gx = cx + dirC * Math.round(10 + p * 28);
+        const gy = (ny - 18) - Math.round(Math.sin(p * Math.PI) * 20) + Math.round(p * 24);
+        const cw = Math.max(2, Math.round(Math.abs(Math.cos(t * 10 + i)) * 6));
+        px(ctx, gx - cw / 2 - 1, gy - 4, cw + 2, 8, INK);
+        px(ctx, gx - cw / 2, gy - 3, cw, 6, '#ffd43b');
+      }
+    } else if (joyStyle === 'sunflower_rainbow') {
+      // 6. Waving Two Blooming Golden Sunflowers under Rainbow Arc!
+      const sway = Math.round(Math.sin(t * 8) * 3);
+      for (const side of [-1, 1]) {
+        const sx0 = nx + side * 24 + sway * side;
+        const sy0 = ny - 6;
+        px(ctx, sx0 - 1, sy0 + 4, 3, 14, '#2d6a4f');
+        px(ctx, sx0 - 6, sy0 - 6, 13, 12, '#ffbe0b');
+        px(ctx, sx0 - 3, sy0 - 3, 7, 6, '#5c3a21');
+      }
     }
   } else if (mood === 'angry') {
+    // Furrowed angry V-brows & eyes
     px(ctx, nx - 8, ny - 8, 5, 2, INK);
     px(ctx, nx - 5, ny - 6, 3, 2, INK);
     px(ctx, nx + 4, ny - 8, 5, 2, INK);
@@ -625,14 +810,64 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '') 
     px(ctx, nx + 4, ny - 3, 2, 2, INK);
     px(ctx, nx - 5, ny + 1, 10, 5, INK);
     px(ctx, nx - 3, ny + 2, 6, 3, '#6e1111');
-    const puff = Math.round((t * 18) % 8);
-    px(ctx, nx - 23 - puff, ny - 8, 6, 5, '#ffffff');
-    px(ctx, nx + 17 + puff, ny - 8, 6, 5, '#ffffff');
-    px(ctx, cx - 19, 4, 38, 10, INK);
-    px(ctx, cx - 18, 5, 36, 8, '#44505c');
-    if (Math.sin(t * 14) > -0.2) {
-      px(ctx, cx - 1, 14, 4, 4, '#ffd43b');
-      px(ctx, cx - 3, 17, 4, 4, '#fff07c');
+
+    if (angerStyle === 'storm') {
+      // 1. Ear-Steam + Overhead Thundercloud & Lightning!
+      const puff = Math.round((t * 18) % 8);
+      px(ctx, nx - 23 - puff, ny - 8, 6, 5, '#ffffff');
+      px(ctx, nx + 17 + puff, ny - 8, 6, 5, '#ffffff');
+      px(ctx, cx - 19, 4, 38, 10, INK);
+      px(ctx, cx - 18, 5, 36, 8, '#44505c');
+      if (Math.sin(t * 14) > -0.2) {
+        px(ctx, cx - 1, 14, 4, 4, '#ffd43b');
+        px(ctx, cx - 3, 17, 4, 4, '#fff07c');
+      }
+    } else if (angerStyle === 'tantrum_stomp') {
+      // 2. Hat-on-Ground Stomping Tantrum + Kicked-Up Dust Puffs & Scribble Tornado!
+      for (let d = 0; d < 4; d++) {
+        const sp = ((t * 14 + d * 2) % 10);
+        px(ctx, nx - 18 - sp + (d % 2) * (36 + sp * 2), H - 14 - (d % 2) * 3, 5, 4, '#d9c7a8');
+      }
+      // Chaotic dark scribble cloud spinning above head
+      for (let s = 0; s < 7; s++) {
+        const a = t * 10 + s * 1.1;
+        px(ctx, nx + Math.cos(a) * 11, ny - 31 + Math.sin(a * 1.7) * 4, 4, 3, INK);
+      }
+    } else if (angerStyle === 'volcano_fist') {
+      // 3. Erupting Cartoon Head-Flames Volcano + Shaking Fist!
+      const fl = Math.round(Math.sin(t * 22) * 3);
+      px(ctx, nx - 11, ny - 26 + fl, 22, 12, '#d90429');
+      px(ctx, nx - 8, ny - 32 - fl, 16, 14, '#f77f00');
+      px(ctx, nx - 4, ny - 35 + fl, 8, 12, '#fcbf49');
+    } else if (angerStyle === 'waterfall_heartbreak') {
+      // 4. Cartoon Sideways Tear-Fountains + Splitting Broken Pixel Heart!
+      for (let w = 0; w < 5; w++) {
+        const p = ((t * 4 + w * 0.2) % 1);
+        const wx0 = Math.round(6 + p * 18);
+        const wy0 = Math.round(p * p * 16);
+        px(ctx, nx - 6 - wx0, ny - 3 + wy0, 4, 3, '#4cc9f0');
+        px(ctx, nx + 5 + wx0, ny - 3 + wy0, 4, 3, '#4cc9f0');
+      }
+      // Cracked split heart above head
+      const split = 2 + Math.round(Math.abs(Math.sin(t * 6)) * 3);
+      px(ctx, nx - 7 - split, 10, 6, 8, '#e0243c');
+      px(ctx, nx + 1 + split, 10, 6, 8, '#e0243c');
+      px(ctx, nx - 1, 9, 2, 10, '#ffffff');
+    } else if (angerStyle === 'pitchfork_fume') {
+      // 5. Brandishing Wooden Pitchfork + Pulsing Crimson Comic Anger-Marks!
+      const jab = Math.round(Math.abs(Math.sin(t * 14)) * -7);
+      const pxF = nx + 23, pyF = ny + 18 + jab;
+      px(ctx, pxF, pyF - 24, 3, 30, '#7f5539'); // wooden handle
+      px(ctx, pxF - 5, pyF - 26, 13, 3, '#6c757d'); // steel crossbar
+      px(ctx, pxF - 5, pyF - 34, 2, 9, '#adb5bd');
+      px(ctx, pxF, pyF - 35, 3, 10, '#adb5bd');
+      px(ctx, pxF + 6, pyF - 34, 2, 9, '#adb5bd');
+      // Comic pulsing crimson vein-cross mark
+      if (Math.sin(t * 16) > -0.3) {
+        const vx = nx - 23, vy = ny - 26;
+        px(ctx, vx, vy, 3, 8, '#e63946');
+        px(ctx, vx - 3, vy + 3, 8, 3, '#e63946');
+      }
     }
   } else {
     px(ctx, nx - 6, ny - 5, 3, 3, INK);
@@ -2397,11 +2632,9 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       dir: fm.dir || 1,
       moving: !!fm.moving,
       task: fm.job ? (fm.job.arrived ? fm.job.type : 'run') : 'idle',
-    }, t);
+    }, t, sim.profile);
 
-    let topAnchorY = Math.round(fy - 22);
-
-    // Floating BUSY! warning or Active Task Progress Bar above the farmer's straw hat!
+    // Floating BUSY! warning or Active Task Progress Bar above the farmer!
     if ((fm.busyFlash || 0) > 0) {
       const txt = tr('OCCUPATO!', 'BUSY!');
       ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
@@ -2413,7 +2646,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.fillText(txt, bx0 + tw / 2, by0 + 10);
-      topAnchorY = by0 - 3;
     } else if (fm.job) {
       const lbl = fm.job.statusText || '';
       const prog = fm.job.arrived && fm.job.workTotal > 0
@@ -2432,20 +2664,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       ctx.fillStyle = '#fff7e6';
       ctx.textAlign = 'center';
       ctx.fillText(lbl, bx0 + tw / 2, by0 + 9);
-      topAnchorY = by0 - 3;
-    }
-
-    // Friendly Farmer Upgrade Tip Speech Bubble (pops up occasionally; tapping it opens Shop to that upgrade!)
-    if (fm.tip && fm.tip.ttl > 0 && (fm.busyFlash || 0) <= 0) {
-      const tipBox = drawFarmerTipBubblePx(ctx, W, H, fx, topAnchorY, fm.tip.text);
-      if (tipBox) {
-        hits.unshift({
-          x: tipBox.x, y: tipBox.y, w: tipBox.w, h: tipBox.h,
-          kind: 'farmer-tip',
-          fieldIdx: fm.tip.fieldIdx ?? 0,
-          trackId: fm.tip.trackId || null,
-        });
-      }
     }
   }
 
@@ -2490,17 +2708,14 @@ function drawFieldWarningSignPx(ctx, cx, topY, signW, w, t) {
   px(ctx, cx - 5, topY + 6, 2, 6, exCol);
   px(ctx, cx - 5, topY + 14, 2, 2, exCol);
   if (w.kind === 'dry') {
-    // Blue water droplet icon
     px(ctx, cx + 2, topY + 7, 2, 2, '#1b769e');
     px(ctx, cx + 1, topY + 9, 4, 3, '#1b769e');
     px(ctx, cx, topY + 12, 6, 3, '#4cc9f0');
   } else if (w.kind === 'fungus') {
-    // Purple mushroom cap & stem icon
     px(ctx, cx, topY + 8, 7, 4, '#6f2dbd');
     px(ctx, cx + 1, topY + 9, 2, 1, '#ffb84d');
     px(ctx, cx + 2, topY + 12, 3, 3, '#f5ebd6');
   } else {
-    // Green-gold sprout / nutrient leaf icon
     px(ctx, cx + 2, topY + 10, 2, 5, '#2d6a3e');
     px(ctx, cx, topY + 9, 3, 2, '#55a64e');
     px(ctx, cx + 3, topY + 8, 3, 2, '#80ed99');
@@ -2516,49 +2731,6 @@ function drawFieldWarningSignPx(ctx, cx, topY, signW, w, t) {
   ctx.font = '700 9px "Chakra Petch", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(w.lbl, cx, by + 10, signW - 4);
-}
-
-// Clean 2-line wrapped pixel speech bubble for occasional helpful Farmer upgrade tips!
-function drawFarmerTipBubblePx(ctx, W, H, fx, anchorY, text) {
-  if (!text) return null;
-  ctx.font = '700 8.8px "Chakra Petch", system-ui, sans-serif';
-  const maxLineW = Math.min(156, W - 24);
-  const words = String(text).split(/\s+/);
-  const lines = [];
-  let cur = '';
-  for (const wd of words) {
-    const cand = cur ? `${cur} ${wd}` : wd;
-    if (ctx.measureText(cand).width <= maxLineW || !cur) {
-      cur = cand;
-    } else {
-      lines.push(cur);
-      cur = wd;
-    }
-  }
-  if (cur) lines.push(cur);
-  const shown = lines.slice(0, 3);
-  const contentW = Math.max(...shown.map((l) => Math.ceil(ctx.measureText(l).width)), 72);
-  const bw = Math.min(W - 12, contentW + 14);
-  const bh = 8 + shown.length * 11;
-  const bx = clampNum(Math.round(fx - bw / 2), 6, W - bw - 6);
-  const above = anchorY - bh - 5 >= 6;
-  const by = above ? (anchorY - bh - 5) : clampNum(Math.round(anchorY + 34), 6, H - bh - 6);
-
-  // Pixel speech box + warm gold left stripe + pointer tail
-  px(ctx, bx - 2, by - 2, bw + 4, bh + 4, OL);
-  px(ctx, bx, by, bw, bh, '#fffdf2');
-  px(ctx, bx, by, 4, bh, '#f0a835');
-  if (above) {
-    const tx = clampNum(Math.round(fx), bx + 8, bx + bw - 8);
-    px(ctx, tx - 3, by + bh, 6, 4, OL);
-    px(ctx, tx - 2, by + bh - 1, 4, 3, '#fffdf2');
-  }
-  ctx.fillStyle = INK;
-  ctx.textAlign = 'left';
-  shown.forEach((ln, li) => {
-    ctx.fillText(ln, bx + 8, by + 11 + li * 11, bw - 12);
-  });
-  return { x: bx - 2, y: by - 2, w: bw + 4, h: bh + 6 };
 }
 
 function clampNum(v, a, b) {
@@ -2642,16 +2814,31 @@ function drawFieldPlantPx(ctx, cropId, x, y, growth, sway, mood = 'ok') {
   }
 }
 
-// Animated Pixel Farmer sprinting around the field whenever work is still MANUAL!
-// farmer: { u, v, tx, ty, task: 'sow'|'chase'|'snap'|'water'|'fert'|'spray', moving, dir, ttl }
-function drawFieldFarmerPx(ctx, fx, fy, farmer, t) {
+// Animated Pixel Farmer sprinting around the field — reflects player's customized hair, clothes, hat & futuristic gadgets!
+// farmer: { u, v, tx, ty, task: 'sow'|'chase'|'snap'|'water'|'fert'|'spray'|'run'|'idle', moving, dir, ttl }
+export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
   const x = Math.round(fx), y = Math.round(fy);
   const dir = farmer.dir || 1;
   const runBob = farmer.moving ? Math.abs(Math.round(Math.sin(t * 20) * 2)) : 0;
   const stride = farmer.moving ? Math.round(Math.sin(t * 20) * 3) : 0;
   const by = y - runBob;
+  const app = resolveFarmerAppearance(profile);
+  const shirtCol = app.outfit.shirt;
+  const overCol = app.outfit.overalls;
 
   shadowEllipse(ctx, x, y + 5, 7, 2.5, 0.3);
+
+  // Futuristic Solar Hover-Pack ('jet_cape') on back + photonic hover sparks while running!
+  if (app.gadgetId === 'jet_cape') {
+    px(ctx, x - dir * 5 - 2, by - 9, 5, 8, OL);
+    px(ctx, x - dir * 5 - 1, by - 8, 3, 6, '#90a4ae');
+    px(ctx, x - dir * 5, by - 7, 1, 4, '#5ce6f5');
+    if (farmer.moving) {
+      const sp = Math.round((t * 16) % 5);
+      px(ctx, x - dir * (6 + sp), by + 1, 2, 2, '#5ce6f5');
+      px(ctx, x - dir * (8 + sp), by - 1, 2, 2, '#80ffdb');
+    }
+  }
 
   // Backpack tank if spraying manual fungicide!
   if (farmer.task === 'spray') {
@@ -2663,30 +2850,101 @@ function drawFieldFarmerPx(ctx, fx, fy, farmer, t) {
   px(ctx, x - 3 + stride, by + 1, 3, 5, OL);
   px(ctx, x + 1 - stride, by + 1, 3, 5, OL);
 
-  // Red shirt & blue denim overalls
+  // Customized shirt & overalls
   px(ctx, x - 5, by - 8, 10, 10, OL);
-  px(ctx, x - 4, by - 7, 8, 8, '#c94c38');
-  px(ctx, x - 3, by - 4, 6, 6, '#3d6b8c');
+  px(ctx, x - 4, by - 7, 8, 8, shirtCol);
+  px(ctx, x - 3, by - 4, 6, 6, overCol);
+  if (app.outfit.badge) {
+    px(ctx, x + (dir > 0 ? 1 : -2), by - 3, 2, 2, app.outfit.badge);
+  }
 
-  // Head & woven straw hat
+  // Head & customized hair (short sideburn tuft vs long flowing shoulder locks!)
   px(ctx, x - 4, by - 14, 8, 7, OL);
   px(ctx, x - 3, by - 13, 6, 5, '#f4c7a1');
-  px(ctx, x + (dir > 0 ? 1 : -2), by - 12, 1, 2, INK); // eye
-  px(ctx, x - 7, by - 16, 14, 3, OL);
-  px(ctx, x - 6, by - 15, 12, 2, '#e8c167');
-  px(ctx, x - 4, by - 19, 8, 4, OL);
-  px(ctx, x - 3, by - 18, 6, 3, '#f5d47e');
+  if (app.hair === 'long') {
+    px(ctx, x - 5, by - 13, 2, 8, '#4f311c');
+    px(ctx, x + 3, by - 13, 2, 8, '#4f311c');
+    px(ctx, x - (dir > 0 ? 4 : -3), by - 12, 1, 6, '#784c2e');
+  } else {
+    px(ctx, x - dir * 3, by - 13, 2, 3, '#4f311c');
+  }
+
+  // Eyes or Eye Gadget ('shades' / 'ar_visor')
+  if (app.gadgetId === 'ar_visor') {
+    px(ctx, x - 3, by - 12, 6, 2, '#1ee6a8');
+    px(ctx, x + (dir > 0 ? 1 : -2), by - 12, 2, 1, '#ffffff');
+  } else if (app.gadgetId === 'shades') {
+    px(ctx, x - 3, by - 12, 6, 2, '#11161c');
+  } else {
+    px(ctx, x + (dir > 0 ? 1 : -2), by - 12, 1, 2, INK);
+  }
+
+  // Customized Hat (8 styles!)
+  if (app.hatId === 'none' || app.hatId === 'holo_crown') {
+    px(ctx, x - 4, by - 16, 8, 3, OL);
+    px(ctx, x - 3, by - 15, 6, 2, '#593720');
+    if (app.hatId === 'holo_crown') {
+      px(ctx, x - 5, by - 19, 10, 2, '#00e5ff');
+      px(ctx, x - 3, by - 19, 6, 1, '#ffd43b');
+    }
+  } else if (app.hatId === 'ethics_emerald') {
+    px(ctx, x - 7, by - 16, 14, 3, OL);
+    px(ctx, x - 6, by - 15, 12, 2, '#1f8a5b');
+    px(ctx, x - 4, by - 19, 8, 4, OL);
+    px(ctx, x - 3, by - 18, 6, 3, '#34b87a');
+    px(ctx, x - 3, by - 16, 6, 1, '#ffd43b');
+  } else if (app.hatId === 'red_cap') {
+    px(ctx, x - 4, by - 18, 8, 4, OL);
+    px(ctx, x - 3, by - 17, 6, 3, '#d63b2f');
+    px(ctx, dir > 0 ? x - 3 : x - 6, by - 15, 9, 2, '#b0251b');
+  } else if (app.hatId === 'beanie') {
+    px(ctx, x - 4, by - 18, 8, 4, OL);
+    px(ctx, x - 3, by - 17, 6, 3, '#2b6cb0');
+    px(ctx, x - 1, by - 20, 3, 2, '#ffd43b');
+  } else if (app.hatId === 'cowboy') {
+    px(ctx, x - 8, by - 16, 16, 3, OL);
+    px(ctx, x - 7, by - 15, 14, 2, '#6e472b');
+    px(ctx, x - 4, by - 19, 8, 4, OL);
+    px(ctx, x - 3, by - 18, 6, 3, '#8c5a36');
+  } else if (app.hatId === 'solar_hat') {
+    px(ctx, x - 7, by - 16, 14, 3, OL);
+    px(ctx, x - 6, by - 15, 12, 2, '#1d3557');
+    px(ctx, x - 4, by - 19, 8, 4, OL);
+    px(ctx, x - 3, by - 18, 6, 3, '#4cc9f0');
+  } else {
+    // Classic straw hat
+    px(ctx, x - 7, by - 16, 14, 3, OL);
+    px(ctx, x - 6, by - 15, 12, 2, '#e8c167');
+    px(ctx, x - 4, by - 19, 8, 4, OL);
+    px(ctx, x - 3, by - 18, 6, 3, '#f5d47e');
+  }
+
+  // Head/Companion Gadgets ('sprout_link', 'holo_wrist', 'bee_drone')
+  if (app.gadgetId === 'sprout_link') {
+    px(ctx, x, by - 22, 1, 3, '#2d6a4f');
+    px(ctx, x - 2, by - 23, 2, 2, '#52b788');
+    px(ctx, x + 1, by - 23, 2, 2, '#80ffdb');
+  } else if (app.gadgetId === 'holo_wrist') {
+    const hb = Math.round(Math.sin(t * 7) * 1.5);
+    px(ctx, x + dir * 7 - 1, by - 10 + hb, 4, 4, '#00b4d8');
+    px(ctx, x + dir * 7, by - 9 + hb, 2, 2, '#caf0f8');
+  } else if (app.gadgetId === 'bee_drone') {
+    const bb = Math.round(Math.sin(t * 9) * 2);
+    const bxB = x - dir * 10;
+    const byB = by - 15 + bb;
+    px(ctx, bxB - 2, byB, 5, 3, OL);
+    px(ctx, bxB - 1, byB + 1, 3, 1, '#ffd43b');
+    px(ctx, bxB - 1, byB - 1, 2, 1, '#caf0f8');
+    px(ctx, bxB + 1, byB - 1, 2, 1, '#caf0f8');
+  }
 
   // Task-specific manual tool & action!
   if (farmer.task === 'chase') {
-    // Both arms waving wildly overhead to shoo birds away!
     const wave = Math.round(Math.sin(t * 24) * 3);
-    px(ctx, x - 8, by - 13 + wave, 4, 3, '#c94c38');
-    px(ctx, x + 4, by - 13 - wave, 4, 3, '#c94c38');
-    // Sweat drop showing manual effort!
+    px(ctx, x - 8, by - 13 + wave, 4, 3, shirtCol);
+    px(ctx, x + 4, by - 13 - wave, 4, 3, shirtCol);
     px(ctx, x - dir * 7, by - 13, 2, 3, '#6ee8ff');
   } else if (farmer.task === 'snap') {
-    // Holding camera + bright flash!
     px(ctx, x + dir * 4, by - 11, 5, 4, OL);
     px(ctx, x + dir * 5, by - 10, 3, 2, '#cfd6dc');
     if (Math.sin(t * 28) > -0.2) {
@@ -2694,39 +2952,54 @@ function drawFieldFarmerPx(ctx, fx, fy, farmer, t) {
       px(ctx, x + dir * 11, by - 12, 3, 3, '#ffffff');
     }
   } else if (farmer.task === 'water') {
-    // Carrying metal watering can + pouring splash arc of blue droplets!
     const cx0 = x + dir * 7;
     px(ctx, cx0 - 3, by - 6, 7, 6, OL);
     px(ctx, cx0 - 2, by - 5, 5, 4, '#5a94b8');
-    px(ctx, cx0 + dir * 3, by - 5, 3, 2, '#9db1bd'); // spout
+    px(ctx, cx0 + dir * 3, by - 5, 3, 2, '#9db1bd');
     for (let d = 0; d < 4; d++) {
       const dropT = ((t * 7 + d * 0.25) % 1);
       px(ctx, cx0 + dir * (5 + dropT * 7), by - 3 + dropT * 8, 2, 2, '#6ee8ff');
     }
   } else if (farmer.task === 'sow') {
-    // Seed pouch + golden seeds dropping into soil pit!
     px(ctx, x + dir * 4, by - 6, 5, 5, '#d4b483');
     const drop = Math.round(((t * 9) % 1) * 6);
     px(ctx, x + dir * 6, by - 1 + drop, 2, 2, '#ffe066');
   } else if (farmer.task === 'fert') {
-    // Tossing green-gold fertilizer granules by hand!
     for (let d = 0; d < 4; d++) {
       const fT = ((t * 7 + d * 0.25) % 1);
       px(ctx, x + dir * (4 + fT * 8), by - 6 + fT * 8, 2, 2, '#b8f25c');
     }
   } else if (farmer.task === 'spray') {
-    // Spraying colored fungicide mist wand!
     px(ctx, x + dir * 4, by - 6, 5, 2, OL);
     for (let d = 0; d < 4; d++) {
       const sT = ((t * 8 + d * 0.25) % 1);
       px(ctx, x + dir * (9 + sT * 8), by - 7 + (d - 1.5) * 2, 2, 2, d % 2 ? '#ffb84d' : '#d699ff');
     }
   } else if (farmer.task === 'run') {
-    // Pumping running arms + sweat droplet while sprinting across fields!
     const swing = Math.round(Math.sin(t * 20) * 3);
-    px(ctx, x - 6 + swing, by - 6, 3, 4, '#c94c38');
-    px(ctx, x + 4 - swing, by - 6, 3, 4, '#c94c38');
+    px(ctx, x - 6 + swing, by - 6, 3, 4, shirtCol);
+    px(ctx, x + 4 - swing, by - 6, 3, 4, shirtCol);
     px(ctx, x - dir * 7, by - 13, 2, 3, '#6ee8ff');
   }
+}
+
+// Live 64x64 scaled preview of the tiny running field farmer inside the Profile Wardrobe!
+export function drawTinyFarmerPreviewCanvas(canvas, profile, t = 0) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width || 64;
+  const H = canvas.height || 64;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.scale(2, 2);
+  // Sunny valley meadow tile background (32x32 logical px)
+  px(ctx, 1, 1, 30, 30, OL);
+  px(ctx, 2, 2, 28, 12, '#95c6de');
+  px(ctx, 2, 14, 28, 16, '#74a85f');
+  px(ctx, 2, 22, 28, 8, '#76553a'); // furrow strip
+  drawFieldFarmerPx(ctx, 16, 24, { dir: 1, moving: true, task: 'run' }, t, profile);
+  ctx.restore();
 }
 

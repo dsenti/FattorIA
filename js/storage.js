@@ -11,6 +11,7 @@ import { FLOCK_OPTIONS, FLOCK_OPTION_IDS, FLOCK_VERSION } from './forest/flock.j
 import { FOREST_OPTIONS, FOREST_OPTION_IDS, FOREST_VERSION } from './forest/game.js';
 import { VALLEY_IDS } from './valley.js';
 import { defaultFarm, sanitizeFarm } from './farm/data.js';
+import { defaultProfile, sanitizeProfile } from './profile.js';
 
 const VALID_KEYS = new Set(['weigh', 'sort', 'lab', 'herd', 'flock', 'forest']);
 const MAX_HISTORY = 50;
@@ -44,6 +45,7 @@ export function defaultState() {
     seenFlip: false,       // "axis reversed" warning shown once
     lineMode: 'drag',      // how the line is moved: 'drag' (default) or 'sliders' (a setting; kept on restart)
     lineModeSet: false,    // true once the player chose in Impostazioni (older saves switch to 'drag' until then)
+    farmTips: true,        // toggleable in Settings: show loss-based farmer upgrade hints at bottom of My Farm
     testMode: false,       // temporary play-test switch: unlocks all map places and all levels
     weighUnlocked: false,  // La pesatura unlocks after La piazza key + lecture passcode
     keys: [],              // Golden Keys earned by finishing stations: ['weigh', 'sort', ...]
@@ -57,6 +59,7 @@ export function defaultState() {
     flock: defaultFlock(), // La radura (Il gregge misterioso — Part 1 of Forest duo)
     forest: defaultForest(), // Il bosco (La guida dei funghi KNN — Part 2 of Forest duo)
     farm: defaultFarm(),   // Capstone map: La mia fattoria / My Farm
+    profile: defaultProfile(), // Farmer persona look, gadgets & 15Q AI Ethics Spider Profile
   };
 }
 
@@ -296,6 +299,7 @@ export function sanitize(raw) {
     seenFlip: raw.seenFlip === true,
     lineMode: 'drag',
     lineModeSet: false,
+    farmTips: raw.farmTips !== false,
     testMode: raw.testMode === true,
     weighUnlocked: raw.weighUnlocked === true || num(raw.farmersServed, 0) > 0,
     keys: Array.isArray(raw.keys) ? [...new Set(raw.keys.filter((k) => VALID_KEYS.has(k)))] : [],
@@ -309,6 +313,7 @@ export function sanitize(raw) {
     flock: sanitizeFlock(raw.flock, raw.herd),
     forest: sanitizeForest(raw.forest),
     farm: sanitizeFarm(raw.farm),
+    profile: sanitizeProfile(raw.profile),
   };
 }
 

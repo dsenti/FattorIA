@@ -2102,3 +2102,493 @@ canvas.admin-vcan {
   image-rendering: pixelated;
 }
 
+/* ================================================================ FARMER PROFILE, AI ETHICS SPIDER & BOTTOM HINT BAR */
+.topbar .btn-profile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.topbar-avatar-px {
+  display: block;
+  width: 26px;
+  height: 26px;
+  image-rendering: pixelated;
+}
+
+/* Bottom-of-screen dismissible Farmer Hint Bar (above #fm-dock, never overlapping field!) */
+.fm-tip-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  background: #fff9e6;
+  color: var(--ink);
+  border-top: 2px solid #d99116;
+  box-shadow: inset 4px 0 0 #f0a835;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.fm-tip-bar[hidden] { display: none !important; }
+.fm-tip-avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  image-rendering: pixelated;
+}
+.fm-tip-txt {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+.fm-tip-shop {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.fm-tip-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--ink);
+  background: #f3eadb;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fm-tip-close:active { background: #e2d4bd; }
+
+/* Profile Sheet Layout */
+.pf-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: #fff9ec;
+  box-shadow: var(--frame);
+}
+.pf-stage {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.pf-face-cv, .pf-run-cv {
+  width: 60px;
+  height: 60px;
+  image-rendering: pixelated;
+  background: #efe5d2;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.pf-hero-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pf-hair-lbl {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.pf-hero-sub {
+  font-size: 11.5px;
+  line-height: 1.28;
+  opacity: 0.88;
+}
+
+.pf-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pf-tab {
+  min-height: 38px;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.pf-tab.on {
+  background: var(--olive);
+  color: #ffffff;
+}
+
+/* 15-Question AI Ethics Slider Test */
+.pf-quiz-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.pf-quiz-intro {
+  background: #f5efe0;
+  padding: 9px 10px;
+  box-shadow: var(--frame);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.pf-quiz-intro p { margin: 4px 0 0; }
+.pf-reward-teaser {
+  margin-top: 6px;
+  padding: 5px 8px;
+  background: #e3f7ec;
+  border-left: 3px solid #1f8a5b;
+  font-size: 12px;
+}
+.pf-qlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pf-qcard {
+  background: #ffffff;
+  padding: 9px 10px;
+  box-shadow: var(--frame);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pf-qcard.done {
+  background: #fbfdf9;
+  box-shadow: 0 0 0 2px #5f9c6a;
+}
+.pf-qtop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.pf-qnum {
+  display: inline-block;
+  padding: 1px 6px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.pf-qval {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7c6f5b;
+}
+.pf-qval.on {
+  color: #1f7a4c;
+  font-weight: 800;
+}
+.pf-qtext {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.28;
+}
+.pf-qscale {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  padding: 4px 0;
+  touch-action: pan-y;
+  user-select: none;
+}
+.pf-qscale::before {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  background: #dfd3be;
+  z-index: 0;
+}
+.pf-stop {
+  position: relative;
+  z-index: 1;
+  height: 34px;
+  border: 2px solid var(--ink);
+  background: #fbf7ef;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pf-stop.on {
+  background: var(--tomato);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+.pf-qends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #5b5346;
+  font-weight: 600;
+}
+.pf-quiz-foot {
+  position: sticky;
+  bottom: -4px;
+  z-index: 3;
+  background: var(--cream);
+  padding: 8px 6px 4px;
+  border-top: 2px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pf-prog-txt {
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+}
+.pf-foot-btns {
+  display: flex;
+  gap: 6px;
+}
+.pf-foot-btns .btn.big { flex: 1; }
+
+/* Spider Diagram, Archetype Card & Counterfactual Analysis */
+.pf-unlock-banner {
+  background: #e6f9ef;
+  border: 2px solid #1f8a5b;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.pf-arch-card {
+  background: #ffffff;
+  border: 3px solid var(--olive);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pf-arch-kicker {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: #5a656e;
+}
+.pf-arch-title {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.15;
+}
+.pf-arch-canon {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+  opacity: 0.82;
+}
+.pf-arch-desc {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.pf-arch-traits {
+  font-size: 11.5px;
+  background: #f6f1e5;
+  padding: 5px 8px;
+  font-weight: 600;
+}
+.pf-arch-sec {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #42505a;
+}
+.pf-spider-card {
+  background: #ffffff;
+  padding: 8px;
+  box-shadow: var(--frame);
+}
+#pf-spider-cv {
+  width: 100%;
+  height: 276px;
+  display: block;
+}
+.pf-spider-note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #5c646b;
+  text-align: center;
+}
+.pf-section {
+  background: #ffffff;
+  padding: 10px;
+  box-shadow: var(--frame);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pf-section h4 {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+}
+.pf-dim-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pf-dim-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.pf-dim-head em { font-style: normal; opacity: 0.72; }
+.pf-dim-bar {
+  height: 7px;
+  background: #eae1cf;
+  overflow: hidden;
+}
+.pf-dim-bar i {
+  display: block;
+  height: 100%;
+}
+.pf-dim-poles {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #676e74;
+}
+.pf-inf-card {
+  background: #fbf7ef;
+  padding: 8px 9px;
+  border-left: 3px solid #8c7b65;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.pf-inf-card.top {
+  background: #fff6df;
+  border-left: 4px solid #d99116;
+}
+.pf-inf-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.25;
+}
+.pf-flip-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  background: #d9480f;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.pf-inf-dims {
+  font-size: 11px;
+  color: #4f5961;
+}
+.pf-inf-subh {
+  font-size: 11.5px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+.pf-edit-row {
+  display: flex;
+  justify-content: center;
+}
+
+/* Wardrobe & Futuristic Gadgets Shop */
+.pf-wardrobe {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pf-wallet-bar {
+  background: #f5efe0;
+  padding: 7px 10px;
+  box-shadow: var(--frame);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.pf-wallet-hint {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.pf-cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pf-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pf-item-card {
+  background: #ffffff;
+  padding: 8px 9px;
+  box-shadow: var(--frame);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pf-item-card.eq {
+  background: #eef9f1;
+  box-shadow: 0 0 0 2px #2f8a52;
+}
+.pf-item-cv {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  image-rendering: pixelated;
+  background: #efe5d2;
+}
+.pf-item-info {
+  flex: 1;
+  min-width: 0;
+}
+.pf-item-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 13px;
+}
+.pf-free-pill {
+  background: #1f8a5b;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+}
+.pf-item-desc {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: #545d63;
+  margin-top: 2px;
+}
+.pf-item-act {
+  flex: none;
+}
+.pf-eq-badge {
+  display: inline-block;
+  padding: 4px 8px;
+  background: #2f8a52;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+
