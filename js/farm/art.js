@@ -1640,9 +1640,9 @@ function getValleyBackdrop(artW, artH, lateSummer) {
 export function fieldUVToNorm(W, H, fieldIdx, u, v) {
   const artH = Math.ceil(H / 2);
   const horY = Math.round(artH * 0.27) * 2;
-  const topY = horY + 12;
+  const topY = horY + 14;
   const availH = H - topY - 8;
-  const rowGap = 10;
+  const rowGap = 22;
   const r0H = Math.round((availH - rowGap) * 0.45);
   const r1H = availH - rowGap - r0H;
 
@@ -1737,9 +1737,9 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
   }
 
   // ---- 4 Perspective Trapezoid Field Plots (2 x 2 grid in front of farmhouse)
-  const topY = horY + 12;
+  const topY = horY + 14;
   const availH = H - topY - 8;
-  const rowGap = 10;
+  const rowGap = 22;
   const r0H = Math.round((availH - rowGap) * 0.45);
   const r1H = availH - rowGap - r0H;
   const nextBuyIdx = sim.fields.findIndex((f) => !f.owned);
@@ -1824,24 +1824,94 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     const ripe = !!(rt && rt.harvestReady && !rt.harvested);
     const harvested = !!(rt && rt.harvested);
 
-    // 1. Scanline-filled Pixel Soil Trapezoid (true 2x pixel blocks with perspective furrows & clods!)
+    // 1. Scattered Random Stressor Soil Spots (a few random purple / light-brown / pale patches here and there!)
+    const isPrep = sim.phase === 'prep';
+    const ruined = !!(rt && rt.ruined);
+    const hasFung = !!(rt && !isPrep && !ruined && rt.fungus);
+    const hasDry = !!(rt && !isPrep && !ruined && rt.dryAlert);
+    const hasNut = !!(rt && !isPrep && !ruined && rt.nutAlert);
+
+    const makeScatteredSpots = (seedBase, urg, maxN = 5) => {
+      const nSpots = Math.min(maxN, 3 + Math.floor(clampNum(urg, 0, 1) * 2.5));
+      const arr = [];
+      for (let k = 0; k < nSpots; k++) {
+        // Stratified across quadrants + jitter so spots appear naturally "here and there" across the field!
+        const qU = (k % 2) * 0.42;
+        const qV = (Math.floor(k / 2) % 2) * 0.34;
+        const u = clampNum(0.16 + qU + hsh(k * 3 + 1, idx + 7, seedBase) * 0.30, 0.14, 0.86);
+        const v = clampNum(0.22 + qV + hsh(k * 5 + 2, idx + 13, seedBase + 19) * 0.26, 0.20, 0.84);
+        const ru = 0.068 + hsh(k, 9, seedBase + 3) * 0.032 + urg * 0.016;
+        const rv = 0.058 + hsh(k, 17, seedBase + 7) * 0.028 + urg * 0.014;
+        arr.push({ u, v, ru, rv });
+      }
+      return arr;
+    };
+
+    const fungSpots = hasFung ? makeScatteredSpots((rt.fungus.seed || 41) % 97, rt.fungus.severity || 0.25, 5) : [];
+    const drySpots = hasDry ? makeScatteredSpots(53 + (rt.dryWavesDone || 0) * 17, rt.dryUrgency || 0.25, 5) : [];
+    const nutSpots = hasNut ? makeScatteredSpots(79 + (rt.nutWavesDone || 0) * 23, rt.nutUrgency || 0.25, 4) : [];
+
+    const inSpots = (spots, u0, v0, jitter) => {
+      for (let i = 0; i < spots.length; i++) {
+        const s = spots[i];
+        const du = (u0 - s.u) / s.ru;
+        const dv = (v0 - s.v) / s.rv;
+        if (du * du + dv * dv + jitter <= 1.0) return true;
+      }
+      return false;
+    };
+
+    // Scanline-filled Pixel Soil Trapezoid with scattered purple (fungus) / light-brown (dry) / bleached (nutrient) patches!
     for (let py = fy + 2; py < fy + fh - 2; py += 2) {
       const v = (py - fy) / Math.max(1, fh);
       const lx = Math.round(xTL + (xBL - xTL) * v) + 2;
       const rx = Math.round(xTR + (xBR - xTR) * v) - 2;
+      const rowSpan = Math.max(1, rx - lx);
       const furrowCycle = (v * 24) % 4;
       const isTrench = furrowCycle < 0.9;
       const isRidge = furrowCycle >= 1.8 && furrowCycle < 2.8;
       for (let px0 = lx; px0 < rx; px0 += 2) {
         const n = hsh(px0 >> 1, py >> 1, idx + 5);
+        const uCell = (px0 - lx) / rowSpan;
+        const jit = (n - 0.5) * 0.58;
         let col;
-        if (damp) {
+        if (hasFung && inSpots(fungSpots, uCell, v, jit)) {
+          // Weird moldy purple soil patches scattered here and there!
+          col = isTrench ? '#492b5e' : isRidge ? '#81559c' : (n > 0.6 ? '#6f468a' : '#5c3875');
+        } else if (hasDry && inSpots(drySpots, uCell, v, jit)) {
+          // Parched light-brown / dusty sandy dry patches scattered here and there!
+          col = isTrench ? '#9c784c' : isRidge ? '#dfc08e' : (n > 0.6 ? '#cfa974' : '#be9863');
+        } else if (hasNut && inSpots(nutSpots, uCell, v, jit)) {
+          // Faded pale yellowish-brown nutrient-poor patches scattered here and there!
+          col = isTrench ? '#8a845a' : isRidge ? '#cfc995' : '#b5af7c';
+        } else if (damp) {
           col = isTrench ? '#3d281a' : isRidge ? '#63432d' : (n > 0.65 ? '#573b27' : '#4b3221');
         } else {
           col = isTrench ? '#593d29' : isRidge ? '#96704e' : (n > 0.72 ? '#8a6545' : '#76553a');
         }
         ctx.fillStyle = col;
         ctx.fillRect(px0, py, 2, 2);
+      }
+    }
+
+    // Subtle hairline cracks on a few dry spots & tiny spore flecks on a few purple fungus spots
+    if (hasDry) {
+      ctx.strokeStyle = '#5c3c22';
+      ctx.lineWidth = 1.3;
+      for (let i = 0; i < Math.min(4, drySpots.length); i++) {
+        const [cx0, cy0] = mapPt(drySpots[i].u, drySpots[i].v);
+        ctx.beginPath();
+        ctx.moveTo(cx0 - 5, cy0 - 1); ctx.lineTo(cx0, cy0 + 1); ctx.lineTo(cx0 + 5, cy0 - 2);
+        ctx.stroke();
+      }
+    }
+    if (hasFung) {
+      const sCols = ['#ffb84d', '#d699ff', '#80f5b5'];
+      const nStrains = rt.fungus.strains || 1;
+      for (let i = 0; i < Math.min(5, fungSpots.length); i++) {
+        const [sx0, sy0] = mapPt(fungSpots[i].u, fungSpots[i].v);
+        px(ctx, sx0 - 2, sy0 - 1, 3, 2, sCols[i % nStrains]);
+        px(ctx, sx0 + 3, sy0 + 1, 2, 2, sCols[(i + 1) % nStrains]);
       }
     }
 
@@ -1853,7 +1923,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     ctx.moveTo(xTL, fy); ctx.lineTo(xTR, fy); ctx.lineTo(xBR, fy + fh); ctx.lineTo(xBL, fy + fh);
     ctx.closePath();
     ctx.stroke();
-    // Timber fence posts along top & bottom rails
     for (let pIdx = 0; pIdx <= 4; pIdx++) {
       const u = pIdx / 4;
       const [tx0, ty0] = mapPt(u, 0.02);
@@ -1864,71 +1933,13 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       px(ctx, bx0 - 1, by0 - 3, 3, 4, '#c8966c');
     }
 
-    // 3. Organic Cracked Dry-Earth Patch (rt.dryAlert) — clickable directly!
-    if (rt && rt.dryAlert) {
-      const dcx = rt.dryCenter?.x ?? 0.36;
-      const dcy = rt.dryCenter?.y ?? 0.48;
-      const urg = rt.dryUrgency || 0.2;
-      const [pxC, pyC] = mapPt(dcx, dcy);
-      const rx = Math.round(24 + urg * 8), ry = Math.round(14 + urg * 5);
-      for (let dy = -ry; dy <= ry; dy += 2) {
-        for (let dx = -rx; dx <= rx; dx += 2) {
-          const dist = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-          const jag = vnoise((pxC + dx) * 0.12, (pyC + dy) * 0.12, 71) * 0.35;
-          if (dist + jag <= 1.05) {
-            const cCol = dist < 0.45 ? '#e6c387' : dist < 0.78 ? '#d4ab6a' : '#ba8e52';
-            px(ctx, pxC + dx, pyC + dy, 2, 2, cCol);
-          }
-        }
-      }
-      // Jagged dark mud cracks radiating from center
-      const cracks = [[-12, -4, -3, 0], [-3, 0, 8, -5], [-3, 0, 4, 7], [4, 7, 13, 4], [-10, 5, -2, 2]];
-      ctx.strokeStyle = '#4a2f1b';
-      ctx.lineWidth = 1.6;
-      for (const [x1, y1, x2, y2] of cracks) {
-        ctx.beginPath(); ctx.moveTo(pxC + x1, pyC + y1); ctx.lineTo(pxC + x2, pyC + y2); ctx.stroke();
-      }
-      // Rising heat-shimmer / water-drop alert icon on patch
-      const shimmer = Math.round(Math.sin(t * 5) * 2);
-      px(ctx, pxC - 3, pyC - 11 + shimmer, 6, 7, OL);
-      px(ctx, pxC - 2, pyC - 10 + shimmer, 4, 5, urg > 0.68 ? '#ff4d4d' : '#4cc9f0');
-      hits.push({ x: pxC - rx - 4, y: pyC - ry - 6, w: rx * 2 + 8, h: ry * 2 + 12, kind: 'dry', fieldIdx: idx });
-    }
-
-    // 4. Organic Leached Pale-Ash Nutrient Patch (rt.nutAlert) — clickable directly!
-    if (rt && rt.nutAlert) {
-      const ncx = rt.nutCenter?.x ?? 0.64;
-      const ncy = rt.nutCenter?.y ?? 0.62;
-      const urg = rt.nutUrgency || 0.2;
-      const [pxC, pyC] = mapPt(ncx, ncy);
-      const rx = Math.round(22 + urg * 7), ry = Math.round(13 + urg * 4);
-      for (let dy = -ry; dy <= ry; dy += 2) {
-        for (let dx = -rx; dx <= rx; dx += 2) {
-          const dist = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-          const jag = vnoise((pxC + dx) * 0.14, (pyC + dy) * 0.14, 83) * 0.32;
-          if (dist + jag <= 1.04) {
-            px(ctx, pxC + dx, pyC + dy, 2, 2, dist < 0.5 ? '#d9d29c' : '#b8b07d');
-          }
-        }
-      }
-      // Floating mineral-need sparkles
-      for (let k = 0; k < 3; k++) {
-        const syOff = ((t * 10 + k * 5) % 10);
-        px(ctx, pxC - 8 + k * 8, pyC - 2 - syOff, 2, 2, urg > 0.68 ? '#ff595e' : '#ffe066');
-      }
-      hits.push({ x: pxC - rx - 4, y: pyC - ry - 6, w: rx * 2 + 8, h: ry * 2 + 12, kind: 'nut', fieldIdx: idx });
-    }
-
-    // 5. Multi-Stage Crop-Specific Pixel Plants (16 spacious 4x4 spots, plant-by-plant!)
-    const isPrep = sim.phase === 'prep';
-    const ruined = !!(rt && rt.ruined);
+    // 5. Multi-Stage Crop-Specific Pixel Plants (16 spacious 4x4 spots; some droop down when stressors hit!)
     const seeded = isPrep ? 0 : (rt ? rt.seededFrac : 1);
     const growth = rt ? rt.growth : 0;
     const rows = 4, cols = 4;
     const totalSpots = rows * cols; // 16 individual plants!
 
     if (!isPrep && harvested) {
-      // Neat golden stubble + packed wooden harvest crates (or cleared stubble if crop was ruined!)
       for (let r = 0; r < rows; r++) {
         const v = 0.24 + (r / (rows - 1)) * 0.56;
         for (let c = 0; c < cols; c++) {
@@ -1948,7 +1959,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         }
       }
     } else if (!isPrep && ruined) {
-      // Withered dead brown stalks when overwhelmed by stressors (0 harvest!)
       for (let r = 0; r < rows; r++) {
         const v = 0.24 + (r / (rows - 1)) * 0.56;
         for (let c = 0; c < cols; c++) {
@@ -1992,39 +2002,39 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           if (isPlanted) {
             const spotG = spotGrowthArr ? spotGrowthArr[idxCell] : growth;
             if (pState === 'dead') {
-              // Withered dead brown stub killed by birds or fungi!
               shadowEllipse(ctx, px0, py0 + 1, 4, 1.5, 0.22);
               px(ctx, px0 - 2, py0 - 4, 2, 5, '#3b2b20');
               px(ctx, px0, py0 - 3, 3, 2, '#634b39');
               px(ctx, px0 - 4, py0 - 1, 2, 2, '#755a44');
             } else {
-              if (pState === 'waterlogged') {
-                // Soggy blue waterlogged puddle under over-watered plant!
-                px(ctx, px0 - 6, py0 - 1, 12, 3, 'rgba(62, 166, 230, 0.72)');
-              } else if (pState === 'burned') {
-                // Scorched yellow-amber ring under over-fertilized / stressed plant!
-                px(ctx, px0 - 6, py0 - 1, 12, 3, 'rgba(217, 152, 38, 0.65)');
+              // Determine if this random plant is "feeling bad with a bit down" from active fungus/dryness/nutrients or overspray!
+              let plantMood = pState; // 'ok' | 'waterlogged' | 'burned'
+              if (plantMood === 'ok' && !ripe) {
+                if (hasFung && hsh(idxCell + 3, idx + 5, rt.fungus.seed || 17) < 0.44) plantMood = 'fungus';
+                else if (hasDry && hsh(idxCell + 7, idx + 11, 37) < 0.44) plantMood = 'dry';
+                else if (hasNut && hsh(idxCell + 13, idx + 19, 61) < 0.40) plantMood = 'nut';
               }
-              const sway = Math.round(Math.sin(t * 2.4 + r * 1.1 + c * 0.8) * (spotG > 0.4 ? 1.2 : 0.4));
-              drawFieldPlantPx(ctx, crop.id, px0, py0, spotG, sway);
               if (pState === 'waterlogged') {
-                // Soggy drooping blue water drops on leaves -> yields less harvest!
-                const drip = Math.round((t * 6 + idxCell) % 4);
-                px(ctx, px0 - 4, py0 - 7 + drip, 2, 3, '#4cc9f0');
-                px(ctx, px0 + 3, py0 - 6 + ((drip + 2) % 4), 2, 3, '#90e0ef');
+                px(ctx, px0 - 5, py0 - 1, 10, 3, 'rgba(62, 166, 230, 0.65)');
               } else if (pState === 'burned') {
-                // Yellowed scorched leaf tips & stress wisp -> yields less harvest!
+                px(ctx, px0 - 5, py0 - 1, 10, 3, 'rgba(217, 152, 38, 0.55)');
+              }
+              const sway = plantMood !== 'ok'
+                ? 0
+                : Math.round(Math.sin(t * 2.4 + r * 1.1 + c * 0.8) * (spotG > 0.4 ? 1.2 : 0.4));
+              drawFieldPlantPx(ctx, crop.id, px0, py0, spotG, sway, plantMood);
+              if (pState === 'waterlogged') {
+                const drip = Math.round((t * 6 + idxCell) % 4);
+                px(ctx, px0 - 4, py0 - 5 + drip, 2, 2, '#4cc9f0');
+              } else if (pState === 'burned') {
                 const wisp = Math.round((t * 5 + idxCell) % 4);
-                px(ctx, px0 - 3, py0 - 7, 3, 2, '#e8a825');
-                px(ctx, px0 + 2, py0 - 9 - wisp, 2, 2, '#ff9f1c');
+                px(ctx, px0 + 2, py0 - 7 - wisp, 2, 2, '#ff9f1c');
               }
             }
           } else {
-            // Unseeded planting pit waiting to be clicked plant-by-plant!
             px(ctx, px0 - 3, py0 - 1, 6, 3, '#9c7552');
             px(ctx, px0 - 2, py0 - 2, 4, 3, '#3b2618');
             if (queuedArr && queuedArr[idxCell]) {
-              // Tiny golden seed-marker waiting for the farmer to walk over and plant it!
               px(ctx, px0 - 1, py0 - 2, 2, 2, '#ffd43b');
             }
             hits.push({ x: px0 - 11, y: py0 - 11, w: 22, h: 22, kind: 'seed-spot', fieldIdx: idx, spotIdx: idxCell });
@@ -2034,7 +2044,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           if (fxObj && fxObj.ttl > 0) {
             const p = 1 - clampNum(fxObj.ttl / Math.max(0.1, fxObj.maxTtl || 1.3), 0, 1);
             if (fxObj.kind === 'bird-kill') {
-              // Flying torn leaf shreds + rising red '-1' plant-killed indicator!
               for (let k = 0; k < 4; k++) {
                 const ang = k * 1.57 + 0.4;
                 const sx = px0 + Math.cos(ang) * (3 + p * 11);
@@ -2049,7 +2058,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
               ctx.textAlign = 'center';
               ctx.fillText('-1', px0, by + 1);
             } else if (fxObj.kind === 'fungus-kill') {
-              // Swirling toxic purple & amber spore cloud shriveling the plant!
               for (let k = 0; k < 5; k++) {
                 const ang = p * 5 + k * 1.25;
                 const sx = px0 + Math.cos(ang) * (2 + p * 10);
@@ -2064,7 +2072,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
               ctx.textAlign = 'center';
               ctx.fillText('-1', px0, by + 1);
             } else if (fxObj.kind === 'waterlogged' || fxObj.kind === 'burned') {
-              // Overspray splash / scorch puff over sickened plants!
               const col = fxObj.kind === 'waterlogged' ? '#4cc9f0' : '#ff9f1c';
               for (let k = 0; k < 4; k++) {
                 const sx = px0 + (k - 1.5) * (3 + p * 3);
@@ -2085,47 +2092,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           px(ctx, sx0 - 1, sy0 - 10, 2, 6, '#ffffff');
         }
       }
-    }
-
-    // 6. Creeping Organic Fungal Mycelium — spreads MORE AND MORE across the whole field if left uncleaned!
-    if (!isPrep && !ruined && rt && rt.fungus) {
-      const [fx0, fy0] = mapPt(rt.fungus.x, rt.fungus.y);
-      const sev = rt.fungus.severity || 0.2;
-      const rx = Math.round(14 + sev * 44), ry = Math.round(10 + sev * 26);
-      const minY = fy + 18, maxY = fy + fh - 6;
-      for (let dy = -ry; dy <= ry; dy += 2) {
-        const py = Math.round(fy0 + dy);
-        if (py < minY || py > maxY) continue;
-        const vRow = (py - fy) / Math.max(1, fh);
-        const minX = Math.round(xTL + (xBL - xTL) * vRow) + 4;
-        const maxX = Math.round(xTR + (xBR - xTR) * vRow) - 4;
-        for (let dx = -rx; dx <= rx; dx += 2) {
-          const px0 = Math.round(fx0 + dx);
-          if (px0 < minX || px0 > maxX) continue;
-          const dist = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-          const tendril = Math.sin(Math.atan2(dy, dx) * 6 + rt.fungus.seed) * 0.24;
-          if (dist + tendril <= 1.0) {
-            const sh = dist < 0.38 ? '#150c1c' : dist < 0.72 ? '#291736' : '#412554';
-            px(ctx, px0, py, 2, 2, sh);
-          }
-        }
-      }
-      const sCols = [['#d9821e', '#ffb84d'], ['#9338e6', '#d699ff'], ['#1fa863', '#80f5b5']];
-      const nCaps = Math.min(15, 5 + Math.round(sev * 10));
-      for (let k = 0; k < nCaps; k++) {
-        const ang = k * 1.13 + rt.fungus.seed;
-        const rad = 0.16 + ((k * 0.21) % 0.68);
-        const sx = clampNum(fx0 + Math.cos(ang) * rx * rad, bx + 8, bx + bw - 8);
-        const sy = clampNum(fy0 + Math.sin(ang) * ry * rad, minY + 2, maxY - 2);
-        const [dk, hi] = sCols[k % rt.fungus.strains];
-        px(ctx, sx - 3, sy - 3, 6, 5, OL);
-        px(ctx, sx - 2, sy - 2, 4, 3, dk);
-        px(ctx, sx - 2, sy - 2, 2, 1, hi);
-      }
-      const drift = (t * 9) % 10;
-      px(ctx, fx0 - 5, fy0 - 6 - drift, 2, 2, sCols[0][1]);
-      if (rt.fungus.strains > 1) px(ctx, fx0 + 6, fy0 - 3 - ((drift + 5) % 10), 2, 2, sCols[1][1]);
-      hits.push({ x: Math.max(bx, fx0 - rx), y: Math.max(fy, fy0 - ry), w: Math.min(bw, rx * 2), h: Math.min(fh, ry * 2), kind: 'fungus', fieldIdx: idx });
     }
 
     // 7. Installed Field Hardware & Autonomous Farm Machines (hidden during Prep so field is clean & empty before season start!)
@@ -2217,22 +2183,37 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // Seeder Tractor rolling across rows during seeding!
-    if (!isPrep && rt && rt.seedingAnim > 0) {
-      const [tx0, ty0] = mapPt(1 - rt.seedingAnim, 0.54);
+    // Seeder Tractor snaking row-by-row (0 -> 1 -> 2 -> 3) past ALL 16 plant spots!
+    if (!isPrep && rt && rt.seedingAnim > 0 && up.seeder === 1) {
+      const tp = tractorSeedPose(rt.seedingAnim);
+      const [tx0, ty0] = mapPt(tp.u, tp.v);
+      const d = tp.dir; // +1 driving right, -1 driving left
       shadowEllipse(ctx, tx0, ty0 + 7, 11, 3, 0.28);
-      px(ctx, tx0 + 5, ty0 - 11, 2, 6, OL);
+      // Exhaust pipe & little smoke puff at front hood
+      px(ctx, d > 0 ? tx0 + 5 : tx0 - 7, ty0 - 11, 2, 6, OL);
+      const puff = Math.round((t * 14) % 5);
+      px(ctx, d > 0 ? tx0 + 5 : tx0 - 7, ty0 - 14 - puff, 3, 2, 'rgba(235,240,245,0.78)');
+      // Red tractor hood & chassis
       px(ctx, tx0 - 8, ty0 - 4, 17, 7, OL);
       px(ctx, tx0 - 7, ty0 - 3, 15, 5, '#cc3d2d');
-      px(ctx, tx0 - 6, ty0 - 9, 8, 6, OL);
-      px(ctx, tx0 - 5, ty0 - 8, 6, 4, '#f5e9d3');
-      px(ctx, tx0 - 9, ty0, 8, 8, OL);
-      px(ctx, tx0 - 7, ty0 + 2, 4, 4, '#f5ca63');
-      px(ctx, tx0 + 3, ty0 + 2, 6, 6, OL);
-      px(ctx, tx0 + 5, ty0 + 4, 2, 2, '#f5ca63');
+      // Cream cab at rear
+      const cabX = d > 0 ? tx0 - 6 : tx0 - 1;
+      px(ctx, cabX, ty0 - 9, 8, 6, OL);
+      px(ctx, cabX + 1, ty0 - 8, 6, 4, '#f5e9d3');
+      // Rear big wheel + front steering wheel + trailing seed drill!
+      const bigWX = d > 0 ? tx0 - 9 : tx0 + 2;
+      const smWX = d > 0 ? tx0 + 3 : tx0 - 8;
+      px(ctx, bigWX, ty0, 8, 8, OL);
+      px(ctx, bigWX + 2, ty0 + 2, 4, 4, '#f5ca63');
+      px(ctx, smWX, ty0 + 2, 6, 6, OL);
+      px(ctx, smWX + 2, ty0 + 4, 2, 2, '#f5ca63');
+      // Trailing golden seed drill dropping seeds into each pit!
+      const drillX = d > 0 ? tx0 - 13 : tx0 + 10;
+      px(ctx, drillX, ty0 + 1, 4, 5, '#526069');
+      px(ctx, drillX + 1, ty0 + 6, 2, 2, '#ffe066');
     }
 
-    // Autonomous tracked AI Rover when auto-fungicide or auto-fertilizer is installed
+    // Autonomous tracked AI Rover when auto-fungicide, auto-fertilizer, or auto-seeder is installed
     if (!isPrep && (up.fungusLab >= 2 || up.fertilizer >= 2)) {
       const [rx0, ry0] = mapPt(0.5 + Math.sin(t * 1.1 + idx) * 0.3, 0.84);
       shadowEllipse(ctx, rx0, ry0 + 4, 8, 2.2, 0.25);
@@ -2314,10 +2295,41 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     ctx.textAlign = 'left';
     ctx.fillText(`#${idx + 1} ${cropName}`, xTL + 5, fy + 14, maxLeftW);
     ctx.textAlign = 'right';
-    ctx.fillStyle = ruined ? '#ff595e' : ripe ? '#ffe066' : healthPct < 50 ? '#ff8fa3' : '#a8f0b0';
+    ctx.fillStyle = ruined ? '#ff595e' : ripe ? '#ffe066' : healthPct < 55 ? '#ff8fa3' : '#a8f0b0';
     ctx.fillText(rightTxt, xTR - 5, fy + 14);
 
-    // 10. Direct Stressor / Harvest / Ruined / Seed Action Badge at bottom of field
+    // 9B. BIG PIXEL-ART WARNING SIGNS ABOVE THE FIELD for Fungus, Irrigation (Dryness) & Nutrients!
+    if (rt && !harvested && !ruined && !ripe) {
+      const warnings = [];
+      if (rt.dryAlert && !rt.dryPending) {
+        warnings.push({ kind: 'dry', urg: rt.dryUrgency || 0.25, lbl: tr('IRRIGA!', 'WATER!'), col: '#1b769e' });
+      }
+      if (rt.fungus && !rt.fungusPending) {
+        warnings.push({ kind: 'fungus', urg: rt.fungus.severity || 0.25, lbl: tr('FUNGO!', 'FUNGUS!'), col: '#7b2cbf' });
+      }
+      if (rt.nutAlert && !rt.nutPending) {
+        warnings.push({ kind: 'nut', urg: rt.nutUrgency || 0.25, lbl: tr('CONCIMA!', 'FEED!'), col: '#4f8228' });
+      }
+      if (warnings.length > 0) {
+        const bias = row === 0 ? (col === 0 ? 0.43 : 0.57) : 0.5;
+        const topCx = Math.round(xTL + (xTR - xTL) * bias);
+        const signW = warnings.length >= 3 ? 44 : warnings.length === 2 ? 52 : 62;
+        const gap = 5;
+        const totalW = warnings.length * signW + (warnings.length - 1) * gap;
+        const startX = clampNum(Math.round(topCx - totalW / 2), 4, W - totalW - 4) + Math.round(signW / 2);
+        const baseWy = row === 0 ? (fy - 35) : (fy - 21);
+        warnings.forEach((w, wi) => {
+          const bob = Math.round(Math.sin(t * 6.5 + wi * 1.4) * 2);
+          const wx = startX + wi * (signW + gap);
+          const wy = Math.max(4, baseWy + bob);
+          drawFieldWarningSignPx(ctx, wx, wy, signW, w, t);
+          // Unshift so big warning signs above any row always beat full-field select-field hitboxes!
+          hits.unshift({ x: wx - signW / 2 - 4, y: wy - 3, w: signW + 8, h: 38, kind: w.kind, fieldIdx: idx });
+        });
+      }
+    }
+
+    // 10. Bottom Action Pill for Sowing / Ripe Harvest / Clear Lost Crop
     if (rt && !harvested) {
       let alertTxt = '';
       let alertCol = '#e05a2b';
@@ -2330,22 +2342,10 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         alertTxt = tr('Tocca: Raccogli!', 'Tap: Harvest!');
         alertCol = '#d99116';
         alertKind = 'harvest';
-      } else if (sim.phase === 'growing' && rt.seededFrac < 1 && up.seeder < 2) {
+      } else if (sim.phase === 'growing' && rt.seededFrac < 1 && up.seeder < 2 && rt.seedingAnim <= 0) {
         alertTxt = up.seeder === 1 ? tr('Avvia trattore!', 'Run tractor!') : tr('Tocca: Semina!', 'Tap: Sow!');
         alertCol = '#c9821e';
         alertKind = 'seed';
-      } else if (rt.fungus && !rt.fungusPending) {
-        alertTxt = tr('Fungo! Apri Lab', 'Fungus! Open Lab');
-        alertCol = (rt.fungus.severity || 0) > 0.65 ? '#c92a2a' : '#7b2cbf';
-        alertKind = 'fungus';
-      } else if (rt.dryAlert && !rt.dryPending) {
-        alertTxt = tr('Secco! Irriga', 'Dry! Irrigate');
-        alertCol = (rt.dryUrgency || 0) > 0.65 ? '#c92a2a' : '#247ba0';
-        alertKind = 'dry';
-      } else if (rt.nutAlert && !rt.nutPending) {
-        alertTxt = tr('Carente! Concima', 'Low! Fertilize');
-        alertCol = (rt.nutUrgency || 0) > 0.65 ? '#c92a2a' : '#588b2e';
-        alertKind = 'nut';
       }
       if (alertTxt) {
         const pw = Math.min(bw - 12, 114);
@@ -2369,12 +2369,11 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     });
   }
 
-  // ---- 11. Single Physical Farmstead Farmer (walks across fields & central lane; occupied during manual chores!)
+  // ---- 11. Single Physical Farmstead Farmer (walks across fields & central lane; occupied during manual chores + occasional helpful tips!)
   if (sim.phase === 'growing' && sim.farmer) {
     const fm = sim.farmer;
     const fx = fm.nx * W, fy = fm.ny * H;
 
-    // Dotted route trail ahead of the farmer while sprinting across to another field / task!
     if (fm.waypoints && fm.waypoints.length > 0) {
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 243, 176, 0.8)';
@@ -2387,7 +2386,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       ctx.restore();
     }
 
-    // Kicking boot dust puffs while running
     if (fm.moving) {
       for (let d = 0; d < 2; d++) {
         const age = ((t * 5 + d * 0.5) % 1);
@@ -2401,6 +2399,8 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       task: fm.job ? (fm.job.arrived ? fm.job.type : 'run') : 'idle',
     }, t);
 
+    let topAnchorY = Math.round(fy - 22);
+
     // Floating BUSY! warning or Active Task Progress Bar above the farmer's straw hat!
     if ((fm.busyFlash || 0) > 0) {
       const txt = tr('OCCUPATO!', 'BUSY!');
@@ -2413,6 +2413,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.fillText(txt, bx0 + tw / 2, by0 + 10);
+      topAnchorY = by0 - 3;
     } else if (fm.job) {
       const lbl = fm.job.statusText || '';
       const prog = fm.job.arrived && fm.job.workTotal > 0
@@ -2431,6 +2432,20 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       ctx.fillStyle = '#fff7e6';
       ctx.textAlign = 'center';
       ctx.fillText(lbl, bx0 + tw / 2, by0 + 9);
+      topAnchorY = by0 - 3;
+    }
+
+    // Friendly Farmer Upgrade Tip Speech Bubble (pops up occasionally; tapping it opens Shop to that upgrade!)
+    if (fm.tip && fm.tip.ttl > 0 && (fm.busyFlash || 0) <= 0) {
+      const tipBox = drawFarmerTipBubblePx(ctx, W, H, fx, topAnchorY, fm.tip.text);
+      if (tipBox) {
+        hits.unshift({
+          x: tipBox.x, y: tipBox.y, w: tipBox.w, h: tipBox.h,
+          kind: 'farmer-tip',
+          fieldIdx: fm.tip.fieldIdx ?? 0,
+          trackId: fm.tip.trackId || null,
+        });
+      }
     }
   }
 
@@ -2438,80 +2453,191 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
   return hits;
 }
 
+// Pure boustrophedon (row-by-row S-curve) pose for the Seeder Tractor so it passes every single one of the 16 plants!
+export function tractorSeedPose(seedingAnim) {
+  const prog = clampNum(1 - seedingAnim, 0, 1);
+  const rowFloat = Math.min(3.9999, prog * 4);
+  const row = Math.floor(rowFloat);
+  const rowFrac = rowFloat - row;
+  const even = (row % 2) === 0;
+  const u = even ? (0.08 + rowFrac * 0.84) : (0.92 - rowFrac * 0.84);
+  const rowV = 0.24 + (row / 3) * 0.56;
+  const prevV = row > 0 ? (0.24 + ((row - 1) / 3) * 0.56) : rowV;
+  const v = (row > 0 && rowFrac < 0.14) ? (prevV + (rowV - prevV) * (rowFrac / 0.14)) : rowV;
+  return { prog, row, rowFrac, even, u, v, dir: even ? 1 : -1 };
+}
+
+// Big prominent Warning Sign floating above the field (pulsing yellow/red hazard triangle + icon + bold action tag!)
+function drawFieldWarningSignPx(ctx, cx, topY, signW, w, t) {
+  const pulseRed = w.urg > 0.62 && Math.sin(t * 10) > 0;
+  const triFill = pulseRed ? '#ff4d4d' : '#ffd43b';
+  const barCol = w.urg > 0.68 ? '#c92a2a' : w.col;
+
+  // Soft shadow floating over the field
+  shadowEllipse(ctx, cx, topY + 34, signW * 0.44, 3, 0.28);
+
+  // Stepped pixel hazard triangle at top (height 19px, base width 28px)
+  for (let row = 0; row < 19; row++) {
+    const half = Math.round(2 + (row / 18) * 12);
+    px(ctx, cx - half - 1, topY + row, (half + 1) * 2, 1, OL);
+    if (row >= 2 && row <= 17) {
+      const inHalf = Math.max(1, half - 1);
+      px(ctx, cx - inHalf, topY + row, inHalf * 2, 1, triFill);
+    }
+  }
+  // Exclamation '!' + Stressor mini-icon inside triangle
+  const exCol = pulseRed ? '#ffffff' : OL;
+  px(ctx, cx - 5, topY + 6, 2, 6, exCol);
+  px(ctx, cx - 5, topY + 14, 2, 2, exCol);
+  if (w.kind === 'dry') {
+    // Blue water droplet icon
+    px(ctx, cx + 2, topY + 7, 2, 2, '#1b769e');
+    px(ctx, cx + 1, topY + 9, 4, 3, '#1b769e');
+    px(ctx, cx, topY + 12, 6, 3, '#4cc9f0');
+  } else if (w.kind === 'fungus') {
+    // Purple mushroom cap & stem icon
+    px(ctx, cx, topY + 8, 7, 4, '#6f2dbd');
+    px(ctx, cx + 1, topY + 9, 2, 1, '#ffb84d');
+    px(ctx, cx + 2, topY + 12, 3, 3, '#f5ebd6');
+  } else {
+    // Green-gold sprout / nutrient leaf icon
+    px(ctx, cx + 2, topY + 10, 2, 5, '#2d6a3e');
+    px(ctx, cx, topY + 9, 3, 2, '#55a64e');
+    px(ctx, cx + 3, topY + 8, 3, 2, '#80ed99');
+  }
+
+  // Attached wide action placard banner underneath triangle
+  const bx = Math.round(cx - signW / 2);
+  const by = topY + 19;
+  px(ctx, bx - 1, by - 1, signW + 2, 15, OL);
+  px(ctx, bx, by, signW, 13, barCol);
+  px(ctx, bx, by, signW, 2, 'rgba(255,255,255,0.32)');
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 9px "Chakra Petch", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(w.lbl, cx, by + 10, signW - 4);
+}
+
+// Clean 2-line wrapped pixel speech bubble for occasional helpful Farmer upgrade tips!
+function drawFarmerTipBubblePx(ctx, W, H, fx, anchorY, text) {
+  if (!text) return null;
+  ctx.font = '700 8.8px "Chakra Petch", system-ui, sans-serif';
+  const maxLineW = Math.min(156, W - 24);
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const wd of words) {
+    const cand = cur ? `${cur} ${wd}` : wd;
+    if (ctx.measureText(cand).width <= maxLineW || !cur) {
+      cur = cand;
+    } else {
+      lines.push(cur);
+      cur = wd;
+    }
+  }
+  if (cur) lines.push(cur);
+  const shown = lines.slice(0, 3);
+  const contentW = Math.max(...shown.map((l) => Math.ceil(ctx.measureText(l).width)), 72);
+  const bw = Math.min(W - 12, contentW + 14);
+  const bh = 8 + shown.length * 11;
+  const bx = clampNum(Math.round(fx - bw / 2), 6, W - bw - 6);
+  const above = anchorY - bh - 5 >= 6;
+  const by = above ? (anchorY - bh - 5) : clampNum(Math.round(anchorY + 34), 6, H - bh - 6);
+
+  // Pixel speech box + warm gold left stripe + pointer tail
+  px(ctx, bx - 2, by - 2, bw + 4, bh + 4, OL);
+  px(ctx, bx, by, bw, bh, '#fffdf2');
+  px(ctx, bx, by, 4, bh, '#f0a835');
+  if (above) {
+    const tx = clampNum(Math.round(fx), bx + 8, bx + bw - 8);
+    px(ctx, tx - 3, by + bh, 6, 4, OL);
+    px(ctx, tx - 2, by + bh - 1, 4, 3, '#fffdf2');
+  }
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'left';
+  shown.forEach((ln, li) => {
+    ctx.fillText(ln, bx + 8, by + 11 + li * 11, bw - 12);
+  });
+  return { x: bx - 2, y: by - 2, w: bw + 4, h: bh + 6 };
+}
+
 function clampNum(v, a, b) {
   return v < a ? a : v > b ? b : v;
 }
 
 // Hand-crafted 4-stage pixel plants for Soft Wheat, Wild Strawberries, Matese Grapes & Alpine Saffron!
-function drawFieldPlantPx(ctx, cropId, x, y, growth, sway) {
-  const px0 = Math.round(x), py0 = Math.round(y);
+// Supports mood !== 'ok' ('dry' | 'fungus' | 'nut' | 'waterlogged' | 'burned') where the plant droops down a bit!
+function drawFieldPlantPx(ctx, cropId, x, y, growth, sway, mood = 'ok') {
+  const bad = mood !== 'ok';
+  const lean = bad ? ((Math.round(x) & 2) ? 2 : -2) : sway;
+  const px0 = Math.round(x), py0 = Math.round(y) + (bad ? 2 : 0);
+
   if (growth < 0.18) {
-    // Stage 1: tiny cotyledon sprout emerging from furrow
-    px(ctx, px0 - 1, py0 - 2, 2, 3, '#3c7638');
-    px(ctx, px0 - 2, py0 - 3, 2, 2, '#76b458');
-    px(ctx, px0 + 1, py0 - 3, 2, 2, '#a6d278');
+    px(ctx, px0 - 1, py0 - 2, 2, 3, bad ? '#787a42' : '#3c7638');
+    px(ctx, px0 - 2 + (bad ? 1 : 0), py0 - 3, 2, 2, bad ? '#9e9c56' : '#76b458');
+    px(ctx, px0 + 1, py0 - 3 + (bad ? 1 : 0), 2, 2, bad ? '#b0ab68' : '#a6d278');
     return;
   }
   if (growth < 0.52) {
-    // Stage 2: leafy young plant
     shadowEllipse(ctx, px0, py0 + 1, 4, 1.5, 0.22);
-    px(ctx, px0 - 3 + sway, py0 - 5, 7, 5, OL);
-    px(ctx, px0 - 2 + sway, py0 - 4, 5, 4, '#3c7638');
-    px(ctx, px0 - 1 + sway, py0 - 6, 3, 3, '#76b458');
+    const c1 = mood === 'fungus' ? '#5e526e' : bad ? '#7c7d42' : '#3c7638';
+    const c2 = mood === 'fungus' ? '#8b79a3' : bad ? '#a8a358' : '#76b458';
+    px(ctx, px0 - 3 + lean, py0 - 4, 7, 4, OL);
+    px(ctx, px0 - 2 + lean, py0 - 3, 5, 3, c1);
+    px(ctx, px0 - 1 + lean, py0 - 5, 3, 2, c2);
     return;
   }
   const full = growth >= 0.82;
   shadowEllipse(ctx, px0, py0 + 1, 5.5, 2, 0.25);
 
   if (cropId === 'wheat') {
-    // Tall swaying golden/green wheat stalks + braided grain heads
-    const stalkCol = full ? '#c99b38' : '#76a84c';
-    const earCol = full ? '#f2c94c' : '#b8d462';
-    const earHi = full ? '#fff3a8' : '#d9ed8a';
-    px(ctx, px0 - 2, py0 - 7, 2, 8, stalkCol);
-    px(ctx, px0 + 1, py0 - 6, 2, 7, stalkCol);
-    px(ctx, px0 - 3 + sway, py0 - 12, 4, 6, OL);
-    px(ctx, px0 - 2 + sway, py0 - 11, 2, 4, earCol);
-    px(ctx, px0 - 2 + sway, py0 - 11, 1, 2, earHi);
-    px(ctx, px0 + sway, py0 - 10, 4, 6, OL);
-    px(ctx, px0 + 1 + sway, py0 - 9, 2, 4, earCol);
+    const stalkCol = mood === 'fungus' ? '#7a6885' : bad ? '#a6924e' : (full ? '#c99b38' : '#76a84c');
+    const earCol = mood === 'fungus' ? '#a58cb5' : bad ? '#c7b06b' : (full ? '#f2c94c' : '#b8d462');
+    const earHi = bad ? '#ded09b' : (full ? '#fff3a8' : '#d9ed8a');
+    px(ctx, px0 - 2, py0 - 6, 2, 7, stalkCol);
+    px(ctx, px0 + 1, py0 - 5, 2, 6, stalkCol);
+    px(ctx, px0 - 3 + lean, py0 - 10, 4, 5, OL);
+    px(ctx, px0 - 2 + lean, py0 - 9, 2, 3, earCol);
+    px(ctx, px0 - 2 + lean, py0 - 9, 1, 2, earHi);
+    px(ctx, px0 + lean, py0 - 9, 4, 5, OL);
+    px(ctx, px0 + 1 + lean, py0 - 8, 2, 3, earCol);
   } else if (cropId === 'straw') {
-    // Scalloped green berry bush with white blossoms (stage 3) or plump red berries (stage 4)!
-    px(ctx, px0 - 5, py0 - 6, 11, 7, OL);
-    px(ctx, px0 - 4, py0 - 5, 9, 5, '#2c6b34');
-    px(ctx, px0 - 3, py0 - 6, 7, 3, '#55a64e');
+    const bushDk = mood === 'fungus' ? '#534563' : bad ? '#6e7339' : '#2c6b34';
+    const bushHi = mood === 'fungus' ? '#7d6b91' : bad ? '#989c54' : '#55a64e';
+    px(ctx, px0 - 5 + (bad ? 1 : 0), py0 - 5, 11, 6, OL);
+    px(ctx, px0 - 4 + (bad ? 1 : 0), py0 - 4, 9, 4, bushDk);
+    px(ctx, px0 - 3 + (bad ? 1 : 0), py0 - 5, 7, 2, bushHi);
     if (full) {
-      px(ctx, px0 - 3, py0 - 3, 3, 3, '#e6392f');
-      px(ctx, px0 - 3, py0 - 3, 1, 1, '#ff9e94');
-      px(ctx, px0 + 1, py0 - 2, 3, 3, '#d62828');
-      px(ctx, px0 + 1, py0 - 2, 1, 1, '#ff9e94');
+      const bCol = bad ? '#b85d48' : '#e6392f';
+      px(ctx, px0 - 3, py0 - 2, 3, 3, bCol);
+      px(ctx, px0 + 1, py0 - 1, 3, 3, bCol);
     } else {
-      px(ctx, px0 - 3, py0 - 4, 2, 2, '#ffffff');
-      px(ctx, px0 + 2, py0 - 3, 2, 2, '#fff3b0');
+      px(ctx, px0 - 3, py0 - 3, 2, 2, '#ffffff');
+      px(ctx, px0 + 2, py0 - 2, 2, 2, '#fff3b0');
     }
   } else if (cropId === 'grape') {
-    // Climbing vine on wooden stake + hanging purple grape cluster!
-    px(ctx, px0 - 1, py0 - 9, 2, 10, '#5a3e2e');
-    px(ctx, px0 - 4 + sway, py0 - 10, 9, 6, OL);
-    px(ctx, px0 - 3 + sway, py0 - 9, 7, 4, '#3c8544');
-    px(ctx, px0 - 2 + sway, py0 - 10, 4, 2, '#6ec067');
+    const vDk = mood === 'fungus' ? '#5c4d6e' : bad ? '#787d42' : '#3c8544';
+    const vHi = mood === 'fungus' ? '#87749e' : bad ? '#a1a35d' : '#6ec067';
+    px(ctx, px0 - 1, py0 - 8, 2, 9, '#5a3e2e');
+    px(ctx, px0 - 4 + lean, py0 - 9, 9, 6, OL);
+    px(ctx, px0 - 3 + lean, py0 - 8, 7, 4, vDk);
+    px(ctx, px0 - 2 + lean, py0 - 9, 4, 2, vHi);
     if (full) {
-      px(ctx, px0 - 2 + sway, py0 - 5, 5, 5, OL);
-      px(ctx, px0 - 1 + sway, py0 - 4, 3, 3, '#7a49a5');
-      px(ctx, px0 - 1 + sway, py0 - 4, 1, 1, '#c79ef2');
+      px(ctx, px0 - 2 + lean, py0 - 4, 5, 5, OL);
+      px(ctx, px0 - 1 + lean, py0 - 3, 3, 3, bad ? '#6a5678' : '#7a49a5');
     } else {
-      px(ctx, px0 - 1 + sway, py0 - 4, 3, 3, '#84bd68');
+      px(ctx, px0 - 1 + lean, py0 - 3, 3, 3, vHi);
     }
   } else {
-    // Alpine Saffron: emerald grass blades + royal lilac crocus chalice + vivid crimson stigmas!
-    px(ctx, px0 - 3, py0 - 6, 2, 7, '#2d6a3e');
-    px(ctx, px0 + 2, py0 - 6, 2, 7, '#3c8a4e');
-    px(ctx, px0 - 4 + sway, py0 - 10, 9, 6, OL);
-    px(ctx, px0 - 3 + sway, py0 - 9, 7, 4, full ? '#8e5ce6' : '#6c4ca3');
-    px(ctx, px0 - 2 + sway, py0 - 9, 3, 2, '#cbb2ff');
+    const bladeCol = bad ? '#757a44' : '#3c8a4e';
+    px(ctx, px0 - 3, py0 - 5, 2, 6, bladeCol);
+    px(ctx, px0 + 2, py0 - 5, 2, 6, bladeCol);
+    px(ctx, px0 - 4 + lean, py0 - 9, 9, 6, OL);
+    px(ctx, px0 - 3 + lean, py0 - 8, 7, 4, bad ? '#78668f' : (full ? '#8e5ce6' : '#6c4ca3'));
+    px(ctx, px0 - 2 + lean, py0 - 8, 3, 2, '#cbb2ff');
     if (full) {
-      px(ctx, px0 - 1 + sway, py0 - 11, 1, 3, '#ff2a2a');
-      px(ctx, px0 + 1 + sway, py0 - 11, 1, 3, '#ff5938');
+      px(ctx, px0 - 1 + lean, py0 - 10, 1, 3, '#ff2a2a');
+      px(ctx, px0 + 1 + lean, py0 - 10, 1, 3, '#ff5938');
     }
   }
 }

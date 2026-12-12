@@ -39,8 +39,9 @@ import {
   makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
 import {
-  fieldUVToNorm, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx, drawNeighborReaction,
+  fieldUVToNorm, tractorSeedPose, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx, drawNeighborReaction,
 } from '../js/farm/art.js';
+import { healthFromStress } from '../js/farm/game.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
   registerAccount, loginAccount, syncAccount, fetchRanking,
@@ -1420,6 +1421,22 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   }
   assert.equal(typeof fullOverspray.truth, 'function', 'evaluateSoilPlan returns truth function for per-plant overspray detection');
   assert.ok(fullOverspray.wasteFrac > 0.4 && preciseFence.wasteFrac < 0.06, 'overspray wasteFrac distinguishes flooding healthy soil from precision boundary');
+
+  // 9. Diminishing-loss health curve (fast initial drop, then slower and slower) & 4-row tractor seeding pose
+  assert.equal(healthFromStress(0), 1);
+  const d1 = (1 - healthFromStress(0.2)) / 0.2;
+  const d2 = (healthFromStress(0.2) - healthFromStress(0.8)) / 0.6;
+  const d3 = (healthFromStress(0.8) - healthFromStress(2.0)) / 1.2;
+  const d4 = (healthFromStress(2.0) - healthFromStress(4.5)) / 2.5;
+  assert.ok(d1 > d2 && d2 > d3 && d3 > d4, `first few % drop fastest, then slow down (${d1.toFixed(2)} > ${d2.toFixed(2)} > ${d3.toFixed(2)} > ${d4.toFixed(2)})`);
+  assert.ok(healthFromStress(10) >= 0.32, 'health cushions smoothly above 32%');
+
+  const pRow0 = tractorSeedPose(0.88);
+  const pRow1 = tractorSeedPose(0.62);
+  const pRow2 = tractorSeedPose(0.38);
+  const pRow3 = tractorSeedPose(0.12);
+  assert.deepEqual([pRow0.row, pRow1.row, pRow2.row, pRow3.row], [0, 1, 2, 3], 'tractor passes through all 4 rows');
+  assert.deepEqual([pRow0.dir, pRow1.dir, pRow2.dir, pRow3.dir], [1, -1, 1, -1], 'tractor alternates direction across rows');
 });
 
 await Promise.all(pending);
