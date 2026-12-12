@@ -30,12 +30,13 @@ import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS } from '../js/valley.js';
 import {
   CROPS, FIELD_COSTS, MAX_FIELDS, BIRD_TYPES, UPGRADE_TRACKS, CONSULTING_EMAILS,
+  SOIL_PROBE_SPECS, canUnlockAdditionalFields,
   bestDefenseForBird, fieldAutomationScore, seasonDurationSec, evaluateHarvestTree,
   defaultFarm, sanitizeFarm,
 } from '../js/farm/data.js';
 import {
   makeWinterCurves, scoreWinterCurve, buildBirdPhotoPool, evaluateBirdDataset,
-  makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan,
+  makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
@@ -1336,6 +1337,23 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   const preciseFence = evaluateSoilPlan(truth, [{ type: 'line', x1: 0.45, y1: 0.1, x2: 0.45, y2: 0.9 }], false, 1);
   assert.ok(preciseFence.coverage >= 0.9, 'precise line covers dry half');
   assert.ok(preciseFence.cost < fullOverspray.cost, `precision costs less (${preciseFence.cost} < ${fullOverspray.cost})`);
+
+  // Timed Soil Sensors speed up dramatically with upgrades up to nearly instantaneous!
+  assert.equal(SOIL_PROBE_SPECS.length, 3);
+  assert.ok(SOIL_PROBE_SPECS[0].readMs >= 2000, 'base soil sensor takes a few seconds');
+  assert.ok(SOIL_PROBE_SPECS[1].readMs < SOIL_PROBE_SPECS[0].readMs, 'upgraded sensor reads faster');
+  assert.ok(SOIL_PROBE_SPECS[2].readMs <= 200, 'max soil sensor is nearly instantaneous');
+
+  // Orchard-style instantaneous edge-to-edge line clipping
+  const clipped = clipLineToBox(80, 40, 120, 90, 280, 175);
+  assert.ok(clipped && (clipped.ax === 0 || clipped.ay === 0 || clipped.ax === 280 || clipped.ay === 175), 'line extends to first plot edge');
+  assert.ok(clipped && (clipped.bx === 0 || clipped.by === 0 || clipped.bx === 280 || clipped.by === 175), 'line extends to opposite plot edge');
+
+  // Second field unlockable only after completing at least 1 whole season!
+  const freshFarm = defaultFarm();
+  assert.equal(canUnlockAdditionalFields(freshFarm), false, 'second field locked before completing 1st season');
+  freshFarm.totalHarvests = 1;
+  assert.equal(canUnlockAdditionalFields(freshFarm), true, 'second field unlocks after completing 1 whole season');
 
   // 6. Automation speeds up season & sanitizeFarm preserves existing accounts
   const manualFarm = defaultFarm();

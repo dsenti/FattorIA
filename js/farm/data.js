@@ -246,9 +246,9 @@ export const UPGRADE_TRACKS = [
     cat: 'machines',
     name: 'Semina', nameEn: 'Seeding',
     tiers: [
-      { cost: 0, name: 'Semina a mano', nameEn: 'Manual Seeding', desc: 'Tocca il campo per seminare a mano.', descEn: 'Tap the field to sow seeds by hand.' },
-      { cost: 90, name: 'Trattore seminatore', nameEn: 'Seeder Tractor', desc: '1 clic invia il trattore a seminare velocemente.', descEn: '1 tap sends the tractor to sow quickly.' },
-      { cost: 320, name: 'Robot seminatore IA', nameEn: 'Auto-Seeder Robot', desc: 'Semina da solo all\'istante a inizio stagione (+velocità)!', descEn: 'Automatically sows at season start (+season speed)!' },
+      { cost: 0, name: 'Semina pianta per pianta', nameEn: 'Plant-by-Plant Hand Sowing', desc: '16 clic a mano pianta per pianta ad ogni stagione.', descEn: '16 manual taps plant-by-plant every season.' },
+      { cost: 90, name: 'Trattore seminatore', nameEn: 'Seeder Tractor', desc: '1 solo clic invia il trattore a seminare tutte le 16 piante!', descEn: '1 tap sends the tractor to sow all 16 plants quickly!' },
+      { cost: 320, name: 'Robot seminatore IA', nameEn: 'Auto-Seeder Robot', desc: 'Semina da solo all\'istante a inizio stagione (+velocità)!', descEn: 'Automatically sows all plants at season start (+season speed)!' },
     ],
   },
   {
@@ -256,7 +256,7 @@ export const UPGRADE_TRACKS = [
     cat: 'birds',
     name: 'Fotocamera e Modello IA', nameEn: 'Bird Camera & AI',
     tiers: [
-      { cost: 0, name: 'Nessuna fotocamera', nameEn: 'No Camera', desc: 'Scaccia gli uccelli a mano toccandoli sul campo.', descEn: 'Shoo birds manually by tapping them on the field.' },
+      { cost: 0, name: 'Nessuna fotocamera', nameEn: 'No Camera', desc: 'Tocca gli uccelli: il contadino corre a cacciarli a mano.', descEn: 'Tap birds: the farmer runs over to shoo them away by hand.' },
       { cost: 65, name: 'Fotocamera da campo', nameEn: 'Field Camera', desc: 'Scatta foto agli uccelli (cielo e terra) per raccogliere dati.', descEn: 'Snap bird photos (sky & earth) to collect training data.' },
       { cost: 160, name: 'Rilevatore IA uccelli', nameEn: 'AI Bird Detector', desc: 'Sblocca l\'addestramento train/test: attiva le difese da solo!', descEn: 'Unlocks train/test dataset curation: triggers defenses automatically!' },
     ],
@@ -266,7 +266,7 @@ export const UPGRADE_TRACKS = [
     cat: 'birds',
     name: 'Difese anti-uccelli', nameEn: 'Bird Defenses',
     tiers: [
-      { cost: 0, name: 'Solo mani', nameEn: 'Bare Hands', desc: 'Nessun dispositivo installato sul campo.', descEn: 'No deterrent hardware installed yet.' },
+      { cost: 0, name: 'Contadino a piedi', nameEn: 'Farmer on Foot', desc: 'Nessuna macchina: devi toccare ogni uccello a mano.', descEn: 'No device installed: you must tap birds manually.' },
       { cost: 75, name: 'Spaventapasseri a molla', nameEn: 'Pop-up Scarecrow', desc: 'Salta fuori e scaccia i corvi comuni.', descEn: 'Pops up and scares common crows.' },
       { cost: 180, name: 'Altoparlante sonoro', nameEn: 'Sonic Loudspeaker', desc: 'Onde sonore: scaccia anche uccelli con occhiali (non cuffie!).', descEn: 'Sound waves: scares sunglasses birds too (not earmuffs!).' },
       { cost: 360, name: 'Torretta laser verde', nameEn: 'Green Laser Turret', desc: 'Raggio laser: scaccia anche uccelli con cuffie (non occhiali!).', descEn: 'Laser beam: scares earmuff birds too (not sunglasses!).' },
@@ -276,19 +276,19 @@ export const UPGRADE_TRACKS = [
   {
     id: 'fungicide',
     cat: 'fungus',
-    name: 'Spettro fungicidi', nameEn: 'Fungicide Spectrum',
+    name: 'Fungicidi (Ambra / Viola / Smeraldo)', nameEn: 'Fungicides (Amber / Violet / Emerald)',
     tiers: [
-      { cost: 0, name: 'Dose base (1 ceppo)', nameEn: 'Basic Dose (1 strain)', desc: 'Raggio piccolo, efficace sul ceppo ambra.', descEn: 'Small spray radius, treats amber mold.' },
-      { cost: 140, name: 'Doppio fungicida', nameEn: 'Dual Fungicide', desc: '2 dosi mirate (ambra + viola) con raggio più ampio.', descEn: '2 targeted doses (amber + violet) with wider radius.' },
-      { cost: 360, name: 'Triplo fungicida', nameEn: 'Triple Fungicide', desc: '3 dosi ad alta efficacia per tutti i ceppi fungini.', descEn: '3 high-potency doses covering all fungal strains.' },
+      { cost: 0, name: 'Fungicida Ambra', nameEn: 'Amber Fungicide', desc: 'Elimina solo il fungo Ambra (1 dose, raggio base).', descEn: 'Cures Amber fungus only (1 dose, base spray radius).' },
+      { cost: 140, name: 'Fungicida Viola (+Ambra)', nameEn: 'Violet Fungicide (+Amber)', desc: 'Sblocca il fungicida Viola per Fragole e Uva + raggio ampio!', descEn: 'Unlocks Violet fungicide for Strawberries & Grapes + wider spray!' },
+      { cost: 360, name: 'Fungicida Smeraldo (Tutti e 3)', nameEn: 'Emerald Fungicide (All 3)', desc: 'Sblocca tutti e 3 i fungicidi (Ambra + Viola + Smeraldo) per lo Zafferano!', descEn: 'Unlocks all 3 fungicides (Amber + Violet + Emerald) for Saffron!' },
     ],
   },
   {
     id: 'fungusLab',
     cat: 'fungus',
-    name: 'Laboratorio funghi', nameEn: 'Fungus Lab & Rover',
+    name: 'Laboratorio funghi e Robot', nameEn: 'Fungus Lab & Rover',
     tiers: [
-      { cost: 0, name: ' Vetrino rumoroso', nameEn: 'Noisy Slide Kit', desc: '3 misure con rumore alto nel grafico dei cluster.', descEn: '3 noisy measurements in the spore clustering plot.' },
+      { cost: 0, name: 'Vetrino rumoroso', nameEn: 'Noisy Slide Kit', desc: '3 misure con rumore alto nel grafico dei cluster.', descEn: '3 noisy measurements in the spore clustering plot.' },
       { cost: 150, name: 'Spettrometro preciso', nameEn: 'Precision Spectrometer', desc: 'Sblocca 4 assi puliti con pochissimo rumore!', descEn: 'Unlocks 4 crisp axes with very low measurement noise!' },
       { cost: 780, name: 'Robot fungicida IA', nameEn: 'Auto-Fungicide Rover', desc: 'Analizza i cluster e spruzza il fungicida giusto in automatico!', descEn: 'Automatically clusters spores & sprays outbreaks without clicking!' },
     ],
@@ -296,11 +296,11 @@ export const UPGRADE_TRACKS = [
   {
     id: 'soilProbe',
     cat: 'soil',
-    name: 'Sonda del suolo', nameEn: 'Soil Probe',
+    name: 'Sensori del suolo', nameEn: 'Soil Sensors',
     tiers: [
-      { cost: 0, name: 'Carotatore piccolo', nameEn: 'Small Hand Corer', desc: '6 campioni stretti con un po\' di rumore.', descEn: '6 small-radius soil samples with slight noise.' },
-      { cost: 130, name: 'Sonda radar ampia', nameEn: 'Wide Radar Probe', desc: '9 campioni puliti che svelano un\'area molto più grande!', descEn: '9 clean samples revealing a much wider soil area!' },
-      { cost: 420, name: 'Rete sensori suolo', nameEn: 'Live Soil Sensor Grid', desc: '13 campioni ultra-ampi + mappa quasi trasparente!', descEn: '13 wide samples + ultra-clear underground scan!' },
+      { cost: 0, name: 'Sensore a picchetto', nameEn: 'Basic Stake Sensor', desc: '6 sensori: la misura impiega qualche secondo (~2.8s).', descEn: '6 soil sensors: each reading takes a few seconds (~2.8s).' },
+      { cost: 130, name: 'Sensore digitale rapido', nameEn: 'Fast Digital Sensor', desc: '9 sensori più ampi con misura molto più veloce (~1.0s)!', descEn: '9 wider-range sensors with much faster readings (~1.0s)!' },
+      { cost: 420, name: 'Multi-sensore istantaneo', nameEn: 'Instant Multi-Sensor', desc: '13 sensori ad ampio raggio con lettura quasi istantanea!', descEn: '13 wide-radius sensors with nearly instantaneous readings!' },
     ],
   },
   {
@@ -335,6 +335,19 @@ export const UPGRADE_TRACKS = [
 ];
 
 export const TRACK_BY_ID = Object.fromEntries(UPGRADE_TRACKS.map((t) => [t.id, t]));
+
+// Soil sensor specs per soilProbe upgrade tier (0..2):
+// Lv 0 takes ~2.8s to produce a reading; Lv 1 takes ~1.0s; Lv 2 is nearly instantaneous (0.14s)!
+export const SOIL_PROBE_SPECS = [
+  { count: 6, radius: 0.08, readMs: 2800 },
+  { count: 9, radius: 0.125, readMs: 1000 },
+  { count: 13, radius: 0.17, readMs: 140 },
+];
+
+// Additional fields (Field #2..4) can only be purchased after completing at least 1 whole season!
+export function canUnlockAdditionalFields(farm) {
+  return (farm?.totalHarvests || 0) >= 1;
+}
 
 // ------------------------------------------------------------------ Automation & Speed Math
 export function fieldAutomationScore(field) {

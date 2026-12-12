@@ -9,10 +9,12 @@ import { fitRegTree } from '../forest/capacity.js';
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { tr, isEn } from '../i18n.js';
 import {
-  CROP_BY_ID, BIRD_TYPES, evaluateHarvestTree, cropTitle,
+  CROP_BY_ID, BIRD_TYPES, SOIL_PROBE_SPECS, evaluateHarvestTree, cropTitle,
 } from './data.js';
 import {
   drawWinterOffice, drawNeighborReaction, drawBirdPhotoCard,
+  drawSoilBackdropPx, drawSoilCellPx, drawSoilSensorPx,
+  drawCropHarvestItemPx, drawHarvestTruckPx,
 } from './art.js';
 
 function rng(seed) {
@@ -399,7 +401,7 @@ export function evaluateFungusSpray(sample, ax, ay, drops, fungicideLv) {
   return { killed, total: sample.pts.length, killRate, radius };
 }
 
-export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, onClose }) {
+export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, onOpenShop, onClose }) {
   const labLv = field.upgrades.fungusLab;
   const fungLv = field.upgrades.fungicide;
   const sample = makeFungusSample(outbreak.strains, labLv, outbreak.seed || 7);
@@ -424,7 +426,6 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
     ctx.strokeStyle = '#4f4363'; ctx.lineWidth = 1.2;
     ctx.strokeRect(pad, pad, pw, ph);
 
-    // Fungicide spray circles
     for (const d of drops) {
       ctx.fillStyle = `${STRAIN_COLORS[d.strain]}33`;
       ctx.strokeStyle = STRAIN_COLORS[d.strain];
@@ -432,7 +433,6 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
       ctx.beginPath(); ctx.arc(sx(d.x), sy(d.y), radPx, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // Colored fungal spores
     for (const p of sample.pts) {
       ctx.fillStyle = STRAIN_COLORS[p.strain];
       ctx.strokeStyle = '#120e1a'; ctx.lineWidth = 1;
@@ -442,19 +442,23 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
 
   const render = () => {
     const missingFung = outbreak.strains > maxDoses;
+    const neededName = outbreak.strains >= 3
+      ? tr('Fungicida Smeraldo', 'Emerald Fungicide')
+      : tr('Fungicida Viola', 'Violet Fungicide');
     const axisRow = (which, cur) =>
       `<div class="rl-row"><span class="rl-lbl">${tr('Asse', 'Axis')} ${which.toUpperCase()}</span><div class="rl-pills">` +
       availAxes.map((a) => `<button class="btn rl-pill${cur === a.id ? ' on' : ''}" data-fax="${which}" data-id="${a.id}">${isEn() ? a.labelEn : a.label}</button>`).join('') +
       '</div></div>';
 
-    const doseRow = maxDoses > 1
-      ? `<div class="rl-row"><span class="rl-lbl">${tr('Fungicida', 'Fungicide')}</span><div class="rl-pills">` +
-        Array.from({ length: maxDoses }, (_, s) => {
-          const placed = drops.some((d) => d.strain === s);
-          return `<button class="btn rl-pill${activeStrain === s ? ' on' : ''}" data-strain="${s}" style="border-bottom:3px solid ${STRAIN_COLORS[s]}">${isEn() ? STRAIN_NAMES[s].en : STRAIN_NAMES[s].it}${placed ? ' ✓' : ''}</button>`;
-        }).join('') +
-        '</div></div>'
-      : '';
+    const doseRow = `<div class="rl-row"><span class="rl-lbl">${tr('Fungicida', 'Fungicide')}</span><div class="rl-pills">` +
+      Array.from({ length: maxDoses }, (_, s) => {
+        const placed = drops.some((d) => d.strain === s);
+        return `<button class="btn rl-pill${activeStrain === s ? ' on' : ''}" data-strain="${s}" style="border-bottom:3px solid ${STRAIN_COLORS[s]}">${isEn() ? STRAIN_NAMES[s].en : STRAIN_NAMES[s].it}${placed ? ' ✓' : ''}</button>`;
+      }).join('') +
+      (missingFung && onOpenShop
+        ? `<button class="btn primary rl-pill" id="flm-buy-fung">+ ${tr('Compra', 'Buy')} ${neededName}</button>`
+        : '') +
+      '</div></div>';
 
     overlay.innerHTML =
       '<div class="fm-card">' +
@@ -463,7 +467,7 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
           `<button class="btn rl-mini" id="flm-close">${tr('Chiudi', 'Close')}</button>` +
         '</div>' +
         `<div class="fm-hint">${tr('Scegli gli assi X e Y che separano i cluster colorati del fungo, poi tocca il grafico per piazzare il fungicida del colore giusto!', 'Select X & Y axes that separate the colored spore clusters, then tap the plot to drop the matching fungicide!')}</div>` +
-        (missingFung ? `<div class="fm-note warn">${tr('Attenzione: questo fungo ha più ceppi colorati del tuo fungicida attuale! Potenzia "Spettro fungicidi" nel negozio per eliminarli tutti.', 'Warning: this outbreak has more colored strains than your current Fungicide tier covers! Upgrade Fungicide Spectrum in the shop.')}</div>` : '') +
+        (missingFung ? `<div class="fm-note warn">${tr(`Questo fungo ha ceppi extra! Compra "${neededName}" direttamente nel Negozio per eliminarli tutti.`, `This outbreak has extra fungal strains! Buy "${neededName}" in the Shop to cure them all.`)}</div>` : '') +
         '<canvas class="fm-plot-can" id="flm-can" width="280" height="175"></canvas>' +
         `<div class="fm-controls-box">${axisRow('x', ax)}${axisRow('y', ay)}${doseRow}</div>` +
         (sprayed ? `<div class="fm-note ${sprayed.killRate >= 0.72 ? 'ok' : 'warn'}"><b>${tr('Spore eliminate:', 'Spores neutralized:')} ${Math.round(sprayed.killRate * 100)}%</b></div>` : '') +
@@ -501,6 +505,10 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
       activeStrain = Number(b.dataset.strain);
       render();
     }));
+    overlay.querySelector('#flm-buy-fung')?.addEventListener('click', () => {
+      overlay.hidden = true;
+      onOpenShop?.('fungicide');
+    });
     overlay.querySelector('#flm-spray')?.addEventListener('click', () => {
       sprayed = evaluateFungusSpray(sample, ax, ay, drops, fungLv);
       onSprayed(sprayed.killRate);
@@ -512,7 +520,31 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
   render();
 }
 
-// ================================================================== 4. CLOUDY SOIL SAMPLING (Dryness & Nutrients)
+// ================================================================== 4. CLOUDY SOIL SAMPLING (Physical Timed Sensors + Instantaneous Orchard Lines!)
+export function clipLineToBox(x1, y1, x2, y2, w, h) {
+  const dx = x2 - x1, dy = y2 - y1;
+  if (Math.hypot(dx, dy) < 1e-4) return null;
+  const pts = [];
+  if (Math.abs(dx) > 1e-6) {
+    for (const bx of [0, w]) {
+      const t = (bx - x1) / dx;
+      const y = y1 + t * dy;
+      if (y >= -0.5 && y <= h + 0.5) pts.push([bx, clamp(y, 0, h), t]);
+    }
+  }
+  if (Math.abs(dy) > 1e-6) {
+    for (const by of [0, h]) {
+      const t = (by - y1) / dy;
+      const x = x1 + t * dx;
+      if (x >= -0.5 && x <= w + 0.5) pts.push([clamp(x, 0, w), by, t]);
+    }
+  }
+  if (pts.length < 2) return null;
+  pts.sort((a, b) => a[2] - b[2]);
+  const first = pts[0], last = pts[pts.length - 1];
+  return { ax: first[0], ay: first[1], bx: last[0], by: last[1] };
+}
+
 export function makeSoilTruth(complexity = 1, seed = 1) {
   const r = rng(seed * 7331 + 19);
   if (complexity <= 1) {
@@ -533,7 +565,6 @@ export function makeSoilTruth(complexity = 1, seed = 1) {
       return flip ? !val : val;
     };
   }
-  // Circular pocket or corner quadrant on advanced crops (motivates Circle Irrigation/Fertilizer upgrade!)
   const cx = 0.35 + r() * 0.3, cy = 0.35 + r() * 0.3, rad = 0.27;
   return (u, v) => Math.hypot(u - cx, v - cy) <= rad;
 }
@@ -570,215 +601,345 @@ export function evaluateSoilPlan(truth, shapes, invert, sysLv) {
   }
   const coverage = needTotal ? healed / needTotal : 1;
   const wasteFrac = totalCells ? wasted / totalCells : 0;
-  // Precision saves money! Overspraying the whole field costs 14 coins; tight boundary costs only 2-4 coins!
   const discount = sysLv >= 1 ? 0.6 : 1.0;
   const cost = Math.max(2, Math.round((2 + wasteFrac * 18) * discount));
   return { coverage, wasteFrac, cost, inRegion };
 }
 
-export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, onApplied, onClose }) {
+export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, onApplied, onOpenShop, onClose }) {
   const isWater = kind === 'dry';
-  const probeLv = field.upgrades.soilProbe;
+  const probeLv = field.upgrades.soilProbe || 0;
   const sysLv = isWater ? field.upgrades.irrigation : field.upgrades.fertilizer;
   const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
   const truth = makeSoilTruth(crop.soilComplexity, seed || 11);
 
-  const maxSamples = 6 + probeLv * 3;
-  const revealRad = 0.065 + probeLv * 0.045;
+  const spec = SOIL_PROBE_SPECS[Math.min(SOIL_PROBE_SPECS.length - 1, Math.max(0, probeLv))];
+  const maxSamples = spec.count;
+  const revealRad = spec.radius;
+  const readMs = spec.readMs; // ~2800ms at Lv 0 -> ~1000ms at Lv 1 -> ~140ms (nearly instant!) at Lv 2
   const maxLines = sysLv >= 1 ? 2 : 1;
   const allowCircle = sysLv >= 1;
 
-  const samples = []; // { u, v }
+  const samples = []; // { u, v, placedAt, readMs }
   const shapes = [];  // { type:'line', x1,y1,x2,y2 } | { type:'circle', cx,cy,r }
   let tool = 'sample'; // 'sample' | 'line' | 'circle'
   let invert = false;
-  let dragStart = null;
+  let liveDrag = null; // Instantaneous Orchard-style live drag preview!
   let applied = null;
+  let raf = 0;
 
-  const needCol = isWater ? '#d4a359' : '#c9c255';
-  const okCol = isWater ? '#3d8b6e' : '#4a9c52';
-  const tintCol = isWater ? 'rgba(58, 172, 232, 0.28)' : 'rgba(154, 214, 58, 0.28)';
+  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+  const tintCol = isWater ? 'rgba(66, 188, 245, 0.28)' : 'rgba(164, 224, 68, 0.28)';
+  const pipeCol = isWater ? '#7ce8ff' : '#c8f560';
 
-  const drawSoil = (cv) => {
+  const makeLiveShape = (d) => {
+    if (!d || Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 0.02) return null;
+    if (d.type === 'circle') {
+      return { type: 'circle', cx: d.x1, cy: d.y1, r: clamp(Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0.07, 0.48) };
+    }
+    return { type: 'line', x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 };
+  };
+
+  const getActiveShapes = () => {
+    const dragShape = makeLiveShape(liveDrag);
+    if (!dragShape) return shapes;
+    if (dragShape.type === 'circle') {
+      return [...shapes.filter((s) => s.type !== 'circle'), dragShape];
+    }
+    if (maxLines === 1) {
+      return [...shapes.filter((s) => s.type !== 'line'), dragShape];
+    }
+    const lines = shapes.filter((s) => s.type === 'line');
+    const base = lines.length >= maxLines
+      ? shapes.filter((s, idx) => idx !== shapes.findIndex((x) => x.type === 'line'))
+      : shapes;
+    return [...base, dragShape];
+  };
+
+  const drawSoil = (now = performance.now()) => {
+    const cv = overlay.querySelector('#sm-can');
     if (!cv) return;
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
-    // Underground soil fog background
-    ctx.fillStyle = '#5c4636'; ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = false;
 
-    // If applied, reveal full underground ground-truth map; otherwise reveal circular probe windows!
-    if (applied) {
-      const cw = W / 20, ch = H / 20;
-      for (let iy = 0; iy < 20; iy++) {
-        for (let ix = 0; ix < 20; ix++) {
-          const u = (ix + 0.5) / 20, v = (iy + 0.5) / 20;
-          ctx.fillStyle = truth(u, v) ? needCol : okCol;
-          ctx.fillRect(ix * cw, iy * ch, cw + 0.5, ch + 0.5);
-        }
-      }
-    } else {
-      // Subtle soil cloud texture
-      ctx.fillStyle = '#6c5340';
-      for (let i = 0; i < 18; i++) {
-        ctx.fillRect((i * 47) % W, (i * 31) % H, 22, 10);
-      }
-      // Revealed circular probe windows (larger radius at higher Soil Probe upgrades!)
+    // 1. Pixel-art topsoil cover (or full revealed truth map after applying!)
+    drawSoilBackdropPx(ctx, W, H, truth, !!applied, isWater);
+
+    // 2. Revealed circular soil reading windows around sensors whose reading timer has completed!
+    if (!applied) {
       for (const s of samples) {
-        const cx = s.u * W, cy = s.v * H, rad = revealRad * Math.min(W, H);
+        const elapsed = now - s.placedAt;
+        if (elapsed < s.readMs) continue;
+        const pop = clamp((elapsed - s.readMs) / 180, 0.25, 1);
+        const cx = s.u * W, cy = s.v * H;
+        const rad = revealRad * Math.min(W, H) * pop;
         ctx.save();
-        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
-        const step = 6;
-        for (let py = Math.max(0, cy - rad); py < Math.min(H, cy + rad); py += step) {
-          for (let px0 = Math.max(0, cx - rad); px0 < Math.min(W, cx + rad); px0 += step) {
-            ctx.fillStyle = truth(px0 / W, py / H) ? needCol : okCol;
-            ctx.fillRect(px0, py, step + 0.5, step + 0.5);
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.clip();
+        const step = 4;
+        const x0 = Math.max(0, Math.floor((cx - rad) / step) * step);
+        const y0 = Math.max(0, Math.floor((cy - rad) / step) * step);
+        for (let py = y0; py < Math.min(H, cy + rad); py += step) {
+          for (let px0 = x0; px0 < Math.min(W, cx + rad); px0 += step) {
+            drawSoilCellPx(ctx, px0, py, step, truth((px0 + 2) / W, (py + 2) / H), isWater);
           }
         }
         ctx.restore();
-        ctx.strokeStyle = '#fbf7ef'; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#22313a';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#f5ca63';
+        ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
       }
     }
 
-    // Treated zone preview tint when shapes exist
-    if (shapes.length > 0) {
-      const ev = evaluateSoilPlan(truth, shapes, invert, sysLv);
-      const cw = W / 20, ch = H / 20;
+    // 3. Live shaded treatment zone tint (updates INSTANTANEOUSLY as you drag!)
+    const activeShapes = getActiveShapes();
+    if (activeShapes.length > 0) {
+      let previewInv = invert;
+      if (liveDrag && shapes.length === 0 && activeShapes.length === 1 && activeShapes[0].type === 'line') {
+        const evA = evaluateSoilPlan(truth, activeShapes, false, sysLv);
+        const evB = evaluateSoilPlan(truth, activeShapes, true, sysLv);
+        previewInv = evB.coverage - evB.wasteFrac > evA.coverage - evA.wasteFrac;
+      }
+      const ev = evaluateSoilPlan(truth, activeShapes, previewInv, sysLv);
+      const step = 8;
       ctx.fillStyle = tintCol;
-      for (let iy = 0; iy < 20; iy++) {
-        for (let ix = 0; ix < 20; ix++) {
-          if (ev.inRegion((ix + 0.5) / 20, (iy + 0.5) / 20)) {
-            ctx.fillRect(ix * cw, iy * ch, cw, ch);
+      for (let py = 0; py < H; py += step) {
+        for (let px0 = 0; px0 < W; px0 += step) {
+          if (ev.inRegion((px0 + 4) / W, (py + 4) / H)) {
+            ctx.fillRect(px0, py, step, step);
           }
         }
       }
     }
 
-    // Draw boundary lines & circles
-    ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2.6;
-    for (const sh of shapes) {
+    // 4. Physical IoT Soil Sensor stakes planted in the soil (with live progress bars while measuring!)
+    for (const s of samples) {
+      const prog = clamp((now - s.placedAt) / Math.max(1, s.readMs), 0, 1);
+      drawSoilSensorPx(ctx, s.u * W, s.v * H, prog, probeLv, now / 1000);
+    }
+
+    // 5. Orchard-style edge-to-edge clipped boundary pipes/fences with brass valve posts!
+    for (const sh of activeShapes) {
       if (sh.type === 'circle') {
-        ctx.beginPath(); ctx.arc(sh.cx * W, sh.cy * H, sh.r * Math.min(W, H), 0, Math.PI * 2); ctx.stroke();
-      } else {
-        // Extend line edge-to-edge!
-        const dx = sh.x2 - sh.x1, dy = sh.y2 - sh.y1;
-        ctx.beginPath();
-        ctx.moveTo((sh.x1 - dx * 3) * W, (sh.y1 - dy * 3) * H);
-        ctx.lineTo((sh.x1 + dx * 3) * W, (sh.y1 + dy * 3) * H);
+        const rPx = sh.r * Math.min(W, H);
+        ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5.2;
+        ctx.beginPath(); ctx.arc(sh.cx * W, sh.cy * H, rPx, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = pipeCol; ctx.lineWidth = 2.4;
         ctx.stroke();
+      } else {
+        const seg = clipLineToBox(sh.x1 * W, sh.y1 * H, sh.x2 * W, sh.y2 * H, W, H);
+        if (!seg) continue;
+        ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5.4;
+        ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
+        ctx.strokeStyle = pipeCol; ctx.lineWidth = 2.5;
+        ctx.stroke();
+        const len = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
+        const posts = Math.max(2, Math.floor(len / 28));
+        for (let i = 1; i < posts; i++) {
+          const u = i / posts;
+          const vx = Math.round(seg.ax + (seg.bx - seg.ax) * u);
+          const vy = Math.round(seg.ay + (seg.by - seg.ay) * u);
+          ctx.fillStyle = '#22313a'; ctx.fillRect(vx - 3, vy - 3, 6, 6);
+          ctx.fillStyle = '#f5ca63'; ctx.fillRect(vx - 2, vy - 2, 4, 4);
+        }
       }
     }
   };
 
-  const render = () => {
-    const title = isWater
-      ? tr(`Campo #${fieldIdx + 1} · Irrigazione di precisione`, `Field #${fieldIdx + 1} · Precision Irrigation`)
-      : tr(`Campo #${fieldIdx + 1} · Concimazione di precisione`, `Field #${fieldIdx + 1} · Precision Fertilizer`);
-    const previewEv = shapes.length > 0 ? evaluateSoilPlan(truth, shapes, invert, sysLv) : null;
+  // Update buttons & note IN PLACE without replacing <canvas>, keeping drags & sensor timers 100% instantaneous!
+  const syncUI = () => {
+    const sampleBtn = overlay.querySelector('[data-stool="sample"]');
+    if (sampleBtn) {
+      sampleBtn.textContent = `${tr('Sensore', 'Sensor')} (${samples.length}/${maxSamples})`;
+    }
+    overlay.querySelectorAll('[data-stool]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.stool === tool);
+      b.disabled = !!applied;
+    });
+    const flipBtn = overlay.querySelector('#sm-flip');
+    const clearBtn = overlay.querySelector('#sm-clear');
+    const applyBtn = overlay.querySelector('#sm-apply');
+    const doneBtn = overlay.querySelector('#sm-done');
+    if (flipBtn) flipBtn.disabled = !!applied || shapes.length === 0;
+    if (clearBtn) clearBtn.disabled = !!applied || shapes.length === 0;
+    if (applyBtn) {
+      applyBtn.hidden = !!applied;
+      applyBtn.disabled = shapes.length === 0;
+    }
+    if (doneBtn) doneBtn.hidden = !applied;
 
-    overlay.innerHTML =
-      '<div class="fm-card">' +
-        '<div class="fm-card-head">' +
-          `<b>${title}</b>` +
+    const noteEl = overlay.querySelector('#sm-note');
+    if (noteEl) {
+      const activeShapes = getActiveShapes();
+      if (applied) {
+        noteEl.hidden = false;
+        noteEl.className = `fm-note ${applied.coverage >= 0.7 ? 'ok' : 'warn'}`;
+        noteEl.innerHTML = `<b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo precisione:', 'Precision cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}`;
+      } else if (activeShapes.length > 0) {
+        const previewEv = evaluateSoilPlan(truth, activeShapes, invert, sysLv);
+        noteEl.hidden = false;
+        noteEl.className = 'fm-note';
+        noteEl.innerHTML = `${tr('Costo stimato applicazione:', 'Estimated application cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}`;
+      } else {
+        const pending = samples.some((s) => performance.now() - s.placedAt < s.readMs);
+        if (pending && probeLv === 0) {
+          noteEl.hidden = false;
+          noteEl.className = 'fm-note';
+          noteEl.innerHTML = tr('Sensore in lettura (~2.8s)... Potenzia "Sensori del suolo" nel negozio per letture istantanee!', 'Sensor measuring (~2.8s)... Upgrade "Soil Sensors" in the shop for instant readings!');
+        } else {
+          noteEl.hidden = true;
+        }
+      }
+    }
+  };
+
+  const title = isWater
+    ? tr(`Campo #${fieldIdx + 1} · Irrigazione di precisione`, `Field #${fieldIdx + 1} · Precision Irrigation`)
+    : tr(`Campo #${fieldIdx + 1} · Concimazione di precisione`, `Field #${fieldIdx + 1} · Precision Fertilizer`);
+  const speedHint = probeLv === 0
+    ? tr('~3s/lettura', '~3s/read')
+    : probeLv === 1 ? tr('~1s/lettura', '~1s/read') : tr('istantaneo!', 'instant!');
+
+  overlay.innerHTML =
+    '<div class="fm-card">' +
+      '<div class="fm-card-head">' +
+        `<b>${title}</b>` +
+        '<div style="display:flex;gap:4px">' +
+          ((probeLv < 2 || sysLv < 2) && onOpenShop
+            ? `<button class="btn rl-mini" id="sm-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
+            : '') +
           `<button class="btn rl-mini" id="sm-close">${tr('Chiudi', 'Close')}</button>` +
         '</div>' +
-        `<div class="fm-hint">${isWater
-          ? tr('1. Tocca per prendere campioni del suolo (ocra = secco, verde = umido). 2. Trascina un confine per irrigare solo la zona secca (sprechi meno monete!).', '1. Tap to take soil samples (tan = dry, green = moist). 2. Drag a boundary to water only the dry zone (precision costs fewer coins!).')
-          : tr('1. Tocca per campionare i nutrienti (giallo = carente, verde = ricco). 2. Delimita solo la zona carente per risparmiare concime!', '1. Tap to sample nutrients (yellow = hungry, green = rich). 2. Fence off only the hungry zone to save fertilizer cost!')}</div>` +
-        '<div class="rl-pills" style="margin-bottom:4px">' +
-          `<button class="btn rl-pill${tool === 'sample' ? ' on' : ''}" data-stool="sample">${tr('Sonda', 'Probe')} (${samples.length}/${maxSamples})</button>` +
-          `<button class="btn rl-pill${tool === 'line' ? ' on' : ''}" data-stool="line">${tr('Linea', 'Line')} (${maxLines})</button>` +
-          (allowCircle ? `<button class="btn rl-pill${tool === 'circle' ? ' on' : ''}" data-stool="circle">${tr('Cerchio', 'Circle')}</button>` : '') +
-          `<button class="btn rl-pill" id="sm-flip" ${shapes.length ? '' : 'disabled'}>${tr('Inverti zona', 'Flip side')}</button>` +
-          `<button class="btn rl-pill" id="sm-clear" ${shapes.length ? '' : 'disabled'}>${tr('Reset', 'Reset')}</button>` +
-        '</div>' +
-        '<canvas class="fm-plot-can" id="sm-can" width="280" height="175"></canvas>' +
-        (applied
-          ? `<div class="fm-note ${applied.coverage >= 0.7 ? 'ok' : 'warn'}"><b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo precisione:', 'Precision cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}</div>`
-          : previewEv
-            ? `<div class="fm-note">${tr('Costo stimato applicazione:', 'Estimated application cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}</div>`
-            : '') +
-        '<div class="fm-actions">' +
-          (!applied
-            ? `<button class="btn olive" id="sm-apply" ${shapes.length ? '' : 'disabled'}>${isWater ? tr('Irriga zona scelta', 'Irrigate selected zone') : tr('Concima zona scelta', 'Fertilize selected zone')}</button>`
-            : `<button class="btn primary" id="sm-done">${tr('Torna al campo', 'Back to field')}</button>`) +
-        '</div>' +
-      '</div>';
-    overlay.hidden = false;
+      '</div>' +
+      `<div class="fm-hint">${isWater
+        ? tr(`1. Tocca per piantare sensori nel suolo (${speedHint}; ocra = secco, scuro = umido). 2. Trascina una linea per irrigare solo la zona secca!`, `1. Tap to plant soil sensors (${speedHint}; tan = dry, dark = moist). 2. Drag a line to water only the dry zone!`)
+        : tr(`1. Tocca per piantare sensori dei nutrienti (${speedHint}; giallo = carente, verde = ricco). 2. Trascina un confine per concimare con precisione!`, `1. Tap to plant nutrient sensors (${speedHint}; yellow = hungry, green = rich). 2. Drag a boundary to fertilize precisely!`)}</div>` +
+      '<div class="rl-pills" style="margin-bottom:4px">' +
+        `<button class="btn rl-pill on" data-stool="sample">${tr('Sensore', 'Sensor')} (0/${maxSamples})</button>` +
+        `<button class="btn rl-pill" data-stool="line">${tr('Linea', 'Line')} (${maxLines})</button>` +
+        (allowCircle ? `<button class="btn rl-pill" data-stool="circle">${tr('Cerchio', 'Circle')}</button>` : '') +
+        `<button class="btn rl-pill" id="sm-flip" disabled>${tr('Inverti zona', 'Flip side')}</button>` +
+        `<button class="btn rl-pill" id="sm-clear" disabled>${tr('Reset', 'Reset')}</button>` +
+      '</div>' +
+      '<canvas class="fm-plot-can" id="sm-can" width="280" height="175"></canvas>' +
+      '<div class="fm-note" id="sm-note" hidden></div>' +
+      '<div class="fm-actions">' +
+        `<button class="btn olive" id="sm-apply" disabled>${isWater ? tr('Irriga zona scelta', 'Irrigate selected zone') : tr('Concima zona scelta', 'Fertilize selected zone')}</button>` +
+        `<button class="btn primary" id="sm-done" hidden>${tr('Torna al campo', 'Back to field')}</button>` +
+      '</div>' +
+    '</div>';
+  overlay.hidden = false;
 
-    const cv = overlay.querySelector('#sm-can');
-    drawSoil(cv);
-
-    const ptOf = (e) => {
-      const r = cv.getBoundingClientRect();
-      return {
-        u: clamp((e.clientX - r.left) / r.width, 0.02, 0.98),
-        v: clamp((e.clientY - r.top) / r.height, 0.02, 0.98),
-      };
+  const cv = overlay.querySelector('#sm-can');
+  const ptOf = (e) => {
+    const r = cv.getBoundingClientRect();
+    return {
+      u: clamp((e.clientX - r.left) / Math.max(1, r.width), 0.02, 0.98),
+      v: clamp((e.clientY - r.top) / Math.max(1, r.height), 0.02, 0.98),
     };
-
-    cv?.addEventListener('pointerdown', (e) => {
-      if (applied) return;
-      const p = ptOf(e);
-      if (tool === 'sample') {
-        if (samples.length < maxSamples) {
-          samples.push(p);
-          if (samples.length >= maxSamples) tool = allowCircle && crop.soilComplexity >= 3 ? 'circle' : 'line';
-          render();
-        }
-      } else {
-        dragStart = p;
-        cv.setPointerCapture?.(e.pointerId);
-      }
-    });
-    cv?.addEventListener('pointerup', (e) => {
-      if (!dragStart || applied) return;
-      const p = ptOf(e);
-      const d = Math.hypot(p.u - dragStart.u, p.v - dragStart.v);
-      if (d > 0.06) {
-        if (tool === 'circle') {
-          const existing = shapes.findIndex((s) => s.type === 'circle');
-          if (existing >= 0) shapes.splice(existing, 1);
-          shapes.push({ type: 'circle', cx: dragStart.u, cy: dragStart.v, r: clamp(d, 0.1, 0.46) });
-        } else {
-          const lineCount = shapes.filter((s) => s.type === 'line').length;
-          if (lineCount >= maxLines) {
-            const firstLine = shapes.findIndex((s) => s.type === 'line');
-            if (firstLine >= 0) shapes.splice(firstLine, 1);
-          }
-          shapes.push({ type: 'line', x1: dragStart.u, y1: dragStart.v, x2: p.u, y2: p.v });
-          // Auto-orient toward discovered dry/hungry probe samples on first line!
-          if (shapes.length === 1 && samples.length > 0) {
-            const evA = evaluateSoilPlan(truth, shapes, false, sysLv);
-            const evB = evaluateSoilPlan(truth, shapes, true, sysLv);
-            invert = evB.coverage - evB.wasteFrac > evA.coverage - evA.wasteFrac;
-          }
-        }
-        render();
-      }
-      dragStart = null;
-    });
-
-    overlay.querySelectorAll('[data-stool]').forEach((b) => b.addEventListener('click', () => {
-      tool = b.dataset.stool;
-      render();
-    }));
-    overlay.querySelector('#sm-flip')?.addEventListener('click', () => { invert = !invert; render(); });
-    overlay.querySelector('#sm-clear')?.addEventListener('click', () => { shapes.length = 0; render(); });
-    overlay.querySelector('#sm-apply')?.addEventListener('click', () => {
-      applied = evaluateSoilPlan(truth, shapes, invert, sysLv);
-      onApplied(applied);
-      render();
-    });
-    overlay.querySelector('#sm-done')?.addEventListener('click', () => { overlay.hidden = true; onClose(); });
-    overlay.querySelector('#sm-close')?.addEventListener('click', () => { overlay.hidden = true; onClose(); });
   };
-  render();
+
+  cv?.addEventListener('pointerdown', (e) => {
+    if (applied) return;
+    const p = ptOf(e);
+    if (tool === 'sample') {
+      if (samples.length < maxSamples) {
+        samples.push({ u: p.u, v: p.v, placedAt: performance.now(), readMs });
+        if (samples.length >= maxSamples) {
+          tool = allowCircle && crop.soilComplexity >= 3 ? 'circle' : 'line';
+        }
+        syncUI();
+        drawSoil();
+      } else {
+        tool = allowCircle && crop.soilComplexity >= 3 ? 'circle' : 'line';
+        syncUI();
+      }
+      return;
+    }
+    cv.setPointerCapture?.(e.pointerId);
+    liveDrag = { type: tool, x1: p.u, y1: p.v, x2: p.u, y2: p.v };
+    drawSoil();
+  });
+
+  cv?.addEventListener('pointermove', (e) => {
+    if (!liveDrag || applied) return;
+    const p = ptOf(e);
+    liveDrag.x2 = p.u;
+    liveDrag.y2 = p.v;
+    drawSoil();
+    syncUI();
+  });
+
+  const finishDrag = () => {
+    if (!liveDrag || applied) return;
+    const sh = makeLiveShape(liveDrag);
+    liveDrag = null;
+    if (sh) {
+      if (sh.type === 'circle') {
+        const existing = shapes.findIndex((s) => s.type === 'circle');
+        if (existing >= 0) shapes.splice(existing, 1);
+        shapes.push(sh);
+      } else {
+        const lineCount = shapes.filter((s) => s.type === 'line').length;
+        if (lineCount >= maxLines) {
+          const firstLine = shapes.findIndex((s) => s.type === 'line');
+          if (firstLine >= 0) shapes.splice(firstLine, 1);
+        }
+        shapes.push(sh);
+        if (shapes.length === 1) {
+          const evA = evaluateSoilPlan(truth, shapes, false, sysLv);
+          const evB = evaluateSoilPlan(truth, shapes, true, sysLv);
+          invert = evB.coverage - evB.wasteFrac > evA.coverage - evA.wasteFrac;
+        }
+      }
+    }
+    syncUI();
+    drawSoil();
+  };
+
+  cv?.addEventListener('pointerup', finishDrag);
+  cv?.addEventListener('pointercancel', () => { liveDrag = null; syncUI(); drawSoil(); });
+
+  overlay.querySelectorAll('[data-stool]').forEach((b) => b.addEventListener('click', () => {
+    tool = b.dataset.stool;
+    syncUI();
+  }));
+  overlay.querySelector('#sm-flip')?.addEventListener('click', () => { invert = !invert; syncUI(); drawSoil(); });
+  overlay.querySelector('#sm-clear')?.addEventListener('click', () => { shapes.length = 0; syncUI(); drawSoil(); });
+  overlay.querySelector('#sm-apply')?.addEventListener('click', () => {
+    if (!shapes.length || applied) return;
+    applied = evaluateSoilPlan(truth, shapes, invert, sysLv);
+    onApplied(applied);
+    syncUI();
+    drawSoil();
+  });
+  overlay.querySelector('#sm-upg')?.addEventListener('click', () => {
+    stop();
+    overlay.hidden = true;
+    onOpenShop?.(probeLv < 2 ? 'soilProbe' : (isWater ? 'irrigation' : 'fertilizer'));
+  });
+  overlay.querySelector('#sm-done')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
+  overlay.querySelector('#sm-close')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
+
+  syncUI();
+  drawSoil();
+  const loop = (now) => {
+    if (overlay.hidden || !overlay.contains(cv)) { raf = 0; return; }
+    drawSoil(now);
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  return stop;
 }
 
 // ================================================================== 5. NEIGHBOR CONSULTING EMAIL
 export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins, onAnswer, onClose }) {
-  let answered = null; // { ok, delta }
+  let answered = null; // { ok }
   let raf = 0;
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
 
@@ -818,7 +979,7 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
         choicesHTML +
         (answered
           ? `<div class="fm-note ${answered.ok ? 'ok' : 'warn'}">` +
-              `<b>${answered.ok ? tr(` Risposta esatta! +${rewardCoins} monete!`, `Spot on! +${rewardCoins} coins!`) : tr(`Oh no, vicino infuriato! -${penaltyCoins} monete!`, `Uh oh, furious neighbor! -${penaltyCoins} coins!`)}</b><br>${explain}` +
+              `<b>${answered.ok ? tr(`Risposta esatta! +${rewardCoins} monete!`, `Spot on! +${rewardCoins} coins!`) : tr(`Oh no, vicino infuriato! -${penaltyCoins} monete!`, `Uh oh, furious neighbor! -${penaltyCoins} coins!`)}</b><br>${explain}` +
             '</div>' +
             `<div class="fm-actions"><button class="btn primary" id="cm-done">${tr('Torna alla fattoria', 'Back to farm')}</button></div>`
           : '') +
@@ -853,102 +1014,432 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
   return stop;
 }
 
-// ================================================================== 6. HARVEST & PER-FIELD DECISION TREES
-export function openHarvestModal(overlay, { farm, fieldReports, onFinishHarvest }) {
-  // fieldReports: [{ fieldIdx, field, crop, rawCoins, autoSorted, board, testedEv }]
-  let activeTab = fieldReports.findIndex((r) => !r.autoSorted);
-  if (activeTab < 0) activeTab = 0;
+// ================================================================== 6. VISUAL LO SMISTAMENTO-STYLE PER-FIELD HARVEST DECISION TREE
+// Computes gate coordinates & truck slots for 1-, 2-, 3-, and 4-gate crop trees on a 320x252 canvas.
+// Matches Lo smistamento convention: NO (✗) branches LEFT, YES (✓) branches RIGHT!
+function computeVisualTreeLayout(crop, W = 320, H = 252) {
+  const tree = crop.tree;
+  const outs = tree.outputs;
+  const nOut = outs.length;
+  const padX = 12;
+  const slotW = (W - padX * 2) / nOut;
+  // Reverse outputs left-to-right so NO (reject/feed) lands naturally on the left and YES (prime/gold) on the right!
+  const orderedOuts = outs.slice().reverse();
+  const leafX = {};
+  const trucks = orderedOuts.map((o, i) => {
+    const cx = Math.round(padX + slotW * (i + 0.5));
+    leafX[o.id] = cx;
+    return { ...o, cx, x: Math.round(cx - Math.min(72, slotW - 4) / 2), y: H - 43, w: Math.round(Math.min(72, slotW - 4)), h: 26 };
+  });
 
-  const render = () => {
-    const cur = fieldReports[activeTab];
-    const tree = cur.crop.tree;
-    const ev = cur.autoSorted
-      ? { ready: true, acc: 1, mult: 1.5, right: tree.batch.length, total: tree.batch.length }
-      : evaluateHarvestTree(cur.crop, cur.board);
+  const nGates = tree.gates.length;
+  let gateCoords = [];
+  if (nGates === 1) {
+    gateCoords = [{ x: 160, y: 112 }];
+  } else if (nGates === 2) {
+    gateCoords = [
+      { x: 132, y: 98 },
+      { x: 206, y: 148 },
+    ];
+  } else if (nGates === 3) {
+    gateCoords = [
+      { x: 160, y: 95 },
+      { x: 236, y: 146 }, // gate 1 (YES from 0)
+      { x: 84, y: 146 },  // gate 2 (NO from 0)
+    ];
+  } else {
+    // 4 gates (Alpine Saffron: 0 -> NO:compost, YES:1; 1 -> NO:3, YES:2)
+    gateCoords = [
+      { x: 116, y: 86 },
+      { x: 196, y: 124 },
+      { x: 248, y: 162 },
+      { x: 138, y: 162 },
+    ];
+  }
+  return { trucks, leafX, gateCoords, hopperY: 10, hopperH: 48, chuteTopY: H - 58 };
+}
 
-    const totalPayout = fieldReports.reduce((sum, rep) => {
-      const m = rep.autoSorted ? 1.5 : (rep.testedEv ? rep.testedEv.mult : 1.0);
-      return sum + Math.round(rep.rawCoins * m);
-    }, 0);
+function traceHarvestItem(crop, board, item) {
+  const gates = crop.tree.gates;
+  const path = [{ kind: 'gate', idx: 0 }];
+  let cur = 0;
+  for (let step = 0; step < 8; step++) {
+    const g = gates[cur];
+    const qid = board[cur];
+    const ans = !!(qid && item.traits[qid]);
+    const next = ans ? g.yes : g.no;
+    if (next.leaf) {
+      path.push({ kind: 'leaf', leaf: next.leaf, viaYes: ans });
+      return { leaf: next.leaf, ok: next.leaf === item.target, path };
+    }
+    cur = next.gate;
+    path.push({ kind: 'gate', idx: cur, viaYes: ans });
+  }
+  return { leaf: null, ok: false, path };
+}
 
-    const tabsHTML = fieldReports.length > 1
-      ? '<div class="rl-pills" style="margin-bottom:6px">' +
-          fieldReports.map((rep, i) => {
-            const m = rep.autoSorted ? 1.5 : (rep.testedEv ? rep.testedEv.mult : 1.0);
-            return `<button class="btn rl-pill${i === activeTab ? ' on' : ''}" data-htab="${i}">#${rep.fieldIdx + 1} ${cropTitle(rep.crop)} (×${m.toFixed(2)})</button>`;
-          }).join('') +
-        '</div>'
-      : '';
+export function openHarvestModal(overlay, opts) {
+  // Supports single-field click-to-harvest (`fieldReport`) as well as multi-report fallback
+  const rep = opts.fieldReport || (opts.fieldReports && opts.fieldReports[0]);
+  if (!rep) return () => {};
+  const seasonNo = opts.seasonNo || opts.farm?.season || 1;
+  const onDone = opts.onFinishFieldHarvest || opts.onFinishHarvest;
+  const onClose = opts.onClose || (() => {});
 
-    const describeBranch = (br) => {
-      if (br.gate !== undefined) return `${tr('Cancello', 'Gate')} ${br.gate + 1}`;
-      const out = tree.outputs.find((o) => o.id === br.leaf);
-      return out ? (isEn() ? out.labelEn : out.label) : br.leaf;
+  const tree = rep.crop.tree;
+  if (rep.autoSorted) {
+    rep.board = tree.gates.map((g) => g.sol);
+    rep.testedEv = { ready: true, acc: 1, mult: 1.5, right: tree.batch.length, total: tree.batch.length };
+  }
+
+  let pickingGate = null; // index of gate currently being edited in the Question Picker Palette
+  let inspectedIdx = null;
+  let animStart = rep.autoSorted ? 1 : 0;
+  let animProgress = rep.autoSorted ? 1 : 0;
+  let raf = 0;
+  let gateHitBoxes = [];
+  let itemHitBoxes = [];
+
+  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+
+  const drawTreeCanvas = () => {
+    const cv = overlay.querySelector('#hm-tree-can');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Lo smistamento Sorting Barn cream wood-plank wall + little paned windows & asphalt road
+    ctx.fillStyle = '#efe5d2';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e2d5be';
+    for (let y = 18; y < H - 42; y += 18) ctx.fillRect(0, y, W, 1);
+    // Asphalt road strip along bottom for trucks
+    ctx.fillStyle = '#475259';
+    ctx.fillRect(0, H - 25, W, 25);
+    ctx.fillStyle = '#22313a';
+    ctx.fillRect(0, H - 26, W, 2);
+    ctx.fillStyle = 'rgba(232, 224, 207, 0.55)';
+    for (let rx = 8; rx < W; rx += 22) ctx.fillRect(rx, H - 18, 10, 2);
+
+    // Little sorting-barn windows
+    for (const wx of [12, W - 30]) {
+      ctx.fillStyle = '#9e7852'; ctx.fillRect(wx - 1, 74, 19, 21);
+      ctx.fillStyle = '#cfeaf2'; ctx.fillRect(wx + 1, 76, 15, 17);
+      ctx.fillStyle = '#9e7852';
+      ctx.fillRect(wx + 8, 76, 1, 17);
+      ctx.fillRect(wx + 1, 84, 15, 1);
+    }
+
+    const lay = computeVisualTreeLayout(rep.crop, W, H);
+    const outById = Object.fromEntries(tree.outputs.map((o) => [o.id, o]));
+    gateHitBoxes = [];
+    itemHitBoxes = [];
+
+    // 2. Top Hopper Tray + Crop-Specific Harvested Items & Target Badges!
+    const hx = 14, hy = 6, hw = W - 28, hh = 48;
+    // Funnel neck from hopper into Gate 0
+    const g0 = lay.gateCoords[0];
+    ctx.fillStyle = '#c8aa7e';
+    ctx.strokeStyle = '#22313a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(hx + 24, hy + hh);
+    ctx.lineTo(hx + hw - 24, hy + hh);
+    ctx.lineTo(g0.x + 8, g0.y - 14);
+    ctx.lineTo(g0.x - 8, g0.y - 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Rounded cream hopper box
+    ctx.fillStyle = '#fbf7ef';
+    ctx.strokeStyle = '#7d6547';
+    ctx.lineWidth = 2;
+    ctx.fillRect(hx, hy, hw, hh);
+    ctx.strokeRect(hx, hy, hw, hh);
+
+    const nItems = tree.batch.length;
+    const cellW = (hw - 12) / nItems;
+    tree.batch.forEach((it, idx) => {
+      const ix = Math.round(hx + 6 + cellW * (idx + 0.5));
+      const iy = hy + 18;
+      if (inspectedIdx === idx) {
+        ctx.fillStyle = '#fff0b3';
+        ctx.fillRect(ix - cellW * 0.44, hy + 3, cellW * 0.88, hh - 6);
+      }
+      drawCropHarvestItemPx(ctx, rep.crop.id, it, ix, iy, 1.15);
+      // Target category color badge underneath item (like Lo smistamento's label pill!)
+      const out = outById[it.target];
+      ctx.fillStyle = '#22313a';
+      ctx.fillRect(ix - 9, hy + 33, 18, 10);
+      ctx.fillStyle = out ? out.color : '#888';
+      ctx.fillRect(ix - 8, hy + 34, 16, 8);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 7.5px "Chakra Petch", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(it.tag || '', ix, hy + 41);
+      itemHitBoxes.push({ x: ix - cellW / 2, y: hy, w: cellW, h: hh, idx });
+    });
+
+    // 3. Pipes & Colored Chutes from Gates (NO ✗ -> Left, YES ✓ -> Right)
+    const drawPipe = (x1, y1, x2, y2, isYes, leafColor) => {
+      ctx.strokeStyle = '#22313a';
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      if (leafColor) {
+        const bendY = Math.min(y2 - 14, y1 + 18);
+        ctx.lineTo(x2, bendY);
+        ctx.lineTo(x2, y2);
+      } else {
+        ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = leafColor || '#b7c4c8';
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+
+      // Lo smistamento ✓ (YES right) / ✗ (NO left) branch badge!
+      const mx = Math.round(x1 + (x2 - x1) * 0.48);
+      const my = Math.round(y1 + (Math.min(y2 - 12, y1 + 20) - y1) * 0.55);
+      ctx.fillStyle = '#fbf7ef';
+      ctx.strokeStyle = '#22313a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(mx, my, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isYes ? '#2f8f46' : '#c93429';
+      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(isYes ? '✓' : '✗', mx, my + 3);
     };
 
-    let bodyHTML = '';
-    if (cur.autoSorted) {
-      bodyHTML =
-        `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ` +
-        `${tr('Il raccolto di questo campo è stato classificato al 100% automaticamente (moltiplicatore ×1.50)!', 'This field\'s harvest was graded at 100% automatically (×1.50 multiplier)!')}</div>`;
-    } else {
-      bodyHTML =
-        `<div class="fm-hint">${tr(`Costruisci l'albero di decisione (${tree.gates.length} ${tree.gates.length === 1 ? 'cancello' : 'cancelli'}) per smistare ${cropTitle(cur.crop)} nei contenitori giusti e ottenere fino a ×1.50 monete!`, `Build the Decision Tree (${tree.gates.length} ${tree.gates.length === 1 ? 'gate' : 'gates'}) to grade ${cropTitle(cur.crop)} into the right bins for up to ×1.50 coins!`)}</div>` +
-        '<div class="fm-out-chips">' +
-          tree.outputs.map((o) => `<span class="fm-out-chip" style="border-left:4px solid ${o.color}"><b>${isEn() ? o.labelEn : o.label}:</b> ${isEn() ? o.ruleEn : o.rule}</span>`).join('') +
-        '</div>' +
-        '<div class="fm-gates-list">' +
-          tree.gates.map((g, gi) => {
-            const curQ = cur.board[gi] || '';
-            return '<div class="fm-gate-row">' +
-              `<div class="fm-gate-top"><b>${tr('Cancello', 'Gate')} ${gi + 1}</b>` +
-              `<span class="fm-gate-branches">${tr('SÌ', 'YES')} → ${describeBranch(g.yes)} · ${tr('NO', 'NO')} → ${describeBranch(g.no)}</span></div>` +
-              `<select class="fm-gate-sel" data-gidx="${gi}">` +
-                `<option value="">${tr('— Scegli la domanda —', '— Pick a question —')}</option>` +
-                tree.questions.map((q) => `<option value="${q.id}" ${curQ === q.id ? 'selected' : ''}>${isEn() ? q.labelEn : q.label}</option>`).join('') +
-              '</select>' +
-            '</div>';
-          }).join('') +
-        '</div>' +
-        (cur.testedEv
-          ? `<div class="fm-note ${cur.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Precisione smistamento:', 'Sorting accuracy:')} ${cur.testedEv.right}/${cur.testedEv.total} (${Math.round(cur.testedEv.acc * 100)}%)</b> → ${tr('Valore campo:', 'Field value:')} <b>×${cur.testedEv.mult.toFixed(2)}</b> (${Math.round(cur.rawCoins * cur.testedEv.mult)} ${spriteImgHTML('u_coin', 13, 13)})</div>`
-          : `<div class="fm-note">${tr('Valore non smistato:', 'Unsorted value:')} <b>${cur.rawCoins}</b> ${spriteImgHTML('u_coin', 13, 13)} (${tr('fino a', 'up to')} <b>${Math.round(cur.rawCoins * 1.5)}</b> ${tr('con albero perfetto!', 'with 100% tree!')})</div>`) +
-        `<div class="fm-actions" style="margin-bottom:6px"><button class="btn olive" id="hm-test" ${ev.ready ? '' : 'disabled'}>${tr('Prova albero sul raccolto', 'Test tree on harvest')}</button></div>`;
+    tree.gates.forEach((g, gi) => {
+      const gp = lay.gateCoords[gi];
+      for (const [isYes, br] of [[false, g.no], [true, g.yes]]) {
+        const startX = gp.x + (isYes ? 10 : -10);
+        const startY = gp.y + 12;
+        if (br.leaf) {
+          const out = outById[br.leaf];
+          const tx = lay.leafX[br.leaf];
+          drawPipe(startX, startY, tx, H - 40, isYes, out?.color || '#888');
+        } else {
+          const child = lay.gateCoords[br.gate];
+          drawPipe(startX, startY, child.x, child.y - 13, isYes, null);
+        }
+      }
+    });
+
+    // 4. Clickable Gate Question Boxes ('?' when empty, or compact question label!)
+    tree.gates.forEach((g, gi) => {
+      const gp = lay.gateCoords[gi];
+      const qid = rep.board[gi];
+      const qObj = tree.questions.find((q) => q.id === qid);
+      const isPick = pickingGate === gi;
+      const gw = qObj ? 74 : 32;
+      const gh = 26;
+      const gx = Math.round(gp.x - gw / 2), gy = Math.round(gp.y - gh / 2);
+
+      ctx.fillStyle = '#22313a';
+      ctx.fillRect(gx - 2, gy - 2, gw + 4, gh + 4);
+      ctx.fillStyle = isPick ? '#ffd43b' : qObj ? '#fff6d6' : '#fce29c';
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(gx, gy, gw, 3);
+
+      ctx.fillStyle = '#22313a';
+      ctx.textAlign = 'center';
+      if (qObj) {
+        ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
+        ctx.fillText(isEn() ? qObj.labelEn : qObj.label, gp.x, gp.y + 3, gw - 6);
+      } else {
+        ctx.font = '700 15px "Chakra Petch", system-ui, sans-serif';
+        ctx.fillText('?', gp.x, gp.y + 5);
+      }
+      gateHitBoxes.push({ x: gx - 4, y: gy - 4, w: gw + 8, h: gh + 8, gateIdx: gi });
+    });
+
+    // 5. Bottom Crop-Specific Delivery Trucks!
+    for (const trk of lay.trucks) {
+      drawHarvestTruckPx(ctx, trk.x, trk.y, trk.w, trk.h, trk.color, isEn() ? trk.labelEn : trk.label);
     }
+
+    // 6. Animated Harvested Crop Items sliding down through the tree into trucks on Test!
+    if (rep.testedEv && animStart > 0) {
+      const countsPerLeaf = {};
+      tree.batch.forEach((it, idx) => {
+        const trc = traceHarvestItem(rep.crop, rep.board, it);
+        // Build polyline waypoints from hopper -> gates -> destination truck
+        const pts = [[hx + 6 + cellW * (idx + 0.5), hy + 22]];
+        for (const step of trc.path) {
+          if (step.kind === 'gate') {
+            const gp = lay.gateCoords[step.idx];
+            pts.push([gp.x, gp.y]);
+          } else if (step.kind === 'leaf') {
+            const slot = countsPerLeaf[step.leaf] || 0;
+            countsPerLeaf[step.leaf] = slot + 1;
+            const lx = (lay.leafX[step.leaf] || W / 2) + ((slot % 3) - 1) * 9;
+            pts.push([lx, H - 48]);
+          }
+        }
+        // Stagger each item slightly along animProgress (0..1)
+        const localP = clamp((animProgress * 1.35) - idx * 0.05, 0, 1);
+        const segFloat = localP * (pts.length - 1);
+        const si = Math.min(pts.length - 2, Math.floor(segFloat));
+        const sf = segFloat - si;
+        const ax = pts[si][0] + (pts[si + 1][0] - pts[si][0]) * sf;
+        const ay = pts[si][1] + (pts[si + 1][1] - pts[si][1]) * sf;
+        drawCropHarvestItemPx(ctx, rep.crop.id, it, ax, ay, 0.95);
+        if (localP >= 0.99 && !trc.ok) {
+          ctx.strokeStyle = '#d92b2b';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(ax, ay, 9, 0, Math.PI * 2); ctx.stroke();
+        }
+      });
+    }
+  };
+
+  const render = () => {
+    const ev = rep.autoSorted
+      ? rep.testedEv
+      : evaluateHarvestTree(rep.crop, rep.board);
+    const mult = rep.autoSorted ? 1.5 : (rep.testedEv ? rep.testedEv.mult : 1.0);
+    const payout = Math.round(rep.rawCoins * mult);
+
+    let inspectHTML = '';
+    if (inspectedIdx !== null && tree.batch[inspectedIdx]) {
+      const it = tree.batch[inspectedIdx];
+      const out = tree.outputs.find((o) => o.id === it.target);
+      const traitsTxt = tree.questions
+        .slice(0, 4)
+        .map((q) => `${isEn() ? q.labelEn : q.label} <b>${it.traits[q.id] ? tr('SÌ', 'YES') : 'NO'}</b>`)
+        .join(' · ');
+      inspectHTML = `<div class="fm-note"><b>${tr('Pezzo', 'Item')} #${inspectedIdx + 1} → ${out ? (isEn() ? out.labelEn : out.label) : ''}:</b> ${traitsTxt}</div>`;
+    }
+
+    let pickerHTML = '';
+    if (pickingGate !== null && !rep.autoSorted) {
+      const curQ = rep.board[pickingGate] || '';
+      pickerHTML =
+        '<div class="fm-qpick-box">' +
+          `<div class="fm-gate-top"><b>${tr(`Che cosa chiede il Cancello ${pickingGate + 1}?`, `What does Gate ${pickingGate + 1} ask?`)}</b>` +
+          `<span class="fm-gate-branches">✗ NO → ${tr('sinistra', 'left')} · ✓ ${tr('SÌ', 'YES')} → ${tr('destra', 'right')}</span></div>` +
+          '<div class="fm-qpick-grid">' +
+            tree.questions.map((q) => `<button class="btn fm-qpick-btn${curQ === q.id ? ' olive' : ''}" data-pickq="${q.id}">${isEn() ? q.labelEn : q.label}</button>`).join('') +
+          '</div>' +
+          '<div style="display:flex;gap:5px">' +
+            `<button class="btn rl-mini" id="hm-qclear">${tr('Svuota cancello', 'Clear gate')}</button>` +
+            `<button class="btn rl-mini" id="hm-qclose">${tr('Chiudi scelte', 'Done')}</button>` +
+          '</div>' +
+        '</div>';
+    }
+
+    // Hidden accessible <select> mirrors per gate as well (handy for keyboard/accessibility & quick switching!)
+    const emptyCount = rep.board.filter((x) => !x).length;
+    const statusHTML = rep.autoSorted
+      ? `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ${tr('Raccolto smistato al 100% automaticamente (×1.50)!', 'Harvest graded at 100% automatically (×1.50)!')}</div>`
+      : rep.testedEv
+        ? `<div class="fm-note ${rep.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Accuratezza:', 'Sorting accuracy:')} ${rep.testedEv.right}/${rep.testedEv.total} (${Math.round(rep.testedEv.acc * 100)}%)</b> → <b>×${rep.testedEv.mult.toFixed(2)}</b> (+${payout} ${spriteImgHTML('u_coin', 13, 13)})</div>`
+        : `<div class="fm-note">${emptyCount > 0
+          ? tr(`Tocca i cancelli ? sull'albero per scegliere una domanda (${emptyCount} vuoti). Tocca un frutto in alto per ispezionarlo!`, `Tap the ? gates on the tree to pick a question (${emptyCount} empty). Tap any crop item at the top to inspect it!`)
+          : tr('Tutti i cancelli sono pronti! Premi "Prova l\'albero" per vedere i pezzi scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the trucks.')}</div>`;
 
     overlay.innerHTML =
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
-          `<b>${tr(`Raccolto Anno ${farm.season}`, `Year ${farm.season} Harvest`)}</b>` +
-          `<span class="fm-fee-badge">+${totalPayout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
+          `<b>${tr(`Raccolto Campo #${rep.fieldIdx + 1}`, `Harvest Field #${rep.fieldIdx + 1}`)} · ${cropTitle(rep.crop)}</b>` +
+          `<span class="fm-fee-badge">+${payout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
         '</div>' +
-        tabsHTML +
-        bodyHTML +
+        '<div class="fm-out-chips">' +
+          tree.outputs.map((o) => `<span class="fm-out-chip" style="border-left:4px solid ${o.color}"><b>${isEn() ? o.labelEn : o.label}:</b> ${isEn() ? o.ruleEn : o.rule}</span>`).join('') +
+        '</div>' +
+        '<canvas class="fm-htree-can" id="hm-tree-can" width="320" height="252"></canvas>' +
+        pickerHTML +
+        inspectHTML +
+        statusHTML +
         '<div class="fm-actions">' +
-          `<button class="btn primary" id="hm-collect">${tr(`Incassa +${totalPayout} monete e vai all'Inverno ➜`, `Collect +${totalPayout} coins & enter Winter ➜`)}</button>` +
+          (!rep.autoSorted
+            ? `<button class="btn olive" id="hm-test" ${ev.ready ? '' : 'disabled'}>${tr('Prova l\'albero', 'Test tree')}</button>`
+            : '') +
+          `<button class="btn primary" id="hm-collect">${tr(`Incassa +${payout}`, `Collect +${payout}`)} ${spriteImgHTML('u_coin', 13, 13)} ➜</button>` +
         '</div>' +
       '</div>';
     overlay.hidden = false;
 
-    overlay.querySelectorAll('[data-htab]').forEach((b) => b.addEventListener('click', () => {
-      activeTab = Number(b.dataset.htab);
+    const cv = overlay.querySelector('#hm-tree-can');
+    drawTreeCanvas();
+
+    cv?.addEventListener('pointerdown', (e) => {
+      const r = cv.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / Math.max(1, r.width)) * cv.width;
+      const y = ((e.clientY - r.top) / Math.max(1, r.height)) * cv.height;
+      const gHit = gateHitBoxes.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+      if (gHit && !rep.autoSorted) {
+        pickingGate = pickingGate === gHit.gateIdx ? null : gHit.gateIdx;
+        render();
+        return;
+      }
+      const iHit = itemHitBoxes.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+      if (iHit) {
+        inspectedIdx = inspectedIdx === iHit.idx ? null : iHit.idx;
+        render();
+      }
+    });
+
+    overlay.querySelectorAll('[data-pickq]').forEach((b) => b.addEventListener('click', () => {
+      if (pickingGate === null) return;
+      rep.board[pickingGate] = b.dataset.pickq;
+      rep.field.harvestBoard = rep.board.slice();
+      rep.testedEv = null;
+      animStart = 0;
+      // Auto-advance to next empty gate if one exists!
+      const nextEmpty = rep.board.findIndex((v) => !v);
+      pickingGate = nextEmpty >= 0 ? nextEmpty : null;
       render();
     }));
-    overlay.querySelectorAll('[data-gidx]').forEach((sel) => sel.addEventListener('change', () => {
-      cur.board[Number(sel.dataset.gidx)] = sel.value || null;
-      cur.field.harvestBoard = cur.board.slice();
-      cur.testedEv = null;
-      render();
-    }));
-    overlay.querySelector('#hm-test')?.addEventListener('click', () => {
-      cur.testedEv = evaluateHarvestTree(cur.crop, cur.board);
-      cur.field.harvestBoard = cur.board.slice();
+    overlay.querySelector('#hm-qclear')?.addEventListener('click', () => {
+      if (pickingGate === null) return;
+      rep.board[pickingGate] = null;
+      rep.field.harvestBoard = rep.board.slice();
+      rep.testedEv = null;
+      animStart = 0;
       render();
     });
+    overlay.querySelector('#hm-qclose')?.addEventListener('click', () => {
+      pickingGate = null;
+      render();
+    });
+
+    overlay.querySelector('#hm-test')?.addEventListener('click', () => {
+      pickingGate = null;
+      rep.testedEv = evaluateHarvestTree(rep.crop, rep.board);
+      rep.field.harvestBoard = rep.board.slice();
+      animStart = performance.now();
+      animProgress = 0;
+      render();
+      stop();
+      const stepAnim = (now) => {
+        animProgress = clamp((now - animStart) / 950, 0, 1);
+        drawTreeCanvas();
+        if (animProgress < 1 && !overlay.hidden) {
+          raf = requestAnimationFrame(stepAnim);
+        } else {
+          raf = 0;
+        }
+      };
+      raf = requestAnimationFrame(stepAnim);
+    });
+
     overlay.querySelector('#hm-collect')?.addEventListener('click', () => {
+      stop();
       overlay.hidden = true;
-      onFinishHarvest(totalPayout);
+      onDone(payout, rep);
+      onClose();
     });
   };
+
   render();
+  void seasonNo;
+  return stop;
 }
+
