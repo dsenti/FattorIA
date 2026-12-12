@@ -201,41 +201,383 @@ export function drawWinterOffice(canvas, t = 0) {
   px(ctx, cx + 7, cy - 7 - ((stOff + 2) % 5), 2, 3, 'rgba(255,255,255,0.6)');
 }
 
-// ================================================================== 2. NEIGHBOR CONSULTING REACTION
-export function drawNeighborReaction(canvas, mood = 'ask', t = 0) {
+// ================================================================== 2. NEIGHBOR CONSULTING PROBLEM DIORAMAS & REACTION
+export function drawNeighborReaction(canvas, mood = 'ask', t = 0, emailId = '') {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
 
-  const bgTop = mood === 'love' ? '#ffe6e0' : mood === 'angry' ? '#ebd0cb' : '#d8ebf2';
-  const bgBot = mood === 'love' ? '#fff4f0' : mood === 'angry' ? '#f7e4e0' : '#eef7f0';
-  px(ctx, 0, 0, W, H * 0.5, bgTop);
-  px(ctx, 0, H * 0.5, W, H * 0.5, bgBot);
+  const isNight = emailId === 'em_gelata';
+  const bgTop = isNight
+    ? '#18263b'
+    : mood === 'love' ? '#ffe6e0' : mood === 'angry' ? '#ebd0cb' : '#cde4f2';
+  const bgBot = isNight
+    ? '#283d59'
+    : mood === 'love' ? '#fff4f0' : mood === 'angry' ? '#f7e4e0' : '#e8f5ec';
+  px(ctx, 0, 0, W, H * 0.54, bgTop);
+  px(ctx, 0, H * 0.54, W, H * 0.46, bgBot);
 
-  // Meadow & rustic fence behind neighbor
-  px(ctx, 0, H - 23, W, 23, '#7fb267');
-  px(ctx, 0, H - 25, W, 2, '#5f9450');
-  for (let x = 8; x < W; x += 22) {
-    px(ctx, x - 1, H - 36, 6, 15, INK);
-    px(ctx, x, H - 35, 4, 13, '#a87452');
+  if (isNight) {
+    // Twinkling stars & crescent moon for the night frost scenario
+    for (let i = 0; i < 9; i++) {
+      const sx0 = 14 + ((i * 33) % (W - 24));
+      const sy0 = 7 + ((i * 17) % 28);
+      if (Math.sin(t * 4 + i) > -0.4) px(ctx, sx0, sy0, 2, 2, '#fff8d6');
+    }
+    px(ctx, W - 26, 10, 9, 9, '#fff3b0');
+    px(ctx, W - 22, 10, 7, 7, bgTop);
   }
-  px(ctx, 0, H - 31, W, 4, INK);
-  px(ctx, 0, H - 30, W, 2, '#c8966c');
 
-  const cx = Math.round(W / 2), cy = Math.round(H / 2) + 6;
+  // Meadow & rustic fence across bottom
+  px(ctx, 0, H - 22, W, 22, isNight ? '#355446' : '#7fb267');
+  px(ctx, 0, H - 24, W, 2, isNight ? '#263d33' : '#5f9450');
+  for (let x = 10; x < W; x += 26) {
+    px(ctx, x - 1, H - 35, 6, 14, INK);
+    px(ctx, x, H - 34, 4, 12, '#a87452');
+  }
+  px(ctx, 0, H - 30, W, 4, INK);
+  px(ctx, 0, H - 29, W, 2, '#c8966c');
+
+  // ---- RIGHT STAGE: Animated Pixel-Art Problem Diorama (like Stakes & Loss / La Piazza on the map!)
+  const hasScene = W >= 240 && !!emailId;
+  if (hasScene) {
+    const sx = 106, sy = 10, sw = W - 116, sh = H - 20;
+    // Framed diorama stage card
+    px(ctx, sx - 2, sy - 2, sw + 4, sh + 4, INK);
+    px(ctx, sx, sy, sw, sh, isNight ? '#1c304a' : '#fbf7ef');
+    px(ctx, sx, sy + sh - 18, sw, 18, isNight ? '#2c473e' : '#d9cfb8');
+    px(ctx, sx, sy + sh - 19, sw, 1, INK);
+
+    if (emailId === 'em_termostato') {
+      // Chicken coop wall: climbing mercury thermometer (>29°C) -> mechanical switch -> spinning exhaust fan + hen!
+      const hot = (Math.sin(t * 2.2) + 1) * 0.5; // 0..1
+      const isOn = mood === 'angry' ? false : (hot > 0.35 || mood === 'love');
+      // Thermometer on left
+      px(ctx, sx + 14, sy + 12, 10, 44, INK);
+      px(ctx, sx + 16, sy + 14, 6, 40, '#eef5f8');
+      const mercH = Math.round(14 + hot * 24);
+      px(ctx, sx + 17, sy + 52 - mercH, 4, mercH, isOn ? '#e6392f' : '#ff8c42');
+      px(ctx, sx + 12, sy + 49, 14, 11, INK);
+      px(ctx, sx + 14, sy + 51, 10, 7, '#e6392f');
+      px(ctx, sx + 25, sy + 24, 9, 2, '#d92b2b'); // 29°C threshold tick!
+      ctx.fillStyle = INK; ctx.font = '700 8px "Chakra Petch", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('29°C', sx + 26, sy + 22);
+      // Wire + mechanical toggle switch in middle
+      px(ctx, sx + 24, sy + 36, 30, 2, INK);
+      px(ctx, sx + 52, sy + 27, 16, 18, INK);
+      px(ctx, sx + 54, sy + 29, 12, 14, '#cfd8dc');
+      px(ctx, sx + 58, isOn ? sy + 30 : sy + 36, 4, 6, isOn ? '#2f9e44' : '#c93429');
+      px(ctx, sx + 68, sy + 36, 26, 2, INK);
+      // Spinning coop fan + little white hen on right
+      const fx0 = sx + 108, fy0 = sy + 34;
+      px(ctx, fx0 - 15, fy0 - 15, 30, 30, INK);
+      px(ctx, fx0 - 13, fy0 - 13, 26, 26, '#526570');
+      const phase = isOn ? Math.floor(t * 16) % 2 : 0;
+      if (phase === 0) {
+        px(ctx, fx0 - 10, fy0 - 2, 20, 4, '#cfeaf2');
+        px(ctx, fx0 - 2, fy0 - 10, 4, 20, '#cfeaf2');
+      } else {
+        for (let k = -7; k <= 7; k += 2) {
+          px(ctx, fx0 + k - 1, fy0 + k - 1, 3, 3, '#cfeaf2');
+          px(ctx, fx0 + k - 1, fy0 - k - 1, 3, 3, '#cfeaf2');
+        }
+      }
+      px(ctx, fx0 - 3, fy0 - 3, 6, 6, '#ffd43b');
+      if (isOn) {
+        const wOff = Math.round((t * 24) % 14);
+        px(ctx, fx0 + 18 + wOff, fy0 - 6, 9, 2, '#7ce8ff');
+        px(ctx, fx0 + 16 + ((wOff + 6) % 14), fy0 + 4, 9, 2, '#7ce8ff');
+      }
+      // Little white hen on floor
+      const hx0 = sx + sw - 26, hy0 = sy + sh - 22;
+      px(ctx, hx0 - 6, hy0 - 5, 13, 9, INK);
+      px(ctx, hx0 - 5, hy0 - 4, 11, 7, '#ffffff');
+      px(ctx, hx0 + 3, hy0 - 8, 4, 3, '#e6392f'); // comb
+      px(ctx, hx0 + 6, hy0 - 4, 3, 2, '#f5b700'); // beak
+    } else if (emailId === 'em_latte') {
+      // Spotted dairy cow chewing grass -> animated regression screen & rising graduated milk liter cylinder!
+      const chew = Math.round(Math.sin(t * 7));
+      const cx0 = sx + 28, cy0 = sy + sh - 26;
+      // Green grass tuft
+      px(ctx, cx0 - 18, cy0 + 2, 8, 6, '#3c8f4a');
+      px(ctx, cx0 - 16, cy0 - 1, 4, 4, '#6fd468');
+      // Spotted cow
+      px(ctx, cx0 - 10, cy0 - 12, 26, 15, INK);
+      px(ctx, cx0 - 8, cy0 - 10, 22, 11, '#ffffff');
+      px(ctx, cx0 - 4, cy0 - 9, 7, 5, '#2b2d30');
+      px(ctx, cx0 + 6, cy0 - 6, 5, 4, '#2b2d30');
+      px(ctx, cx0 - 8, cy0 + 2, 3, 6, INK);
+      px(ctx, cx0 + 9, cy0 + 2, 3, 6, INK);
+      px(ctx, cx0 - 15, cy0 - 15 + chew, 11, 10, INK);
+      px(ctx, cx0 - 14, cy0 - 14 + chew, 9, 8, '#ffffff');
+      px(ctx, cx0 - 15, cy0 - 9 + chew, 6, 4, '#ffb3c1'); // pink muzzle
+      // Data flow dots -> Monitor + Graduated Milk Cylinder
+      const dotX = sx + 54 + Math.round(((t * 26) % 24));
+      px(ctx, dotX, cy0 - 10, 4, 3, '#3b82f6');
+      // Regression plot screen
+      px(ctx, sx + 82, sy + 14, 44, 34, INK);
+      px(ctx, sx + 84, sy + 16, 40, 30, '#162c38');
+      for (let i = 0; i < 6; i++) px(ctx, sx + 88 + i * 6, sy + 39 - i * 3 - (i % 2) * 2, 2, 2, '#7ce0a3');
+      ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(sx + 87, sy + 41); ctx.lineTo(sx + 121, sy + 21); ctx.stroke();
+      // Graduated milk cylinder filling to predicted liters (24.5 L)
+      const mx0 = sx + sw - 32, my0 = sy + 14;
+      px(ctx, mx0, my0, 18, 52, INK);
+      px(ctx, mx0 + 2, my0 + 2, 14, 48, '#d8f3ff');
+      const milkH = Math.round(28 + Math.sin(t * 2.4) * 6);
+      px(ctx, mx0 + 2, my0 + 50 - milkH, 14, milkH, '#ffffff');
+      for (let ty = my0 + 10; ty < my0 + 48; ty += 8) px(ctx, mx0 + 2, ty, 5, 1, '#52798c');
+      ctx.fillStyle = INK; ctx.font = '700 8px "Chakra Petch", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('24.5L', mx0 + 9, my0 + 61);
+    } else if (emailId === 'em_foglia') {
+      // Grape leaf scanned by phone camera laser -> 4 classification disease cards lighting up!
+      const lx0 = sx + 30, ly0 = sy + 40;
+      px(ctx, lx0 - 14, ly0 - 13, 28, 26, INK);
+      px(ctx, lx0 - 12, ly0 - 11, 24, 22, '#3c8f4a');
+      px(ctx, lx0 - 8, ly0 - 15, 16, 6, '#59b868');
+      px(ctx, lx0 - 6, ly0 - 5, 5, 4, '#b86f28'); // disease spots on leaf
+      px(ctx, lx0 + 3, ly0 + 1, 6, 5, '#b86f28');
+      px(ctx, lx0 - 1, ly0 + 13, 3, 7, '#5a3e2e');
+      // Moving green scanner laser bar across leaf
+      const scanY = ly0 - 13 + Math.round(((Math.sin(t * 3.5) + 1) * 0.5) * 26);
+      px(ctx, lx0 - 18, scanY, 36, 2, '#39ff88');
+      // 4 discrete category tiles on right (one highlighted!)
+      const activeCat = mood === 'angry' ? 3 : 1;
+      for (let k = 0; k < 4; k++) {
+        const cx0 = sx + 82 + (k % 2) * 46;
+        const cy0 = sy + 13 + Math.floor(k / 2) * 30;
+        const hi = k === activeCat;
+        px(ctx, cx0 - 2, cy0 - 2, 40, 24, hi ? '#2f9e44' : INK);
+        px(ctx, cx0, cy0, 36, 20, hi ? '#dff5e3' : '#ece6d8');
+        const dotCols = ['#59b868', '#b86f28', '#8e5ce6', '#e6392f'];
+        px(ctx, cx0 + 5, cy0 + 5, 10, 10, dotCols[k]);
+        px(ctx, cx0 + 19, cy0 + 8, 12, 4, hi ? '#2f9e44' : '#8d99ae');
+      }
+    } else if (emailId === 'em_etichetta') {
+      // Text prompt bar + AI magic paintbrush painting a brand-new sunset vineyard label on a wine bottle!
+      px(ctx, sx + 10, sy + 10, 92, 16, INK);
+      px(ctx, sx + 12, sy + 12, 88, 12, '#ffffff');
+      const typedW = 14 + Math.round(((t * 22) % 68));
+      px(ctx, sx + 15, sy + 16, typedW, 4, '#4c778a');
+      // Canvas easel painting a sunset hill + sun + vines
+      const ex = sx + 22, ey = sy + 32;
+      px(ctx, ex - 2, ey - 2, 66, 42, INK);
+      px(ctx, ex, ey, 62, 38, '#ff9e6d'); // sunset sky
+      px(ctx, ex, ey + 10, 62, 10, '#ffd166');
+      px(ctx, ex + 40, ey + 7, 10, 10, '#fff3b0'); // setting sun
+      px(ctx, ex, ey + 20, 62, 18, '#4a7c44'); // vineyard hills
+      for (let r = 0; r < 5; r++) px(ctx, ex + 6 + r * 11, ey + 23, 3, 12, '#2d5429');
+      // Animated floating AI brush painting across the label
+      const bx0 = ex + 14 + Math.round(Math.sin(t * 3.6) * 20);
+      const by0 = ey + 14 + Math.round(Math.cos(t * 3.6) * 8);
+      px(ctx, bx0, by0 - 10, 4, 10, '#c9935b');
+      px(ctx, bx0 - 1, by0, 6, 5, '#e63946');
+      // Dark green wine bottle on right wearing the freshly generated label!
+      const wx0 = sx + sw - 34, wy0 = sy + 18;
+      px(ctx, wx0, wy0 + 14, 20, 42, INK);
+      px(ctx, wx0 + 2, wy0 + 16, 16, 38, '#234d36');
+      px(ctx, wx0 + 6, wy0, 8, 16, INK);
+      px(ctx, wx0 + 7, wy0 + 2, 6, 12, '#9e2a2b');
+      px(ctx, wx0 + 3, wy0 + 26, 14, 18, '#ff9e6d');
+      px(ctx, wx0 + 3, wy0 + 36, 14, 8, '#4a7c44');
+    } else if (emailId === 'em_registro') {
+      // Stacked harvested wheat sacks + fixed spreadsheet table summing rows (12 + 15 + 14 = 41)
+      for (let s = 0; s < 3; s++) {
+        const kx = sx + 16 + (s % 2) * 18, ky = sy + sh - 34 - Math.floor(s / 2) * 16;
+        px(ctx, kx, ky, 16, 16, INK);
+        px(ctx, kx + 2, ky + 2, 12, 12, '#e6cfa3');
+        px(ctx, kx + 3, ky + 5, 10, 2, '#c93f32');
+      }
+      // Spreadsheet grid on right
+      const gx = sx + 68, gy = sy + 10;
+      px(ctx, gx - 2, gy - 2, 98, 62, INK);
+      px(ctx, gx, gy, 94, 58, '#ffffff');
+      px(ctx, gx, gy, 94, 13, '#3c7852'); // green spreadsheet header!
+      for (let r = 1; r <= 3; r++) px(ctx, gx, gy + r * 13, 94, 1, '#cbd5e1');
+      px(ctx, gx + 44, gy, 1, 58, '#cbd5e1');
+      const activeRow = Math.floor(t * 2) % 3;
+      px(ctx, gx + 1, gy + 14 + activeRow * 13, 92, 11, '#fff3bf');
+      ctx.fillStyle = INK; ctx.font = '700 8.5px "Chakra Petch", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(tr('Giorno 1', 'Day 1'), gx + 4, gy + 23); ctx.fillText('12', gx + 54, gy + 23);
+      ctx.fillText(tr('Giorno 2', 'Day 2'), gx + 4, gy + 36); ctx.fillText('15', gx + 54, gy + 36);
+      ctx.fillText(tr('SOMMA =', 'SUM ='), gx + 4, gy + 51); ctx.fillText('27', gx + 54, gy + 51);
+    } else if (emailId === 'em_prezzo') {
+      // Strawberry crate + sun/cloud -> 10-year price chart predicting continuous EUR/kg!
+      px(ctx, sx + 12, sy + 14, 12, 12, '#ffd43b'); // sun
+      px(ctx, sx + 20, sy + 20, 16, 8, '#90caf9');  // raincloud
+      // Berry crate
+      px(ctx, sx + 12, sy + 44, 26, 20, INK);
+      px(ctx, sx + 14, sy + 46, 22, 16, '#c89658');
+      px(ctx, sx + 16, sy + 40, 8, 7, '#e6392f');
+      px(ctx, sx + 25, sy + 40, 8, 7, '#e6392f');
+      // Market price chart + pulsing predicted EUR/kg tag
+      const cx0 = sx + 52, cy0 = sy + 12;
+      px(ctx, cx0 - 2, cy0 - 2, 118, 58, INK);
+      px(ctx, cx0, cy0, 114, 54, '#182834');
+      const pts = [[6, 40], [20, 35], [34, 38], [48, 27], [62, 30], [76, 20], [92, 16]];
+      ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      pts.forEach(([dx, dy], i) => { if (i === 0) ctx.moveTo(cx0 + dx, cy0 + dy); else ctx.lineTo(cx0 + dx, cy0 + dy); });
+      ctx.stroke();
+      const pulse = Math.round(Math.sin(t * 5) * 2);
+      px(ctx, cx0 + 90, cy0 + 14 + pulse, 6, 6, '#ffd43b');
+      ctx.fillStyle = '#a8f0b0'; ctx.font = '700 9px "Chakra Petch", sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText('4.35 EUR/kg', cx0 + 110, cy0 + 48);
+    } else if (emailId === 'em_gelata') {
+      // Freezing night apple-blossom orchard: multi-lobe blossom tree, sub-zero sensor, snowflakes & heater glow!
+      const tx0 = sx + 56, ty0 = sy + sh - 18;
+      const frozen = mood === 'angry';
+      // Sub-zero orchard thermometer on left (-2°C!)
+      px(ctx, sx + 12, sy + 20, 8, 34, INK);
+      px(ctx, sx + 14, sy + 22, 4, 30, '#d8f3ff');
+      px(ctx, sx + 14, sy + 40, 4, 12, '#38bdf8');
+      px(ctx, sx + 11, sy + 48, 10, 8, INK);
+      px(ctx, sx + 13, sy + 50, 6, 4, '#38bdf8');
+      ctx.fillStyle = '#caf0f8'; ctx.font = '700 7.5px "Chakra Petch", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('-2°C', sx + 8, sy + 17);
+      // Trunk + multi-lobe rounded apple canopy
+      px(ctx, tx0 - 4, ty0 - 22, 9, 23, INK);
+      px(ctx, tx0 - 3, ty0 - 21, 7, 22, '#6b4732');
+      const leafMain = frozen ? '#648fa8' : '#3a7d44';
+      const leafHi = frozen ? '#9bc2d9' : '#57a85c';
+      for (const [lx, ly, lw, lh] of [[-22, -42, 22, 20], [0, -43, 23, 21], [-14, -53, 28, 20]]) {
+        px(ctx, tx0 + lx - 2, ty0 + ly - 2, lw + 4, lh + 4, INK);
+      }
+      for (const [lx, ly, lw, lh] of [[-22, -42, 22, 20], [0, -43, 23, 21], [-14, -53, 28, 20]]) {
+        px(ctx, tx0 + lx, ty0 + ly, lw, lh, leafMain);
+        px(ctx, tx0 + lx + 2, ty0 + ly + 2, lw - 8, 4, leafHi);
+      }
+      // Delicate pink-white 5-petal apple blossoms (turn icy crystal blue if angry/missed frost!)
+      for (const [bx, by] of [[-14, -38], [5, -39], [-3, -48], [10, -30], [-16, -29], [-1, -33]]) {
+        px(ctx, tx0 + bx, ty0 + by, 5, 5, frozen ? '#a5f3fc' : '#ff9ebb');
+        px(ctx, tx0 + bx + 1, ty0 + by + 1, 3, 3, '#ffffff');
+        if (!frozen) px(ctx, tx0 + bx + 2, ty0 + by + 2, 1, 1, '#ffd43b');
+      }
+      // Falling night frost snowflakes
+      for (let s = 0; s < 8; s++) {
+        const fx0 = sx + 10 + ((s * 22) % (sw - 20));
+        const fy0 = sy + 6 + Math.round(((t * 18 + s * 13) % (sh - 26)));
+        px(ctx, fx0, fy0, 3, 3, '#e0f7ff');
+      }
+      // Orchard smudge-pot heater on right with warm radiant halo
+      const hx0 = sx + sw - 34, hy0 = ty0;
+      if (!frozen) {
+        px(ctx, hx0 - 16, hy0 - 40, 32, 26, 'rgba(255, 145, 40, 0.22)');
+      }
+      px(ctx, hx0 - 9, hy0 - 15, 18, 15, INK);
+      px(ctx, hx0 - 7, hy0 - 13, 14, 12, '#6c757d');
+      px(ctx, hx0 - 3, hy0 - 23, 6, 8, INK);
+      if (!frozen) {
+        const fl = Math.round(Math.sin(t * 16) * 2);
+        px(ctx, hx0 - 5, hy0 - 33 + fl, 10, 10, '#ff6d00');
+        px(ctx, hx0 - 3, hy0 - 30 + fl, 6, 7, '#ffd43b');
+        px(ctx, hx0 - 1, hy0 - 27 + fl, 2, 4, '#ffffff');
+      }
+    } else if (emailId === 'em_funghi_veleno') {
+      // Forest Market conveyor scanner: safe brown porcino vs red-white spotted toxic Amanita toadstool!
+      px(ctx, sx + 8, sy + sh - 28, sw - 16, 10, INK);
+      px(ctx, sx + 10, sy + sh - 26, sw - 20, 6, '#5c6770');
+      const roll = Math.round((t * 22) % 18);
+      for (let rx = sx + 14 + roll; rx < sx + sw - 16; rx += 18) px(ctx, rx, sy + sh - 24, 4, 2, '#cfd8dc');
+      // Safe brown Porcino on left
+      const p1 = sx + 34, py0 = sy + sh - 28;
+      px(ctx, p1 - 4, py0 - 10, 9, 10, INK);
+      px(ctx, p1 - 3, py0 - 9, 7, 9, '#f2e2c4');
+      px(ctx, p1 - 9, py0 - 17, 19, 9, INK);
+      px(ctx, p1 - 8, py0 - 16, 17, 7, '#8c5832');
+      // Toxic Red-Spotted Mushroom under AI Scanner Arch!
+      const p2 = sx + 96;
+      px(ctx, sx + 78, sy + 10, 36, 10, INK);
+      px(ctx, sx + 80, sy + 12, 32, 6, '#3b5bdb');
+      // Laser fan
+      ctx.fillStyle = mood === 'angry' ? 'rgba(230,57,47,0.22)' : 'rgba(57,255,136,0.24)';
+      ctx.beginPath(); ctx.moveTo(p2 - 6, sy + 20); ctx.lineTo(p2 + 6, sy + 20);
+      ctx.lineTo(p2 + 18, py0); ctx.lineTo(p2 - 18, py0); ctx.closePath(); ctx.fill();
+      // Toxic red cap with white dots
+      px(ctx, p2 - 3, py0 - 10, 7, 10, '#f5efe0');
+      px(ctx, p2 - 9, py0 - 17, 19, 8, INK);
+      px(ctx, p2 - 8, py0 - 16, 17, 6, '#e02424');
+      px(ctx, p2 - 5, py0 - 15, 3, 2, '#ffffff');
+      px(ctx, p2 + 2, py0 - 14, 3, 2, '#ffffff');
+      if (mood === 'love') {
+        // Big red X reject shield blocking toxic mushroom from basket!
+        px(ctx, p2 + 14, py0 - 24, 3, 24, '#e02424');
+      }
+      // Market basket on far right
+      px(ctx, sx + sw - 34, py0 - 14, 24, 14, INK);
+      px(ctx, sx + sw - 32, py0 - 12, 20, 11, '#c89658');
+    } else if (emailId === 'em_irrigazione_diga') {
+      // Drought sun + tall Emergency Fire-Reserve Water Tank at critical low level + valve pipe!
+      px(ctx, sx + sw - 26, sy + 10, 14, 14, '#ff9f1c');
+      px(ctx, sx + sw - 24, sy + 12, 10, 10, '#ffd43b');
+      // Emergency Water Reserve Tower
+      const tx0 = sx + 22, ty0 = sy + 12;
+      px(ctx, tx0, ty0, 44, 54, INK);
+      px(ctx, tx0 + 2, ty0 + 2, 40, 50, '#d8ecf7');
+      const drained = mood === 'angry';
+      const wLv = drained ? 3 : 14; // critically low emergency reserve!
+      px(ctx, tx0 + 2, ty0 + 52 - wLv, 40, wLv, '#219ebc');
+      // Red fire-shield badge on tank
+      px(ctx, tx0 + 15, ty0 + 12, 14, 14, INK);
+      px(ctx, tx0 + 17, ty0 + 14, 10, 10, '#e6392f');
+      px(ctx, tx0 + 20, ty0 + 16, 4, 6, '#ffd43b');
+      // Outlet pipe + motorized valve
+      px(ctx, tx0 + 44, ty0 + 42, 48, 8, INK);
+      px(ctx, tx0 + 44, ty0 + 44, 46, 4, '#8d99ae');
+      px(ctx, tx0 + 62, ty0 + 34, 12, 14, INK);
+      px(ctx, tx0 + 64, ty0 + 36, 8, 10, drained ? '#e6392f' : '#2f9e44');
+      if (drained) {
+        // Gushing wasted reserve water!
+        const sp = Math.round((t * 20) % 10);
+        px(ctx, tx0 + 94 + sp, ty0 + 44, 8, 6, '#4cc9f0');
+        px(ctx, tx0 + 102 + sp, ty0 + 50, 8, 6, '#4cc9f0');
+      }
+    } else {
+      // em_allergene: San Rocco Mill 'Gluten-Free' flour sacks passing X-ray sensor catching wheat contamination!
+      px(ctx, sx + 8, sy + sh - 26, sw - 16, 8, INK);
+      px(ctx, sx + 10, sy + sh - 24, sw - 20, 4, '#6c757d');
+      // Clean sack on left + X-ray arch over center sack revealing hidden golden wheat spike!
+      for (const [ox, dirty] of [[24, false], [92, true], [148, false]]) {
+        if (ox > sw - 18) continue;
+        const kx = sx + ox, ky = sy + sh - 52;
+        px(ctx, kx - 11, ky, 22, 26, INK);
+        px(ctx, kx - 9, ky + 2, 18, 22, '#f8f5ec');
+        px(ctx, kx - 7, ky + 6, 14, 3, '#2b9348'); // green 'GF' band
+        if (dirty) {
+          // Scanner frame & revealed wheat gluten contaminant inside sack!
+          px(ctx, kx - 19, sy + 10, 38, 64, 'rgba(59, 130, 246, 0.18)');
+          px(ctx, kx - 19, sy + 10, 38, 5, INK);
+          px(ctx, kx - 3, ky + 11, 6, 10, '#e09f1f'); // glowing wheat ear!
+          if (Math.sin(t * 10) > 0) px(ctx, kx + 12, sy + 14, 6, 6, '#e6392f'); // alarm LED
+        }
+      }
+    }
+  }
+
+  // ---- LEFT STAGE: Expressive Neighbor Farmer (pointing at problem, heart-eyes joy, or steaming fury!)
+  const cx = hasScene ? 52 : Math.round(W / 2);
+  const cy = Math.round(H / 2) + 12;
   const shakeX = mood === 'angry' ? Math.round(Math.sin(t * 28) * 2) : 0;
   const bobY = mood === 'love' ? Math.round(Math.abs(Math.sin(t * 6)) * -3) : 0;
   const nx = cx + shakeX, ny = cy + bobY;
 
   // Overalls & plaid shirt
-  px(ctx, nx - 17, ny + 8, 34, 23, INK);
-  px(ctx, nx - 15, ny + 10, 30, 21, '#c95c48');
-  px(ctx, nx - 11, ny + 13, 22, 18, '#3d6b8c');
+  px(ctx, nx - 17, ny + 8, 34, 24, INK);
+  px(ctx, nx - 15, ny + 10, 30, 22, '#c95c48');
+  px(ctx, nx - 11, ny + 13, 22, 19, '#3d6b8c');
   px(ctx, nx - 10, ny + 10, 4, 8, '#3d6b8c');
   px(ctx, nx + 6, ny + 10, 4, 8, '#3d6b8c');
   px(ctx, nx - 9, ny + 14, 2, 2, '#f5ca63');
   px(ctx, nx + 7, ny + 14, 2, 2, '#f5ca63');
+
+  // Gesturing arm pointing right toward the animated problem diorama!
+  if (hasScene && mood === 'ask') {
+    const pointBob = Math.round(Math.sin(t * 5) * 1.5);
+    px(ctx, nx + 16, ny + 11 + pointBob, 15, 7, INK);
+    px(ctx, nx + 16, ny + 12 + pointBob, 11, 5, '#c95c48');
+    px(ctx, nx + 27, ny + 12 + pointBob, 5, 4, '#f4c7a1');
+  }
 
   // Head & Woven Straw Hat
   const skin = mood === 'angry' ? '#e66353' : '#f4c7a1';
@@ -243,7 +585,6 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0) {
   px(ctx, nx - 13, ny - 14, 26, 23, INK);
   px(ctx, nx - 11, ny - 12, 22, 19, skin);
   px(ctx, nx - 11, ny + 3, 22, 4, skinSh);
-  // Straw hat
   px(ctx, nx - 21, ny - 18, 42, 5, INK);
   px(ctx, nx - 19, ny - 17, 38, 3, '#e8c167');
   px(ctx, nx - 13, ny - 26, 26, 9, INK);
@@ -269,8 +610,8 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0) {
     px(ctx, nx - 4, ny + 2, 8, 2, '#ffffff');
     for (let i = 0; i < 4; i++) {
       const ang = t * 3.2 + (i * Math.PI) / 2;
-      const hx = cx + Math.round(Math.cos(ang) * 36);
-      const hy = ny - 12 + Math.round(Math.sin(ang) * 14);
+      const hx = cx + Math.round(Math.cos(ang) * 32);
+      const hy = ny - 14 + Math.round(Math.sin(ang) * 13);
       drawHeart(hx, hy, i % 2 === 0 ? '#e63946' : '#ff6b8b');
     }
   } else if (mood === 'angry') {
@@ -286,16 +627,12 @@ export function drawNeighborReaction(canvas, mood = 'ask', t = 0) {
     px(ctx, nx - 3, ny + 2, 6, 3, '#6e1111');
     const puff = Math.round((t * 18) % 8);
     px(ctx, nx - 23 - puff, ny - 8, 6, 5, '#ffffff');
-    px(ctx, nx - 26 - puff, ny - 11, 5, 5, '#dce4e8');
     px(ctx, nx + 17 + puff, ny - 8, 6, 5, '#ffffff');
-    px(ctx, nx + 21 + puff, ny - 11, 5, 5, '#dce4e8');
-    // Storm cloud + lightning overhead
-    px(ctx, cx - 19, 5, 38, 11, INK);
-    px(ctx, cx - 18, 6, 36, 9, '#44505c');
-    px(ctx, cx - 12, 3, 24, 6, '#5c6b7a');
+    px(ctx, cx - 19, 4, 38, 10, INK);
+    px(ctx, cx - 18, 5, 36, 8, '#44505c');
     if (Math.sin(t * 14) > -0.2) {
-      px(ctx, cx - 1, 16, 4, 4, '#ffd43b');
-      px(ctx, cx - 3, 19, 4, 4, '#fff07c');
+      px(ctx, cx - 1, 14, 4, 4, '#ffd43b');
+      px(ctx, cx - 3, 17, 4, 4, '#fff07c');
     }
   } else {
     px(ctx, nx - 6, ny - 5, 3, 3, INK);
@@ -717,25 +1054,337 @@ export function drawCropHarvestItemPx(ctx, cropId, item, cx, cy, scale = 1) {
   }
 }
 
-// Draws a mini Lo smistamento-style delivery truck / bin at (tx, ty, w, h)
-export function drawHarvestTruckPx(ctx, x, y, w, h, color, label) {
-  // Cargo box + cab
-  const cabW = Math.max(12, Math.round(w * 0.24));
-  const boxW = w - cabW - 2;
-  // Shadow
-  px(ctx, x + 2, y + h - 2, w - 2, 3, 'rgba(20,30,36,0.25)');
-  // Cargo body
+// ================================================================== 5B. LO SMISTAMENTO HARVEST TRUCK & GATE NODE PIXEL ICONS
+// Draws a crisp pixel-art product/category icon (used inside truck cargo emblems AND hopper item label pills!).
+export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1) {
+  const s = scale;
+  const p = (dx, dy, w, h, col) => px(ctx, cx + dx * s, cy + dy * s, Math.max(1, w * s), Math.max(1, h * s), col);
+
+  if (outId === 'compost') {
+    // Reject / Compost wooden bin with dark soil & bright green recycling sprout
+    p(-5, -1, 11, 7, OL);
+    p(-4, 0, 9, 5, '#8a6240');
+    p(-4, 2, 9, 1, '#5e4028');
+    p(-3, -2, 7, 2, '#4a382b');
+    p(-1, -5, 2, 4, '#3c8a45');
+    p(-3, -5, 2, 2, '#6fd468');
+    p(1, -6, 2, 2, '#6fd468');
+    return;
+  }
+
+  if (cropId === 'wheat') {
+    if (outId === 'prime') {
+      // Tied cream Prime Flour sack with golden wheat emblem
+      p(-4, -3, 9, 9, OL);
+      p(-3, -2, 7, 7, '#f5ebd6');
+      p(-2, -5, 5, 2, OL);
+      p(-1, -5, 3, 2, '#e8d5b0');
+      p(-3, -3, 7, 1, '#c93f32'); // red tie string
+      p(-1, 0, 3, 3, '#e8b948');  // golden grain stamp
+      p(0, -1, 1, 5, '#c48f24');
+    } else {
+      // Animal Feed wooden trough heaped with brown bran pellets
+      p(-6, 0, 12, 5, OL);
+      p(-5, 1, 10, 3, '#a87544');
+      p(-4, -2, 8, 3, '#7a5230');
+      p(-2, -3, 4, 2, '#c2925e');
+    }
+  } else if (cropId === 'straw') {
+    if (outId === 'prime') {
+      // Blue market punnet overflowing with bright red strawberries & green leaves
+      p(-5, 0, 11, 6, OL);
+      p(-4, 1, 9, 4, '#4b8ec2');
+      p(-3, 2, 7, 2, '#7bc0eb');
+      p(-4, -3, 4, 4, OL);
+      p(0, -4, 5, 5, OL);
+      p(-3, -2, 3, 3, '#e6392f');
+      p(1, -3, 3, 3, '#ff594d');
+      p(-2, -4, 2, 1, '#4ca362');
+      p(2, -5, 2, 1, '#4ca362');
+    } else {
+      // Glass Berry Jam jar with red gingham lid & ruby jam glow
+      p(-4, -3, 9, 9, OL);
+      p(-3, -2, 7, 7, '#d94136');
+      p(-2, 0, 5, 3, '#fff6e0'); // jar label
+      p(-1, 1, 3, 1, '#e6392f');
+      p(-5, -5, 11, 3, OL);
+      p(-4, -4, 9, 2, '#f26a5e');
+      p(-2, -4, 2, 2, '#ffffff');
+      p(2, -4, 2, 2, '#ffffff');
+    }
+  } else if (cropId === 'grape') {
+    if (outId === 'reserve') {
+      // Dark emerald DOC Reserve wine bottle with crimson foil capsule & gold label
+      p(-3, -2, 7, 8, OL);
+      p(-2, -1, 5, 6, '#274c35');
+      p(-1, -1, 1, 5, '#598c68');
+      p(-1, -6, 3, 5, OL);
+      p(0, -5, 1, 3, '#c93429'); // foil neck
+      p(-2, 1, 5, 3, '#f5d47e'); // DOC gold label
+    } else if (outId === 'juice') {
+      // Clear glass Grape Juice pitcher with violet juice & handle
+      p(-4, -4, 8, 10, OL);
+      p(-3, -3, 6, 3, '#d9f0ff');
+      p(-3, 0, 6, 5, '#6b4ca8');
+      p(-2, 0, 2, 4, '#9b7be0');
+      p(4, -2, 2, 5, OL);
+    } else {
+      // Banded rustic oak Vinegar barrel
+      p(-4, -4, 9, 10, OL);
+      p(-3, -3, 7, 8, '#b86843');
+      p(-2, -3, 2, 8, '#d98a64');
+      p(-4, -2, 9, 1, '#3b4852'); // iron hoops
+      p(-4, 2, 9, 1, '#3b4852');
+    }
+  } else {
+    // Alpine Saffron outputs
+    if (outId === 'gold') {
+      // Ornate crimson & gold DOP Red Gold tin with 3 saffron stigma threads
+      p(-5, -4, 11, 10, OL);
+      p(-4, -3, 9, 8, '#d93829');
+      p(-4, -3, 9, 2, '#ffd43b'); // gold lid rim
+      p(-4, 3, 9, 2, '#ffd43b');
+      p(-2, -1, 5, 4, '#fff3c4');
+      p(-1, -1, 1, 3, '#d92323');
+      p(1, -1, 1, 3, '#d92323');
+    } else if (outId === 'culinary') {
+      // Copper chef's cooking pot with handles & golden saffron steam
+      p(-5, -1, 11, 7, OL);
+      p(-4, 0, 9, 5, '#d9822b');
+      p(-3, 1, 3, 3, '#f7b257');
+      p(-7, 0, 2, 2, OL);
+      p(6, 0, 2, 2, OL);
+      p(-4, -2, 9, 2, '#ffd43b');
+      p(-2, -5, 1, 2, '#e59a38');
+      p(1, -6, 1, 3, '#e59a38');
+    } else {
+      // Porcelain Alpine Herbal Teacup on saucer with lilac steam
+      p(-5, 3, 11, 2, OL);
+      p(-4, 3, 9, 1, '#ffffff');
+      p(-4, -2, 8, 6, OL);
+      p(-3, -1, 6, 4, '#f5effa');
+      p(-3, -1, 6, 2, '#9c59b6');
+      p(4, -1, 2, 3, OL);
+      p(-1, -5, 1, 2, '#b47ede');
+      p(1, -6, 1, 2, '#b47ede');
+    }
+  }
+}
+
+// Helper: Lo smistamento-style paint bucket + dipped paintbrush icon (matches 44_sort_palette_hd.png!)
+function drawPaintBucketBrushPx(p, paintCol, hiCol) {
+  // Metal bucket on left
+  p(-7, -3, 7, 9, OL);
+  p(-6, -1, 5, 6, '#cfd8dc');
+  p(-5, 0, 2, 5, '#eef3f5');
+  // Dripping colored paint rim on bucket
+  p(-7, -4, 7, 3, OL);
+  p(-6, -3, 5, 2, paintCol);
+  p(-4, -1, 2, 2, paintCol);
+  p(-5, -3, 2, 1, hiCol);
+  // Wooden paintbrush on right with colored bristles
+  p(3, -6, 3, 7, OL);
+  p(4, -5, 1, 5, '#c9935b');
+  p(2, 0, 5, 2, '#90a4ae'); // ferrule
+  p(2, 2, 5, 4, OL);
+  p(3, 2, 3, 3, paintCol);
+  p(3, 2, 1, 2, hiCol);
+}
+
+// Draws a crisp pixel-art question icon for every decision-tree gate & picker tile!
+export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
+  const s = scale;
+  const p = (dx, dy, w, h, col) => px(ctx, cx + dx * s, cy + dy * s, Math.max(1, w * s), Math.max(1, h * s), col);
+
+  switch (qId) {
+    case 'q_pale':
+      drawPaintBucketBrushPx(p, '#f5dfa3', '#fff8e0');
+      break;
+    case 'q_ripe':
+      drawPaintBucketBrushPx(p, '#e6392f', '#ff9b94');
+      break;
+    case 'q_dark':
+      drawPaintBucketBrushPx(p, '#5b2e91', '#a57be0');
+      break;
+    case 'q_big':
+      // Balance scale / large-caliper comparison (heavy/large on left pan, small on right, matching 44_sort_palette_hd!)
+      p(-1, -6, 2, 12, OL);
+      p(-5, 5, 10, 2, OL);
+      p(-6, -4, 12, 2, OL);
+      p(-8, -1, 5, 5, OL);
+      p(-7, 0, 3, 3, '#e8b948'); // big golden weight down
+      p(4, -3, 3, 3, OL);
+      p(5, -2, 1, 1, '#9db1bd');
+      break;
+    case 'q_straw':
+      // Short golden stalk with vertical ruler ticks + trim mark
+      p(-5, -6, 3, 12, OL);
+      p(-4, -5, 1, 10, '#fff3c4');
+      p(-3, -4, 2, 1, OL);
+      p(-3, 0, 2, 1, OL);
+      p(-3, 4, 2, 1, OL);
+      p(2, -1, 3, 7, OL);
+      p(3, 0, 1, 5, '#e8b948');
+      p(0, -3, 7, 1, '#c93429'); // short height cap line
+      break;
+    case 'q_twin':
+      // Twin side-by-side golden wheat spikes ('II')
+      for (const ox of [-4, 2]) {
+        p(ox, -5, 4, 8, OL);
+        p(ox + 1, -4, 2, 6, '#f2c94c');
+        p(ox + 1, 2, 2, 4, '#9c7a2e');
+      }
+      break;
+    case 'q_intact':
+      // Whole glossy red berry with green checkmark badge (no peck marks!)
+      p(-6, -4, 8, 8, OL);
+      p(-5, -3, 6, 6, '#e6392f');
+      p(-4, -2, 2, 2, '#ff9e94');
+      p(-4, -6, 4, 2, '#4ca362');
+      p(1, 0, 6, 6, OL);
+      p(2, 1, 4, 4, '#2f9e44');
+      p(3, 3, 1, 1, '#ffffff');
+      p(4, 2, 2, 1, '#ffffff');
+      break;
+    case 'q_leaf':
+      // Vivid 3-pointed green calyx leaf crown
+      p(-6, 0, 13, 4, OL);
+      p(-3, -4, 7, 5, OL);
+      p(-1, -6, 3, 3, OL);
+      p(-5, 1, 11, 2, '#3c8f4a');
+      p(-2, -3, 5, 4, '#59b868');
+      p(0, -5, 1, 3, '#9be89d');
+      break;
+    case 'q_round':
+      // Crisp geometric ring / circle gauge with center crosshair
+      p(-5, -5, 10, 10, OL);
+      p(-4, -4, 8, 8, '#7cc6e8');
+      p(-2, -2, 4, 4, '#fff8e6');
+      p(-1, -1, 2, 2, OL);
+      break;
+    case 'q_clean':
+      // Magnifying glass inspecting a sparkling clean surface (matching 44_sort_palette_hd lens!)
+      p(-6, -6, 9, 9, OL);
+      p(-5, -5, 7, 7, '#d8f3ff');
+      p(-3, -4, 1, 5, '#2b9348'); // sparkle cross
+      p(-5, -2, 5, 1, '#2b9348');
+      p(2, 2, 2, 2, OL);
+      p(3, 3, 4, 4, OL);
+      p(4, 4, 2, 2, '#8c5e32');
+      break;
+    case 'q_sweet':
+      // Stacked white sugar cubes + golden honey drop
+      p(-6, -1, 6, 6, OL);
+      p(-5, 0, 4, 4, '#ffffff');
+      p(-1, -5, 6, 6, OL);
+      p(0, -4, 4, 4, '#fff9db');
+      p(2, 1, 4, 5, OL);
+      p(3, 2, 2, 3, '#f5b700');
+      break;
+    case 'q_firm':
+      // Downward press arrow bouncing off a firm purple grape sphere
+      p(-4, -1, 8, 7, OL);
+      p(-3, 0, 6, 5, '#7a49a5');
+      p(-2, 1, 2, 2, '#c8a6eb');
+      p(-1, -7, 2, 5, '#c93429');
+      p(-3, -4, 6, 2, '#c93429');
+      break;
+    case 'q_seedless':
+      // Pale seed teardrop crossed out by a bold red diagonal slash
+      p(-3, -5, 6, 9, OL);
+      p(-2, -4, 4, 7, '#d9c59a');
+      for (let i = -5; i <= 4; i++) {
+        p(i, i, 2, 2, '#d92b2b');
+      }
+      break;
+    case 'q_pure':
+      // Magnifying lens with yellow pollen dots crossed out (pollen-free!)
+      p(-6, -6, 9, 9, OL);
+      p(-5, -5, 7, 7, '#fff6e0');
+      p(-4, -4, 2, 2, '#f5c400');
+      p(-1, -2, 2, 2, '#f5c400');
+      for (let i = -5; i <= 1; i++) p(i, -6 - i + 1, 2, 1, '#d92b2b');
+      p(2, 2, 4, 4, OL);
+      break;
+    case 'q_long':
+      // Tall ruler beside a long vivid crimson saffron stigma thread
+      p(-5, -6, 3, 12, OL);
+      p(-4, -5, 1, 10, '#fff3c4');
+      p(-3, -4, 2, 1, OL);
+      p(-3, 0, 2, 1, OL);
+      p(-3, 4, 2, 1, OL);
+      p(1, -6, 4, 12, OL);
+      p(2, -5, 2, 10, '#e02828');
+      break;
+    case 'q_dry':
+      // Radiant golden sun + crossed-out water droplet (perfectly dried!)
+      p(-7, -5, 6, 6, OL);
+      p(-6, -4, 4, 4, '#ffd43b');
+      p(1, -2, 5, 7, OL);
+      p(2, -1, 3, 5, '#4cc9f0');
+      for (let i = 0; i <= 5; i++) p(i, -2 + i, 2, 2, '#d92b2b');
+      break;
+    case 'q_aroma':
+      // Cloud/aroma waves + warm red heart (matching 44_sort_palette_hd aroma icon!)
+      p(-6, 0, 9, 5, OL);
+      p(-5, 1, 7, 3, '#f5e8cf');
+      p(-5, -4, 2, 3, '#e09f1f');
+      p(-2, -5, 2, 4, '#e09f1f');
+      p(2, -6, 5, 4, '#e63946');
+      p(3, -2, 3, 2, '#e63946');
+      break;
+    case 'q_petal':
+      // Royal violet crocus petal chalice
+      p(-5, -4, 10, 8, OL);
+      p(-4, -3, 8, 6, '#8e5ce6');
+      p(-2, -2, 3, 3, '#d4bfff');
+      p(-1, 4, 2, 3, '#3c8a4e');
+      break;
+    case 'q_thick':
+    default:
+      // Wide bold crimson saffron ribbon thread with horizontal width arrows
+      p(-3, -6, 6, 12, OL);
+      p(-2, -5, 4, 10, '#d92323');
+      p(-1, -5, 1, 10, '#ff7b6b');
+      p(-7, -1, 3, 2, OL);
+      p(4, -1, 3, 2, OL);
+      break;
+  }
+}
+
+// Draws a mini Lo smistamento-style delivery truck at (x, y, w, h) with a white rounded icon emblem plate!
+export function drawHarvestTruckPx(ctx, x, y, w, h, color, label, cropId = null, outId = null) {
+  const cabW = Math.max(12, Math.round(w * 0.25));
+  const boxW = w - cabW - 1;
+  // Ground shadow
+  px(ctx, x + 2, y + h - 2, w - 2, 3, 'rgba(20,30,36,0.28)');
+  // Tan cargo box (matching 43_sort_house_harvest.png!)
   px(ctx, x, y, boxW, h - 4, OL);
-  px(ctx, x + 2, y + 2, boxW - 4, h - 8, '#e3cfa8');
-  // Colored category emblem plate on cargo side
-  px(ctx, x + 4, y + 4, boxW - 8, h - 12, OL);
-  px(ctx, x + 5, y + 5, boxW - 10, h - 14, color);
-  px(ctx, x + 5, y + 5, boxW - 10, 2, 'rgba(255,255,255,0.35)');
-  // Truck cab on right
-  const cx0 = x + boxW + 1;
-  px(ctx, cx0, y + 5, cabW, h - 9, OL);
-  px(ctx, cx0 + 1, y + 6, cabW - 2, h - 11, '#52798c');
-  px(ctx, cx0 + 3, y + 8, cabW - 5, 6, '#cfeaf2'); // windshield
+  px(ctx, x + 2, y + 2, boxW - 4, h - 8, '#dfc292');
+  px(ctx, x + 2, y + 2, boxW - 4, 2, '#f2dec0');
+  px(ctx, x + 2, y + h - 8, boxW - 4, 2, '#c2a270');
+
+  // Crisp white rounded emblem square centered on cargo box with category icon inside!
+  const ew = Math.min(boxW - 8, 22);
+  const eh = Math.min(h - 10, 18);
+  const ex = Math.round(x + (boxW - ew) / 2);
+  const ey = Math.round(y + (h - 4 - eh) / 2);
+  px(ctx, ex - 1, ey - 1, ew + 2, eh + 2, OL);
+  px(ctx, ex, ey, ew, eh, '#ffffff');
+  px(ctx, ex, ey + eh - 2, ew, 2, color); // colored category underline bar inside plate
+  if (cropId && outId) {
+    drawHarvestCategoryIconPx(ctx, cropId, outId, Math.round(ex + ew / 2), Math.round(ey + eh / 2 - 1), 1);
+  } else {
+    px(ctx, ex + 3, ey + 3, ew - 6, eh - 6, color);
+  }
+
+  // Blue-slate truck cab on right
+  const cx0 = x + boxW;
+  px(ctx, cx0, y + 4, cabW, h - 8, OL);
+  px(ctx, cx0 + 1, y + 5, cabW - 2, h - 10, '#4c778a');
+  px(ctx, cx0 + 3, y + 7, Math.max(4, cabW - 5), 6, '#cfeaf2'); // windshield
+  px(ctx, x, y + h - 6, w, 3, '#2d3b42'); // dark bumper / chassis rail
+
   // Wheels
   for (const wx of [x + 6, x + w - 12]) {
     px(ctx, wx, y + h - 7, 7, 7, OL);
@@ -744,11 +1393,11 @@ export function drawHarvestTruckPx(ctx, x, y, w, h, color, label) {
   if (label) {
     ctx.font = '700 9px "Chakra Petch", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const tw = Math.min(w + 6, Math.ceil(ctx.measureText(label).width) + 6);
+    const tw = Math.min(w + 8, Math.ceil(ctx.measureText(label).width) + 6);
     const lx = Math.round(x + w / 2 - tw / 2);
     px(ctx, lx, y + h + 1, tw, 12, '#1c272e');
     ctx.fillStyle = '#fff7e6';
-    ctx.fillText(label, x + w / 2, y + h + 10, w + 4);
+    ctx.fillText(label, x + w / 2, y + h + 10, w + 6);
   }
 }
 
@@ -988,6 +1637,37 @@ function getValleyBackdrop(artW, artH, lateSummer) {
 }
 
 // ================================================================== 7. MAIN PERSPECTIVE FARMSTEAD SCENE
+export function fieldUVToNorm(W, H, fieldIdx, u, v) {
+  const artH = Math.ceil(H / 2);
+  const horY = Math.round(artH * 0.27) * 2;
+  const topY = horY + 12;
+  const availH = H - topY - 8;
+  const rowGap = 10;
+  const r0H = Math.round((availH - rowGap) * 0.45);
+  const r1H = availH - rowGap - r0H;
+
+  const row = fieldIdx < 2 ? 0 : 1;
+  const col = fieldIdx % 2;
+  const fy = row === 0 ? topY : topY + r0H + rowGap;
+  const fh = row === 0 ? r0H : r1H;
+  const topInset = row === 0 ? 22 : 12;
+  const botInset = row === 0 ? 13 : 5;
+  const midGap = 14;
+  const halfTop = (W - topInset * 2 - midGap) / 2;
+  const halfBot = (W - botInset * 2 - midGap) / 2;
+
+  const xTL = Math.round(col === 0 ? topInset : topInset + halfTop + midGap);
+  const xTR = Math.round(xTL + halfTop);
+  const xBL = Math.round(col === 0 ? botInset : botInset + halfBot + midGap);
+  const xBR = Math.round(xBL + halfBot);
+  const lx = xTL + (xBL - xTL) * v;
+  const rx = xTR + (xBR - xTR) * v;
+  return {
+    nx: (lx + (rx - lx) * u) / Math.max(1, W),
+    ny: (fy + fh * v) / Math.max(1, H),
+  };
+}
+
 export function drawFarmsteadScene(canvas, sim, t = 0) {
   if (!canvas || !sim) return [];
   const rect = canvas.getBoundingClientRect();
@@ -1138,7 +1818,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     }
 
     // ---- Owned Field: Detailed Pixel Soil, Wooden Fence, Stressors, Multi-Stage Crops & Machines!
-    const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
+    const crop = CROP_BY_ID[rt?.cropId || field.cropId] || CROP_BY_ID.wheat;
     const up = field.upgrades;
     const damp = rt && rt.waterFx > 0;
     const ripe = !!(rt && rt.harvestReady && !rt.harvested);
@@ -1240,34 +1920,46 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     }
 
     // 5. Multi-Stage Crop-Specific Pixel Plants (16 spacious 4x4 spots, plant-by-plant!)
-    // Before "Inizia stagione" (sim.phase === 'prep'), there is NOTHING on the field — just bare plowed furrows!
     const isPrep = sim.phase === 'prep';
+    const ruined = !!(rt && rt.ruined);
     const seeded = isPrep ? 0 : (rt ? rt.seededFrac : 1);
     const growth = rt ? rt.growth : 0;
     const rows = 4, cols = 4;
     const totalSpots = rows * cols; // 16 individual plants!
 
     if (!isPrep && harvested) {
-      // Neat golden stubble + 2 packed wooden harvest crates sitting in the field!
+      // Neat golden stubble + packed wooden harvest crates (or cleared stubble if crop was ruined!)
       for (let r = 0; r < rows; r++) {
         const v = 0.24 + (r / (rows - 1)) * 0.56;
         for (let c = 0; c < cols; c++) {
           const u = 0.16 + (c / (cols - 1)) * 0.68;
           const [px0, py0] = mapPt(u, v);
-          px(ctx, px0 - 2, py0 - 2, 4, 3, '#c9a24b');
+          px(ctx, px0 - 2, py0 - 2, 4, 3, ruined ? '#635346' : '#c9a24b');
         }
       }
-      for (const cu of [0.36, 0.64]) {
-        const [kx, ky] = mapPt(cu, 0.52);
-        shadowEllipse(ctx, kx, ky + 6, 10, 3, 0.28);
-        px(ctx, kx - 8, ky - 6, 16, 12, OL);
-        px(ctx, kx - 7, ky - 5, 14, 10, '#c89658');
-        px(ctx, kx - 7, ky - 1, 14, 1, '#8c5e32');
-        px(ctx, kx - 5, ky - 8, 10, 4, crop.color);
+      if (!ruined) {
+        for (const cu of [0.36, 0.64]) {
+          const [kx, ky] = mapPt(cu, 0.52);
+          shadowEllipse(ctx, kx, ky + 6, 10, 3, 0.28);
+          px(ctx, kx - 8, ky - 6, 16, 12, OL);
+          px(ctx, kx - 7, ky - 5, 14, 10, '#c89658');
+          px(ctx, kx - 7, ky - 1, 14, 1, '#8c5e32');
+          px(ctx, kx - 5, ky - 8, 10, 4, crop.color);
+        }
+      }
+    } else if (!isPrep && ruined) {
+      // Withered dead brown stalks when overwhelmed by stressors (0 harvest!)
+      for (let r = 0; r < rows; r++) {
+        const v = 0.24 + (r / (rows - 1)) * 0.56;
+        for (let c = 0; c < cols; c++) {
+          const u = 0.16 + (c / (cols - 1)) * 0.68;
+          const [px0, py0] = mapPt(u, v);
+          px(ctx, px0 - 2, py0 - 4, 2, 5, '#4a3b2e');
+          px(ctx, px0, py0 - 3, 3, 2, '#69533f');
+        }
       }
     } else if (!isPrep) {
-      // Grape vineyard trellis wire along each row once growing
-      if (crop.id === 'grape' && seeded > 0 && growth > 0.2) {
+      if (crop.id === 'grape' && seeded > 0 && growth > 0.15) {
         for (let r = 0; r < rows; r++) {
           const v = 0.24 + (r / (rows - 1)) * 0.56;
           const [lx0, ly0] = mapPt(0.11, v);
@@ -1281,6 +1973,10 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
 
       const plantedArr = rt && Array.isArray(rt.planted) ? rt.planted : null;
+      const queuedArr = rt && Array.isArray(rt.queuedSpots) ? rt.queuedSpots : null;
+      const spotGrowthArr = rt && Array.isArray(rt.spotGrowth) ? rt.spotGrowth : null;
+      const spotStateArr = rt && Array.isArray(rt.spotState) ? rt.spotState : null;
+      const spotFxArr = rt && Array.isArray(rt.spotFx) ? rt.spotFx : null;
       for (let r = 0; r < rows; r++) {
         const v = 0.24 + (r / (rows - 1)) * 0.56;
         for (let c = 0; c < cols; c++) {
@@ -1290,20 +1986,96 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           const isPlanted = plantedArr
             ? !!plantedArr[idxCell]
             : (idxCell < Math.round(seeded * totalSpots));
+          const pState = spotStateArr ? spotStateArr[idxCell] : 'ok';
+          const fxObj = spotFxArr ? spotFxArr[idxCell] : null;
 
           if (isPlanted) {
-            const sway = Math.round(Math.sin(t * 2.4 + r * 1.1 + c * 0.8) * (growth > 0.4 ? 1.2 : 0.4));
-            drawFieldPlantPx(ctx, crop.id, px0, py0, growth, sway);
+            const spotG = spotGrowthArr ? spotGrowthArr[idxCell] : growth;
+            if (pState === 'dead') {
+              // Withered dead brown stub killed by birds or fungi!
+              shadowEllipse(ctx, px0, py0 + 1, 4, 1.5, 0.22);
+              px(ctx, px0 - 2, py0 - 4, 2, 5, '#3b2b20');
+              px(ctx, px0, py0 - 3, 3, 2, '#634b39');
+              px(ctx, px0 - 4, py0 - 1, 2, 2, '#755a44');
+            } else {
+              if (pState === 'waterlogged') {
+                // Soggy blue waterlogged puddle under over-watered plant!
+                px(ctx, px0 - 6, py0 - 1, 12, 3, 'rgba(62, 166, 230, 0.72)');
+              } else if (pState === 'burned') {
+                // Scorched yellow-amber ring under over-fertilized / stressed plant!
+                px(ctx, px0 - 6, py0 - 1, 12, 3, 'rgba(217, 152, 38, 0.65)');
+              }
+              const sway = Math.round(Math.sin(t * 2.4 + r * 1.1 + c * 0.8) * (spotG > 0.4 ? 1.2 : 0.4));
+              drawFieldPlantPx(ctx, crop.id, px0, py0, spotG, sway);
+              if (pState === 'waterlogged') {
+                // Soggy drooping blue water drops on leaves -> yields less harvest!
+                const drip = Math.round((t * 6 + idxCell) % 4);
+                px(ctx, px0 - 4, py0 - 7 + drip, 2, 3, '#4cc9f0');
+                px(ctx, px0 + 3, py0 - 6 + ((drip + 2) % 4), 2, 3, '#90e0ef');
+              } else if (pState === 'burned') {
+                // Yellowed scorched leaf tips & stress wisp -> yields less harvest!
+                const wisp = Math.round((t * 5 + idxCell) % 4);
+                px(ctx, px0 - 3, py0 - 7, 3, 2, '#e8a825');
+                px(ctx, px0 + 2, py0 - 9 - wisp, 2, 2, '#ff9f1c');
+              }
+            }
           } else {
             // Unseeded planting pit waiting to be clicked plant-by-plant!
             px(ctx, px0 - 3, py0 - 1, 6, 3, '#9c7552');
             px(ctx, px0 - 2, py0 - 2, 4, 3, '#3b2618');
+            if (queuedArr && queuedArr[idxCell]) {
+              // Tiny golden seed-marker waiting for the farmer to walk over and plant it!
+              px(ctx, px0 - 1, py0 - 2, 2, 2, '#ffd43b');
+            }
             hits.push({ x: px0 - 11, y: py0 - 11, w: 22, h: 22, kind: 'seed-spot', fieldIdx: idx, spotIdx: idxCell });
+          }
+
+          // Per-plant kill / sickness animation burst!
+          if (fxObj && fxObj.ttl > 0) {
+            const p = 1 - clampNum(fxObj.ttl / Math.max(0.1, fxObj.maxTtl || 1.3), 0, 1);
+            if (fxObj.kind === 'bird-kill') {
+              // Flying torn leaf shreds + rising red '-1' plant-killed indicator!
+              for (let k = 0; k < 4; k++) {
+                const ang = k * 1.57 + 0.4;
+                const sx = px0 + Math.cos(ang) * (3 + p * 11);
+                const sy = py0 - 5 + Math.sin(ang) * (2 + p * 8) - (1 - p) * 3;
+                px(ctx, sx, sy, 2, 2, k % 2 ? '#6ab04c' : '#e8c167');
+              }
+              const by = Math.round(py0 - 11 - p * 10);
+              px(ctx, px0 - 6, by - 6, 13, 9, OL);
+              px(ctx, px0 - 5, by - 5, 11, 7, '#d92b2b');
+              ctx.fillStyle = '#ffffff';
+              ctx.font = '700 7.5px "Chakra Petch", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('-1', px0, by + 1);
+            } else if (fxObj.kind === 'fungus-kill') {
+              // Swirling toxic purple & amber spore cloud shriveling the plant!
+              for (let k = 0; k < 5; k++) {
+                const ang = p * 5 + k * 1.25;
+                const sx = px0 + Math.cos(ang) * (2 + p * 10);
+                const sy = py0 - 4 - p * 13 + Math.sin(ang) * 3;
+                px(ctx, sx - 1, sy - 1, 3, 3, k % 2 ? '#9d4edd' : '#f08c00');
+              }
+              const by = Math.round(py0 - 11 - p * 10);
+              px(ctx, px0 - 6, by - 6, 13, 9, OL);
+              px(ctx, px0 - 5, by - 5, 11, 7, '#5a189a');
+              ctx.fillStyle = '#ffd43b';
+              ctx.font = '700 7.5px "Chakra Petch", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('-1', px0, by + 1);
+            } else if (fxObj.kind === 'waterlogged' || fxObj.kind === 'burned') {
+              // Overspray splash / scorch puff over sickened plants!
+              const col = fxObj.kind === 'waterlogged' ? '#4cc9f0' : '#ff9f1c';
+              for (let k = 0; k < 4; k++) {
+                const sx = px0 + (k - 1.5) * (3 + p * 3);
+                const sy = py0 - 5 - p * 9 + (k % 2) * 3;
+                px(ctx, sx, sy, 2, 2, col);
+              }
+            }
           }
         }
       }
 
-      // Twinkling golden harvest sparkles when 100% ripe!
       if (ripe) {
         for (let sp = 0; sp < 5; sp++) {
           const blink = Math.sin(t * 6 + sp * 1.7) > 0.2;
@@ -1315,29 +2087,36 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // 6. Creeping Organic Fungal Mycelium & Shaded Spore Caps (rt.fungus) — clickable directly!
-    if (!isPrep && rt && rt.fungus) {
+    // 6. Creeping Organic Fungal Mycelium — spreads MORE AND MORE across the whole field if left uncleaned!
+    if (!isPrep && !ruined && rt && rt.fungus) {
       const [fx0, fy0] = mapPt(rt.fungus.x, rt.fungus.y);
-      const sev = rt.fungus.severity || 0.3;
-      const rx = Math.round(16 + sev * 16), ry = Math.round(11 + sev * 10);
-      // Ragged creeping dark blight web
+      const sev = rt.fungus.severity || 0.2;
+      const rx = Math.round(14 + sev * 44), ry = Math.round(10 + sev * 26);
+      const minY = fy + 18, maxY = fy + fh - 6;
       for (let dy = -ry; dy <= ry; dy += 2) {
+        const py = Math.round(fy0 + dy);
+        if (py < minY || py > maxY) continue;
+        const vRow = (py - fy) / Math.max(1, fh);
+        const minX = Math.round(xTL + (xBL - xTL) * vRow) + 4;
+        const maxX = Math.round(xTR + (xBR - xTR) * vRow) - 4;
         for (let dx = -rx; dx <= rx; dx += 2) {
+          const px0 = Math.round(fx0 + dx);
+          if (px0 < minX || px0 > maxX) continue;
           const dist = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
-          const tendril = Math.sin(Math.atan2(dy, dx) * 5 + rt.fungus.seed) * 0.22;
+          const tendril = Math.sin(Math.atan2(dy, dx) * 6 + rt.fungus.seed) * 0.24;
           if (dist + tendril <= 1.0) {
-            const sh = dist < 0.4 ? '#190f21' : dist < 0.75 ? '#2b1938' : '#3f2552';
-            px(ctx, fx0 + dx, fy0 + dy, 2, 2, sh);
+            const sh = dist < 0.38 ? '#150c1c' : dist < 0.72 ? '#291736' : '#412554';
+            px(ctx, px0, py, 2, 2, sh);
           }
         }
       }
-      // Shaded colored mushroom/spore pustules + drifting spores
       const sCols = [['#d9821e', '#ffb84d'], ['#9338e6', '#d699ff'], ['#1fa863', '#80f5b5']];
-      for (let k = 0; k < 7; k++) {
-        const ang = k * 1.05 + rt.fungus.seed;
-        const rad = (0.2 + (k % 3) * 0.24);
-        const sx = fx0 + Math.cos(ang) * rx * rad;
-        const sy = fy0 + Math.sin(ang) * ry * rad;
+      const nCaps = Math.min(15, 5 + Math.round(sev * 10));
+      for (let k = 0; k < nCaps; k++) {
+        const ang = k * 1.13 + rt.fungus.seed;
+        const rad = 0.16 + ((k * 0.21) % 0.68);
+        const sx = clampNum(fx0 + Math.cos(ang) * rx * rad, bx + 8, bx + bw - 8);
+        const sy = clampNum(fy0 + Math.sin(ang) * ry * rad, minY + 2, maxY - 2);
         const [dk, hi] = sCols[k % rt.fungus.strains];
         px(ctx, sx - 3, sy - 3, 6, 5, OL);
         px(ctx, sx - 2, sy - 2, 4, 3, dk);
@@ -1346,7 +2125,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       const drift = (t * 9) % 10;
       px(ctx, fx0 - 5, fy0 - 6 - drift, 2, 2, sCols[0][1]);
       if (rt.fungus.strains > 1) px(ctx, fx0 + 6, fy0 - 3 - ((drift + 5) % 10), 2, 2, sCols[1][1]);
-      hits.push({ x: fx0 - rx - 5, y: fy0 - ry - 6, w: rx * 2 + 10, h: ry * 2 + 12, kind: 'fungus', fieldIdx: idx });
+      hits.push({ x: Math.max(bx, fx0 - rx), y: Math.max(fy, fy0 - ry), w: Math.min(bw, rx * 2), h: Math.min(fh, ry * 2), kind: 'fungus', fieldIdx: idx });
     }
 
     // 7. Installed Field Hardware & Autonomous Farm Machines (hidden during Prep so field is clean & empty before season start!)
@@ -1481,12 +2260,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // 7b. Live Pixel Farmer running around performing MANUAL labor (sowing, chasing birds, watering, fertilizing, spraying)!
-    if (!isPrep && rt && rt.farmer && rt.farmer.ttl > 0) {
-      const [fpx, fpy] = mapPt(rt.farmer.u, rt.farmer.v);
-      drawFieldFarmerPx(ctx, fpx, fpy, rt.farmer, t);
-    }
-
     // 8. Live Birds flying in or pecking on the field (with obvious interactive target reticle & '!' badge!)
     if (!isPrep && rt && Array.isArray(rt.birds)) {
       for (const b of rt.birds) {
@@ -1495,12 +2268,10 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         drawBirdSprite(ctx, bx0, flyY, b.type, b.state !== 'peck', t, 1.15);
 
         if (b.state !== 'flee') {
-          // Pecking seed/crumb particles flying up so players clearly see crop damage!
           if (b.state === 'peck' && Math.sin(t * 14 + b.id) > 0) {
             px(ctx, bx0 + 10, flyY - 1, 2, 2, '#ffe066');
             px(ctx, bx0 + 13, flyY - 4, 2, 2, '#c99b38');
           }
-          // Obvious pulsing target corner brackets + red/gold '!' tap callout above the bird!
           const pulse = Math.round(Math.sin(t * 8 + b.id) * 1.5);
           const rx0 = Math.round(bx0 - 15 - pulse), ry0 = Math.round(flyY - 13 - pulse);
           const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
@@ -1509,7 +2280,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
           px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
           px(ctx, rx0 + rw0 - 5, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0 + rh0 - 5, 2, 5, bCol);
-          // Bouncing '!' badge
           const byBadge = ry0 - 10;
           px(ctx, bx0 - 5, byBadge, 10, 10, OL);
           px(ctx, bx0 - 4, byBadge + 1, 8, 8, '#e63229');
@@ -1523,15 +2293,20 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
 
     // 9. Compact Field Header Pill Bar
     const cropName = tr(crop.name, crop.nameEn);
-    const pct = harvested ? 100 : !rt ? 0 : rt.seededFrac < 1 ? Math.round(rt.seededFrac * 100) : Math.round(rt.growth * 100);
-    const healthPct = rt ? Math.max(10, Math.round(rt.health * 100)) : 100;
+    const growthPct = rt ? Math.round((rt.growth || 0) * 100) : 0;
+    const sownCount = rt && Array.isArray(rt.planted) ? rt.planted.filter(Boolean).length : 0;
+    const healthPct = ruined ? 0 : rt ? Math.max(0, Math.round(rt.health * 100)) : 100;
     const rightTxt = harvested
-      ? tr('Raccolto ✓', 'Harvested ✓')
-      : ripe
-        ? tr('100% · Pronto!', '100% · Ready!')
-        : `${pct}% · ${tr('Sal', 'HP')} ${healthPct}%`;
+      ? tr('Fine ✓', 'Done ✓')
+      : ruined
+        ? tr('Perso 0%', 'Lost 0%')
+        : ripe
+          ? (growthPct >= 99 ? tr('100% · Pronto!', '100% · Ready!') : `${growthPct}% · ${tr('Raccogli!', 'Harvest!')}`)
+          : (rt && rt.seededFrac < 1 && growthPct < 8)
+            ? `${sownCount}/16 · ${tr('Sal', 'HP')} ${healthPct}%`
+            : `${growthPct}% · ${tr('Sal', 'HP')} ${healthPct}%`;
 
-    px(ctx, xTL + 2, fy + 3, halfTop - 4, 15, 'rgba(24, 36, 42, 0.82)');
+    px(ctx, xTL + 2, fy + 3, halfTop - 4, 15, 'rgba(24, 36, 42, 0.84)');
     ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
     const rightW = ctx.measureText(rightTxt).width;
     const maxLeftW = Math.max(42, (xTR - xTL) - rightW - 16);
@@ -1539,15 +2314,19 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     ctx.textAlign = 'left';
     ctx.fillText(`#${idx + 1} ${cropName}`, xTL + 5, fy + 14, maxLeftW);
     ctx.textAlign = 'right';
-    ctx.fillStyle = ripe ? '#ffe066' : healthPct < 65 ? '#ff8fa3' : '#a8f0b0';
+    ctx.fillStyle = ruined ? '#ff595e' : ripe ? '#ffe066' : healthPct < 50 ? '#ff8fa3' : '#a8f0b0';
     ctx.fillText(rightTxt, xTR - 5, fy + 14);
 
-    // 10. Direct Stressor / Harvest / Seed Action Badge at bottom of field
+    // 10. Direct Stressor / Harvest / Ruined / Seed Action Badge at bottom of field
     if (rt && !harvested) {
       let alertTxt = '';
       let alertCol = '#e05a2b';
       let alertKind = '';
-      if (ripe) {
+      if (ruined) {
+        alertTxt = tr('Perso! Pulisci (0)', 'Crop lost! Clear');
+        alertCol = '#7a1f1f';
+        alertKind = 'clear-ruined';
+      } else if (ripe) {
         alertTxt = tr('Tocca: Raccogli!', 'Tap: Harvest!');
         alertCol = '#d99116';
         alertKind = 'harvest';
@@ -1555,17 +2334,17 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         alertTxt = up.seeder === 1 ? tr('Avvia trattore!', 'Run tractor!') : tr('Tocca: Semina!', 'Tap: Sow!');
         alertCol = '#c9821e';
         alertKind = 'seed';
-      } else if (rt.fungus) {
+      } else if (rt.fungus && !rt.fungusPending) {
         alertTxt = tr('Fungo! Apri Lab', 'Fungus! Open Lab');
-        alertCol = (rt.fungus.severity || 0) > 0.7 ? '#c92a2a' : '#7b2cbf';
+        alertCol = (rt.fungus.severity || 0) > 0.65 ? '#c92a2a' : '#7b2cbf';
         alertKind = 'fungus';
-      } else if (rt.dryAlert) {
+      } else if (rt.dryAlert && !rt.dryPending) {
         alertTxt = tr('Secco! Irriga', 'Dry! Irrigate');
-        alertCol = (rt.dryUrgency || 0) > 0.7 ? '#c92a2a' : '#247ba0';
+        alertCol = (rt.dryUrgency || 0) > 0.65 ? '#c92a2a' : '#247ba0';
         alertKind = 'dry';
-      } else if (rt.nutAlert) {
+      } else if (rt.nutAlert && !rt.nutPending) {
         alertTxt = tr('Carente! Concima', 'Low! Fertilize');
-        alertCol = (rt.nutUrgency || 0) > 0.7 ? '#c92a2a' : '#588b2e';
+        alertCol = (rt.nutUrgency || 0) > 0.65 ? '#c92a2a' : '#588b2e';
         alertKind = 'nut';
       }
       if (alertTxt) {
@@ -1583,16 +2362,84 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // Clicking a ripe field harvests it; clicking any other owned field selects it & shows the small Field Info Tab!
     hits.push({
       x: bx, y: fy, w: bw, h: fh,
-      kind: ripe ? 'harvest' : 'select-field',
+      kind: ruined ? 'clear-ruined' : ripe ? 'harvest' : 'select-field',
       fieldIdx: idx,
     });
   }
 
+  // ---- 11. Single Physical Farmstead Farmer (walks across fields & central lane; occupied during manual chores!)
+  if (sim.phase === 'growing' && sim.farmer) {
+    const fm = sim.farmer;
+    const fx = fm.nx * W, fy = fm.ny * H;
+
+    // Dotted route trail ahead of the farmer while sprinting across to another field / task!
+    if (fm.waypoints && fm.waypoints.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 243, 176, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy + 2);
+      for (const wp of fm.waypoints) ctx.lineTo(wp.nx * W, wp.ny * H + 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Kicking boot dust puffs while running
+    if (fm.moving) {
+      for (let d = 0; d < 2; d++) {
+        const age = ((t * 5 + d * 0.5) % 1);
+        px(ctx, fx - (fm.dir || 1) * (6 + age * 8), fy + 2 - age * 3, 3, 3, 'rgba(235, 216, 184, 0.72)');
+      }
+    }
+
+    drawFieldFarmerPx(ctx, fx, fy, {
+      dir: fm.dir || 1,
+      moving: !!fm.moving,
+      task: fm.job ? (fm.job.arrived ? fm.job.type : 'run') : 'idle',
+    }, t);
+
+    // Floating BUSY! warning or Active Task Progress Bar above the farmer's straw hat!
+    if ((fm.busyFlash || 0) > 0) {
+      const txt = tr('OCCUPATO!', 'BUSY!');
+      ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
+      const tw = Math.ceil(ctx.measureText(txt).width) + 10;
+      const bx0 = clampNum(Math.round(fx - tw / 2), 4, W - tw - 4);
+      const by0 = Math.max(6, Math.round(fy - 34));
+      px(ctx, bx0 - 1, by0 - 1, tw + 2, 15, OL);
+      px(ctx, bx0, by0, tw, 13, '#d92b2b');
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(txt, bx0 + tw / 2, by0 + 10);
+    } else if (fm.job) {
+      const lbl = fm.job.statusText || '';
+      const prog = fm.job.arrived && fm.job.workTotal > 0
+        ? 1 - (fm.job.workLeft / fm.job.workTotal)
+        : 0;
+      ctx.font = '700 8.5px "Chakra Petch", system-ui, sans-serif';
+      const tw = Math.max(46, Math.ceil(ctx.measureText(lbl).width) + 8);
+      const bx0 = clampNum(Math.round(fx - tw / 2), 4, W - tw - 4);
+      const by0 = Math.max(6, Math.round(fy - 36));
+      px(ctx, bx0 - 1, by0 - 1, tw + 2, 17, OL);
+      px(ctx, bx0, by0, tw, 15, '#1d2c36');
+      if (fm.job.arrived) {
+        const barCol = fm.job.type === 'water' ? '#4cc9f0' : fm.job.type === 'spray' ? '#c77dff' : fm.job.type === 'fert' ? '#aacc00' : '#ffd43b';
+        px(ctx, bx0 + 2, by0 + 11, Math.max(2, Math.round((tw - 4) * clampNum(prog, 0, 1))), 2, barCol);
+      }
+      ctx.fillStyle = '#fff7e6';
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, bx0 + tw / 2, by0 + 9);
+    }
+  }
+
   ctx.restore();
   return hits;
+}
+
+function clampNum(v, a, b) {
+  return v < a ? a : v > b ? b : v;
 }
 
 // Hand-crafted 4-stage pixel plants for Soft Wheat, Wild Strawberries, Matese Grapes & Alpine Saffron!
@@ -1748,6 +2595,12 @@ function drawFieldFarmerPx(ctx, fx, fy, farmer, t) {
       const sT = ((t * 8 + d * 0.25) % 1);
       px(ctx, x + dir * (9 + sT * 8), by - 7 + (d - 1.5) * 2, 2, 2, d % 2 ? '#ffb84d' : '#d699ff');
     }
+  } else if (farmer.task === 'run') {
+    // Pumping running arms + sweat droplet while sprinting across fields!
+    const swing = Math.round(Math.sin(t * 20) * 3);
+    px(ctx, x - 6 + swing, by - 6, 3, 4, '#c94c38');
+    px(ctx, x + 4 - swing, by - 6, 3, 4, '#c94c38');
+    px(ctx, x - dir * 7, by - 13, 2, 3, '#6ee8ff');
   }
 }
 

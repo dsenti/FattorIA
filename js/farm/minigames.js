@@ -15,6 +15,7 @@ import {
   drawWinterOffice, drawNeighborReaction, drawBirdPhotoCard,
   drawSoilBackdropPx, drawSoilCellPx, drawSoilSensorPx,
   drawCropHarvestItemPx, drawHarvestTruckPx,
+  drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
 } from './art.js';
 
 function rng(seed) {
@@ -603,14 +604,14 @@ export function evaluateSoilPlan(truth, shapes, invert, sysLv) {
   const wasteFrac = totalCells ? wasted / totalCells : 0;
   const discount = sysLv >= 1 ? 0.6 : 1.0;
   const cost = Math.max(2, Math.round((2 + wasteFrac * 18) * discount));
-  return { coverage, wasteFrac, cost, inRegion };
+  return { coverage, wasteFrac, cost, inRegion, truth };
 }
 
-export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, onApplied, onOpenShop, onClose }) {
+export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCropId, onApplied, onOpenShop, onClose }) {
   const isWater = kind === 'dry';
   const probeLv = field.upgrades.soilProbe || 0;
   const sysLv = isWater ? field.upgrades.irrigation : field.upgrades.fertilizer;
-  const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
+  const crop = CROP_BY_ID[activeCropId || field.cropId] || CROP_BY_ID.wheat;
   const truth = makeSoilTruth(crop.soilComplexity, seed || 11);
 
   const spec = SOIL_PROBE_SPECS[Math.min(SOIL_PROBE_SPECS.length - 1, Math.max(0, probeLv))];
@@ -778,13 +779,19 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, onApplie
       const activeShapes = getActiveShapes();
       if (applied) {
         noteEl.hidden = false;
-        noteEl.className = `fm-note ${applied.coverage >= 0.7 ? 'ok' : 'warn'}`;
-        noteEl.innerHTML = `<b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo precisione:', 'Precision cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}`;
+        const tooMuch = applied.wasteFrac > 0.08;
+        noteEl.className = `fm-note ${applied.coverage >= 0.7 && !tooMuch ? 'ok' : 'warn'}`;
+        const overTxt = tooMuch
+          ? `<br><b>${isWater
+            ? tr(`Troppa acqua sulle zone già umide (${Math.round(applied.wasteFrac * 100)}% eccesso): alcune piante sono fradice e daranno meno raccolto!`, `Too much water on moist soil (${Math.round(applied.wasteFrac * 100)}% excess): waterlogged plants feel sick and give less harvest!`)
+            : tr(`Troppo concime sulle zone già ricche (${Math.round(applied.wasteFrac * 100)}% eccesso): alcune piante sono stressate e daranno meno raccolto!`, `Too much fertilizer on rich soil (${Math.round(applied.wasteFrac * 100)}% excess): stressed plants feel sick and give less harvest!`)}</b>`
+          : '';
+        noteEl.innerHTML = `<b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo:', 'Cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}${overTxt}`;
       } else if (activeShapes.length > 0) {
         const previewEv = evaluateSoilPlan(truth, activeShapes, invert, sysLv);
         noteEl.hidden = false;
         noteEl.className = 'fm-note';
-        noteEl.innerHTML = `${tr('Costo stimato applicazione:', 'Estimated application cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}`;
+        noteEl.innerHTML = `${tr('Costo stimato:', 'Estimated cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)} · ${tr('Attenzione: non bagnare/concimare le zone già sane!', 'Careful: avoid over-treating healthy soil!')}`;
       } else {
         const pending = samples.some((s) => performance.now() - s.placedAt < s.readMs);
         if (pending && probeLv === 0) {
@@ -974,7 +981,7 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
           `<b>${tr('Email di consulenza', 'Consulting Email')} · ${sender}</b>` +
           (!answered ? `<span class="fm-fee-badge">+${rewardCoins} / -${penaltyCoins} ${spriteImgHTML('u_coin', 13, 13)}</span>` : '') +
         '</div>' +
-        '<canvas class="fm-neighbor-can" id="cm-can" width="220" height="86"></canvas>' +
+        '<canvas class="fm-neighbor-can" id="cm-can" width="304" height="112"></canvas>' +
         `<div class="fm-email-quote">${ask}</div>` +
         choicesHTML +
         (answered
@@ -989,6 +996,7 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
       overlay.querySelector('#cm-can'),
       !answered ? 'ask' : answered.ok ? 'love' : 'angry',
       performance.now() / 1000,
+      email.id,
     );
 
     overlay.querySelectorAll('[data-ans]').forEach((b) => b.addEventListener('click', () => {
@@ -1006,7 +1014,7 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
   const loop = (now) => {
     const cv = overlay.querySelector('#cm-can');
     if (cv && !overlay.hidden) {
-      drawNeighborReaction(cv, !answered ? 'ask' : answered.ok ? 'love' : 'angry', now / 1000);
+      drawNeighborReaction(cv, !answered ? 'ask' : answered.ok ? 'love' : 'angry', now / 1000, email.id);
       raf = requestAnimationFrame(loop);
     }
   };
@@ -1015,48 +1023,55 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
 }
 
 // ================================================================== 6. VISUAL LO SMISTAMENTO-STYLE PER-FIELD HARVEST DECISION TREE
-// Computes gate coordinates & truck slots for 1-, 2-, 3-, and 4-gate crop trees on a 320x252 canvas.
+// Computes gate coordinates, flared colored chute funnel heights & truck slots for 1..4-gate crop trees on a 328x268 canvas.
 // Matches Lo smistamento convention: NO (✗) branches LEFT, YES (✓) branches RIGHT!
-function computeVisualTreeLayout(crop, W = 320, H = 252) {
+function computeVisualTreeLayout(crop, W = 328, H = 268) {
   const tree = crop.tree;
   const outs = tree.outputs;
   const nOut = outs.length;
+  const nGates = tree.gates.length;
   const padX = 12;
   const slotW = (W - padX * 2) / nOut;
   // Reverse outputs left-to-right so NO (reject/feed) lands naturally on the left and YES (prime/gold) on the right!
   const orderedOuts = outs.slice().reverse();
   const leafX = {};
+  const funnelYByLeaf = {};
+  const baseFunnelY = nGates === 1 ? 152 : nGates === 2 ? 182 : nGates === 3 ? 182 : 190;
+
   const trucks = orderedOuts.map((o, i) => {
     const cx = Math.round(padX + slotW * (i + 0.5));
     leafX[o.id] = cx;
-    return { ...o, cx, x: Math.round(cx - Math.min(72, slotW - 4) / 2), y: H - 43, w: Math.round(Math.min(72, slotW - 4)), h: 26 };
+    const fy = (nGates === 2 && i === 0) ? 148 : baseFunnelY;
+    funnelYByLeaf[o.id] = fy;
+    const tw = Math.round(Math.min(76, slotW - 4));
+    return { ...o, cx, funnelY: fy, x: Math.round(cx - tw / 2), y: H - 44, w: tw, h: 28 };
   });
 
-  const nGates = tree.gates.length;
   let gateCoords = [];
   if (nGates === 1) {
-    gateCoords = [{ x: 160, y: 112 }];
+    gateCoords = [{ x: Math.round(W / 2), y: 108 }];
   } else if (nGates === 2) {
     gateCoords = [
-      { x: 132, y: 98 },
-      { x: 206, y: 148 },
+      { x: 130, y: 98 },
+      { x: 212, y: 146 },
     ];
   } else if (nGates === 3) {
     gateCoords = [
-      { x: 160, y: 95 },
-      { x: 236, y: 146 }, // gate 1 (YES from 0)
-      { x: 84, y: 146 },  // gate 2 (NO from 0)
+      { x: Math.round(W / 2), y: 94 },
+      { x: 242, y: 143 }, // gate 1 (YES from 0)
+      { x: 86, y: 143 },  // gate 2 (NO from 0)
     ];
   } else {
     // 4 gates (Alpine Saffron: 0 -> NO:compost, YES:1; 1 -> NO:3, YES:2)
     gateCoords = [
-      { x: 116, y: 86 },
+      { x: 114, y: 88 },
       { x: 196, y: 124 },
-      { x: 248, y: 162 },
-      { x: 138, y: 162 },
+      { x: 250, y: 160 },
+      { x: 144, y: 160 },
     ];
   }
-  return { trucks, leafX, gateCoords, hopperY: 10, hopperH: 48, chuteTopY: H - 58 };
+  const gateSize = nGates >= 4 ? 30 : 34;
+  return { trucks, leafX, funnelYByLeaf, gateCoords, gateSize };
 }
 
 function traceHarvestItem(crop, board, item) {
@@ -1079,7 +1094,6 @@ function traceHarvestItem(crop, board, item) {
 }
 
 export function openHarvestModal(overlay, opts) {
-  // Supports single-field click-to-harvest (`fieldReport`) as well as multi-report fallback
   const rep = opts.fieldReport || (opts.fieldReports && opts.fieldReports[0]);
   if (!rep) return () => {};
   const seasonNo = opts.seasonNo || opts.farm?.season || 1;
@@ -1092,7 +1106,7 @@ export function openHarvestModal(overlay, opts) {
     rep.testedEv = { ready: true, acc: 1, mult: 1.5, right: tree.batch.length, total: tree.batch.length };
   }
 
-  let pickingGate = null; // index of gate currently being edited in the Question Picker Palette
+  let pickingGate = null;
   let inspectedIdx = null;
   let animStart = rep.autoSorted ? 1 : 0;
   let animProgress = rep.autoSorted ? 1 : 0;
@@ -1113,44 +1127,49 @@ export function openHarvestModal(overlay, opts) {
     ctx.fillStyle = '#efe5d2';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#e2d5be';
-    for (let y = 18; y < H - 42; y += 18) ctx.fillRect(0, y, W, 1);
+    for (let y = 18; y < H - 30; y += 18) ctx.fillRect(0, y, W, 1);
     // Asphalt road strip along bottom for trucks
     ctx.fillStyle = '#475259';
-    ctx.fillRect(0, H - 25, W, 25);
+    ctx.fillRect(0, H - 27, W, 27);
     ctx.fillStyle = '#22313a';
-    ctx.fillRect(0, H - 26, W, 2);
+    ctx.fillRect(0, H - 28, W, 2);
     ctx.fillStyle = 'rgba(232, 224, 207, 0.55)';
-    for (let rx = 8; rx < W; rx += 22) ctx.fillRect(rx, H - 18, 10, 2);
+    for (let rx = 8; rx < W; rx += 22) ctx.fillRect(rx, H - 19, 10, 2);
 
-    // Little sorting-barn windows
-    for (const wx of [12, W - 30]) {
-      ctx.fillStyle = '#9e7852'; ctx.fillRect(wx - 1, 74, 19, 21);
-      ctx.fillStyle = '#cfeaf2'; ctx.fillRect(wx + 1, 76, 15, 17);
+    // Little sorting-barn windows flanking the tree
+    for (const wx of [10, W - 28]) {
+      ctx.fillStyle = '#9e7852'; ctx.fillRect(wx - 1, 76, 19, 21);
+      ctx.fillStyle = '#cfeaf2'; ctx.fillRect(wx + 1, 78, 15, 17);
       ctx.fillStyle = '#9e7852';
-      ctx.fillRect(wx + 8, 76, 1, 17);
-      ctx.fillRect(wx + 1, 84, 15, 1);
+      ctx.fillRect(wx + 8, 78, 1, 17);
+      ctx.fillRect(wx + 1, 86, 15, 1);
     }
 
     const lay = computeVisualTreeLayout(rep.crop, W, H);
     const outById = Object.fromEntries(tree.outputs.map((o) => [o.id, o]));
+    const halfG = Math.round(lay.gateSize / 2);
     gateHitBoxes = [];
     itemHitBoxes = [];
 
-    // 2. Top Hopper Tray + Crop-Specific Harvested Items & Target Badges!
-    const hx = 14, hy = 6, hw = W - 28, hh = 48;
-    // Funnel neck from hopper into Gate 0
+    // 2. Top Hopper Tray + Crop-Specific Harvested Items & White Rounded Category-Icon Pills!
+    const hx = 12, hy = 5, hw = W - 24, hh = 52;
     const g0 = lay.gateCoords[0];
-    ctx.fillStyle = '#c8aa7e';
-    ctx.strokeStyle = '#22313a';
+    ctx.fillStyle = '#d9c098';
+    ctx.strokeStyle = '#7d6547';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(hx + 24, hy + hh);
-    ctx.lineTo(hx + hw - 24, hy + hh);
-    ctx.lineTo(g0.x + 8, g0.y - 14);
-    ctx.lineTo(g0.x - 8, g0.y - 14);
+    ctx.moveTo(hx + 20, hy + hh);
+    ctx.lineTo(hx + hw - 20, hy + hh);
+    ctx.lineTo(g0.x + 8, g0.y - halfG - 6);
+    ctx.lineTo(g0.x - 8, g0.y - halfG - 6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Vertical neck into Gate 0
+    ctx.fillStyle = '#c8aa7e';
+    ctx.fillRect(g0.x - 6, g0.y - halfG - 7, 12, 8);
+    ctx.strokeStyle = '#22313a';
+    ctx.strokeRect(g0.x - 6, g0.y - halfG - 7, 12, 8);
 
     // Rounded cream hopper box
     ctx.fillStyle = '#fbf7ef';
@@ -1160,50 +1179,46 @@ export function openHarvestModal(overlay, opts) {
     ctx.strokeRect(hx, hy, hw, hh);
 
     const nItems = tree.batch.length;
-    const cellW = (hw - 12) / nItems;
+    const cellW = (hw - 10) / nItems;
     tree.batch.forEach((it, idx) => {
-      const ix = Math.round(hx + 6 + cellW * (idx + 0.5));
-      const iy = hy + 18;
+      const ix = Math.round(hx + 5 + cellW * (idx + 0.5));
+      const iy = hy + 16;
       if (inspectedIdx === idx) {
         ctx.fillStyle = '#fff0b3';
-        ctx.fillRect(ix - cellW * 0.44, hy + 3, cellW * 0.88, hh - 6);
+        ctx.fillRect(ix - cellW * 0.45, hy + 2, cellW * 0.9, hh - 4);
       }
-      drawCropHarvestItemPx(ctx, rep.crop.id, it, ix, iy, 1.15);
-      // Target category color badge underneath item (like Lo smistamento's label pill!)
+      drawCropHarvestItemPx(ctx, rep.crop.id, it, ix, iy, 1.1);
+
+      // Lo smistamento white rounded label pill containing the category icon!
       const out = outById[it.target];
-      ctx.fillStyle = '#22313a';
-      ctx.fillRect(ix - 9, hy + 33, 18, 10);
-      ctx.fillStyle = out ? out.color : '#888';
-      ctx.fillRect(ix - 8, hy + 34, 16, 8);
+      const pw = 22, ph = 16;
+      const px0 = ix - Math.round(pw / 2), py0 = hy + 32;
+      ctx.fillStyle = '#5a656d';
+      ctx.fillRect(px0 - 1, py0 - 1, pw + 2, ph + 2);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '700 7.5px "Chakra Petch", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(it.tag || '', ix, hy + 41);
+      ctx.fillRect(px0, py0, pw, ph);
+      if (out) {
+        ctx.fillStyle = out.color;
+        ctx.fillRect(px0, py0 + ph - 2, pw, 2);
+      }
+      drawHarvestCategoryIconPx(ctx, rep.crop.id, it.target, ix, py0 + 8, 1);
       itemHitBoxes.push({ x: ix - cellW / 2, y: hy, w: cellW, h: hh, idx });
     });
 
-    // 3. Pipes & Colored Chutes from Gates (NO ✗ -> Left, YES ✓ -> Right)
-    const drawPipe = (x1, y1, x2, y2, isYes, leafColor) => {
+    // 3A. Grey Diagonal Branch Pipes from Gates (NO ✗ -> Left, YES ✓ -> Right)
+    const drawGreyBranch = (x1, y1, x2, y2, isYes) => {
       ctx.strokeStyle = '#22313a';
       ctx.lineWidth = 6.2;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      if (leafColor) {
-        const bendY = Math.min(y2 - 14, y1 + 18);
-        ctx.lineTo(x2, bendY);
-        ctx.lineTo(x2, y2);
-      } else {
-        ctx.lineTo(x2, y2);
-      }
-      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
 
-      ctx.strokeStyle = leafColor || '#b7c4c8';
+      ctx.strokeStyle = '#b7c4c8';
       ctx.lineWidth = 3.4;
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
 
-      // Lo smistamento ✓ (YES right) / ✗ (NO left) branch badge!
-      const mx = Math.round(x1 + (x2 - x1) * 0.48);
-      const my = Math.round(y1 + (Math.min(y2 - 12, y1 + 20) - y1) * 0.55);
+      // Circular white badge with red ✗ (NO left) or green ✓ (YES right)
+      const mx = Math.round(x1 + (x2 - x1) * 0.47);
+      const my = Math.round(y1 + (y2 - y1) * 0.47);
       ctx.fillStyle = '#fbf7ef';
       ctx.strokeStyle = '#22313a';
       ctx.lineWidth = 1.4;
@@ -1217,60 +1232,96 @@ export function openHarvestModal(overlay, opts) {
     tree.gates.forEach((g, gi) => {
       const gp = lay.gateCoords[gi];
       for (const [isYes, br] of [[false, g.no], [true, g.yes]]) {
-        const startX = gp.x + (isYes ? 10 : -10);
-        const startY = gp.y + 12;
+        const startX = gp.x + (isYes ? 9 : -9);
+        const startY = gp.y + halfG - 1;
         if (br.leaf) {
-          const out = outById[br.leaf];
           const tx = lay.leafX[br.leaf];
-          drawPipe(startX, startY, tx, H - 40, isYes, out?.color || '#888');
+          const fy = lay.funnelYByLeaf[br.leaf];
+          drawGreyBranch(startX, startY, tx, fy + 2, isYes);
         } else {
           const child = lay.gateCoords[br.gate];
-          drawPipe(startX, startY, child.x, child.y - 13, isYes, null);
+          drawGreyBranch(startX, startY, child.x, child.y - halfG + 1, isYes);
         }
       }
     });
 
-    // 4. Clickable Gate Question Boxes ('?' when empty, or compact question label!)
+    // 3B. Flared Colored Chute Funnels & Vertical Colored Pipes above each Truck (exact 43_sort_house_harvest.png look!)
+    for (const trk of lay.trucks) {
+      const cx = trk.cx;
+      const topY = trk.funnelY;
+      const botY = trk.y - 5;
+      // Vertical colored chute tube
+      ctx.fillStyle = '#22313a';
+      ctx.fillRect(cx - 5, topY + 6, 10, Math.max(8, botY - topY - 6));
+      ctx.beginPath(); ctx.arc(cx, botY, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = trk.color;
+      ctx.fillRect(cx - 3, topY + 6, 6, Math.max(8, botY - topY - 6));
+      ctx.beginPath(); ctx.arc(cx, botY, 3.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillRect(cx - 2, topY + 7, 2, Math.max(6, botY - topY - 8));
+
+      // Flared colored trapezoid funnel mouth at topY!
+      ctx.fillStyle = trk.color;
+      ctx.strokeStyle = '#22313a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, topY);
+      ctx.lineTo(cx + 9, topY);
+      ctx.lineTo(cx + 5, topY + 7);
+      ctx.lineTo(cx - 5, topY + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(cx - 7, topY + 1, 14, 1.5);
+    }
+
+    // 4. Square Rounded Golden Gate Nodes ('?' when empty, or Pixel-Art Question Icon when assigned!)
     tree.gates.forEach((g, gi) => {
       const gp = lay.gateCoords[gi];
       const qid = rep.board[gi];
       const qObj = tree.questions.find((q) => q.id === qid);
       const isPick = pickingGate === gi;
-      const gw = qObj ? 74 : 32;
-      const gh = 26;
-      const gx = Math.round(gp.x - gw / 2), gy = Math.round(gp.y - gh / 2);
+      const gs = lay.gateSize;
+      const gx = Math.round(gp.x - gs / 2), gy = Math.round(gp.y - gs / 2);
 
+      // Rounded-corner pixel frame for gate box
       ctx.fillStyle = '#22313a';
-      ctx.fillRect(gx - 2, gy - 2, gw + 4, gh + 4);
-      ctx.fillStyle = isPick ? '#ffd43b' : qObj ? '#fff6d6' : '#fce29c';
-      ctx.fillRect(gx, gy, gw, gh);
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillRect(gx, gy, gw, 3);
-
-      ctx.fillStyle = '#22313a';
-      ctx.textAlign = 'center';
-      if (qObj) {
-        ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
-        ctx.fillText(isEn() ? qObj.labelEn : qObj.label, gp.x, gp.y + 3, gw - 6);
+      ctx.fillRect(gx - 2, gy - 1, gs + 4, gs + 2);
+      ctx.fillRect(gx - 1, gy - 2, gs + 2, gs + 4);
+      ctx.fillStyle = isPick ? '#ffd43b' : qObj ? '#ffffff' : '#fce29c';
+      ctx.fillRect(gx, gy, gs, gs);
+      if (qObj && !isPick) {
+        ctx.strokeStyle = '#e8c167';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(gx + 1, gy + 1, gs - 2, gs - 2);
       } else {
-        ctx.font = '700 15px "Chakra Petch", system-ui, sans-serif';
-        ctx.fillText('?', gp.x, gp.y + 5);
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(gx, gy, gs, 3);
       }
-      gateHitBoxes.push({ x: gx - 4, y: gy - 4, w: gw + 8, h: gh + 8, gateIdx: gi });
+
+      if (qObj) {
+        drawHarvestQuestionIconPx(ctx, qObj.id, gp.x, gp.y, lay.gateSize >= 34 ? 1.35 : 1.15);
+      } else {
+        ctx.fillStyle = '#22313a';
+        ctx.textAlign = 'center';
+        ctx.font = '700 17px "Chakra Petch", system-ui, sans-serif';
+        ctx.fillText('?', gp.x, gp.y + 6);
+      }
+      gateHitBoxes.push({ x: gx - 5, y: gy - 5, w: gs + 10, h: gs + 10, gateIdx: gi });
     });
 
-    // 5. Bottom Crop-Specific Delivery Trucks!
+    // 5. Bottom Crop-Specific Delivery Trucks with White Cargo Icon Emblem Plates!
     for (const trk of lay.trucks) {
-      drawHarvestTruckPx(ctx, trk.x, trk.y, trk.w, trk.h, trk.color, isEn() ? trk.labelEn : trk.label);
+      drawHarvestTruckPx(ctx, trk.x, trk.y, trk.w, trk.h, trk.color, isEn() ? trk.labelEn : trk.label, rep.crop.id, trk.id);
     }
 
-    // 6. Animated Harvested Crop Items sliding down through the tree into trucks on Test!
+    // 6. Animated Harvested Crop Items sliding down through the gates & colored chutes into trucks!
     if (rep.testedEv && animStart > 0) {
       const countsPerLeaf = {};
       tree.batch.forEach((it, idx) => {
         const trc = traceHarvestItem(rep.crop, rep.board, it);
-        // Build polyline waypoints from hopper -> gates -> destination truck
-        const pts = [[hx + 6 + cellW * (idx + 0.5), hy + 22]];
+        const pts = [[hx + 5 + cellW * (idx + 0.5), hy + 18]];
         for (const step of trc.path) {
           if (step.kind === 'gate') {
             const gp = lay.gateCoords[step.idx];
@@ -1278,11 +1329,12 @@ export function openHarvestModal(overlay, opts) {
           } else if (step.kind === 'leaf') {
             const slot = countsPerLeaf[step.leaf] || 0;
             countsPerLeaf[step.leaf] = slot + 1;
-            const lx = (lay.leafX[step.leaf] || W / 2) + ((slot % 3) - 1) * 9;
-            pts.push([lx, H - 48]);
+            const lx = lay.leafX[step.leaf] || W / 2;
+            const fy = lay.funnelYByLeaf[step.leaf] || (H - 80);
+            pts.push([lx, fy + 3]);
+            pts.push([lx + ((slot % 3) - 1) * 7, H - 50]);
           }
         }
-        // Stagger each item slightly along animProgress (0..1)
         const localP = clamp((animProgress * 1.35) - idx * 0.05, 0, 1);
         const segFloat = localP * (pts.length - 1);
         const si = Math.min(pts.length - 2, Math.floor(segFloat));
@@ -1325,24 +1377,29 @@ export function openHarvestModal(overlay, opts) {
           `<div class="fm-gate-top"><b>${tr(`Che cosa chiede il Cancello ${pickingGate + 1}?`, `What does Gate ${pickingGate + 1} ask?`)}</b>` +
           `<span class="fm-gate-branches">✗ NO → ${tr('sinistra', 'left')} · ✓ ${tr('SÌ', 'YES')} → ${tr('destra', 'right')}</span></div>` +
           '<div class="fm-qpick-grid">' +
-            tree.questions.map((q) => `<button class="btn fm-qpick-btn${curQ === q.id ? ' olive' : ''}" data-pickq="${q.id}">${isEn() ? q.labelEn : q.label}</button>`).join('') +
+            tree.questions.map((q) => (
+              `<button class="btn fm-qpick-btn${curQ === q.id ? ' olive' : ''}" data-pickq="${q.id}">` +
+                `<canvas class="fm-qpick-ic" width="28" height="28" data-qicon="${q.id}"></canvas>` +
+                `<span>${isEn() ? q.labelEn : q.label}</span>` +
+              '</button>'
+            )).join('') +
           '</div>' +
           '<div style="display:flex;gap:5px">' +
-            `<button class="btn rl-mini" id="hm-qclear">${tr('Svuota cancello', 'Clear gate')}</button>` +
-            `<button class="btn rl-mini" id="hm-qclose">${tr('Chiudi scelte', 'Done')}</button>` +
+            `<button class="btn rl-mini" id="hm-qclear">${tr('Svuota', 'Clear gate')}</button>` +
+            `<button class="btn rl-mini" id="hm-qclose">${tr('Chiudi', 'Done')}</button>` +
           '</div>' +
         '</div>';
     }
 
-    // Hidden accessible <select> mirrors per gate as well (handy for keyboard/accessibility & quick switching!)
     const emptyCount = rep.board.filter((x) => !x).length;
+    const breakdownHTML = rep.yieldBreakdownHTML ? `<div class="fm-note ${rep.yieldPct >= 95 ? 'ok' : 'warn'}">${rep.yieldBreakdownHTML}</div>` : '';
     const statusHTML = rep.autoSorted
       ? `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ${tr('Raccolto smistato al 100% automaticamente (×1.50)!', 'Harvest graded at 100% automatically (×1.50)!')}</div>`
       : rep.testedEv
         ? `<div class="fm-note ${rep.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Accuratezza:', 'Sorting accuracy:')} ${rep.testedEv.right}/${rep.testedEv.total} (${Math.round(rep.testedEv.acc * 100)}%)</b> → <b>×${rep.testedEv.mult.toFixed(2)}</b> (+${payout} ${spriteImgHTML('u_coin', 13, 13)})</div>`
         : `<div class="fm-note">${emptyCount > 0
-          ? tr(`Tocca i cancelli ? sull'albero per scegliere una domanda (${emptyCount} vuoti). Tocca un frutto in alto per ispezionarlo!`, `Tap the ? gates on the tree to pick a question (${emptyCount} empty). Tap any crop item at the top to inspect it!`)
-          : tr('Tutti i cancelli sono pronti! Premi "Prova l\'albero" per vedere i pezzi scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the trucks.')}</div>`;
+          ? tr(`Tocca i cancelli ? sull'albero per scegliere l'icona della domanda (${emptyCount} vuoti). Tocca un frutto in alto per ispezionarlo!`, `Tap the ? gates on the tree to choose a question icon (${emptyCount} empty). Tap any item at the top to inspect it!`)
+          : tr('Tutti i cancelli sono impostati! Premi "Prova l\'albero" per vedere i pezzi scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the trucks.')}</div>`;
 
     overlay.innerHTML =
       '<div class="fm-card">' +
@@ -1350,10 +1407,11 @@ export function openHarvestModal(overlay, opts) {
           `<b>${tr(`Raccolto Campo #${rep.fieldIdx + 1}`, `Harvest Field #${rep.fieldIdx + 1}`)} · ${cropTitle(rep.crop)}</b>` +
           `<span class="fm-fee-badge">+${payout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
         '</div>' +
+        breakdownHTML +
         '<div class="fm-out-chips">' +
           tree.outputs.map((o) => `<span class="fm-out-chip" style="border-left:4px solid ${o.color}"><b>${isEn() ? o.labelEn : o.label}:</b> ${isEn() ? o.ruleEn : o.rule}</span>`).join('') +
         '</div>' +
-        '<canvas class="fm-htree-can" id="hm-tree-can" width="320" height="252"></canvas>' +
+        '<canvas class="fm-htree-can" id="hm-tree-can" width="328" height="268"></canvas>' +
         pickerHTML +
         inspectHTML +
         statusHTML +
@@ -1368,6 +1426,15 @@ export function openHarvestModal(overlay, opts) {
 
     const cv = overlay.querySelector('#hm-tree-can');
     drawTreeCanvas();
+
+    // Render pixel-art question icons into each Question Picker button canvas!
+    overlay.querySelectorAll('[data-qicon]').forEach((ic) => {
+      const c2 = ic.getContext('2d');
+      c2.imageSmoothingEnabled = false;
+      c2.fillStyle = '#ffffff';
+      c2.fillRect(0, 0, ic.width, ic.height);
+      drawHarvestQuestionIconPx(c2, ic.dataset.qicon, 14, 14, 1.35);
+    });
 
     cv?.addEventListener('pointerdown', (e) => {
       const r = cv.getBoundingClientRect();
@@ -1392,7 +1459,6 @@ export function openHarvestModal(overlay, opts) {
       rep.field.harvestBoard = rep.board.slice();
       rep.testedEv = null;
       animStart = 0;
-      // Auto-advance to next empty gate if one exists!
       const nextEmpty = rep.board.findIndex((v) => !v);
       pickingGate = nextEmpty >= 0 ? nextEmpty : null;
       render();
@@ -1419,7 +1485,7 @@ export function openHarvestModal(overlay, opts) {
       render();
       stop();
       const stepAnim = (now) => {
-        animProgress = clamp((now - animStart) / 950, 0, 1);
+        animProgress = clamp((now - animStart) / 980, 0, 1);
         drawTreeCanvas();
         if (animProgress < 1 && !overlay.hidden) {
           raf = requestAnimationFrame(stepAnim);

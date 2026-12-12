@@ -39,6 +39,9 @@ import {
   makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
 import {
+  fieldUVToNorm, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx, drawNeighborReaction,
+} from '../js/farm/art.js';
+import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
@@ -1372,6 +1375,51 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(cleanedFarm.fields[0].upgrades.seeder, 2, 'clamps upgrade to max tier');
   assert.equal(cleanedFarm.fields[1].owned, true);
   assert.equal(cleanedFarm.fields[1].cropId, 'wheat', 'new/sanitized field defaults safely to wheat');
+
+  // 7. Cross-field farmer routing coordinates across central lane (nx = 0.50)
+  const f0 = fieldUVToNorm(360, 320, 0, 0.5, 0.5);
+  const f1 = fieldUVToNorm(360, 320, 1, 0.5, 0.5);
+  const f2 = fieldUVToNorm(360, 320, 2, 0.5, 0.5);
+  const f3 = fieldUVToNorm(360, 320, 3, 0.5, 0.5);
+  assert.ok(f0.nx < 0.5 && f1.nx > 0.5, 'Fields 1 and 2 straddle central farm lane nx=0.50');
+  assert.ok(f2.ny > f0.ny && f3.ny > f1.ny, 'Fields 3 and 4 sit below Fields 1 and 2');
+
+  // 8. Harvest Decision Tree category & gate question icons + Neighbor Problem Dioramas render cleanly
+  const makeMockCtx = () => {
+    let draws = 0;
+    return {
+      get count() { return draws; },
+      imageSmoothingEnabled: false,
+      fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '', textAlign: 'left',
+      fillRect() { draws++; },
+      strokeRect() { draws++; },
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {},
+      fill() { draws++; }, stroke() { draws++; },
+      fillText() { draws++; },
+      measureText(s) { return { width: String(s).length * 5 }; },
+    };
+  };
+  for (const crop of CROPS) {
+    for (const out of crop.tree.outputs) {
+      const m = makeMockCtx();
+      drawHarvestCategoryIconPx(m, crop.id, out.id, 14, 14, 1);
+      assert.ok(m.count >= 4, `${crop.id}/${out.id}: category icon draws pixels`);
+    }
+    for (const q of crop.tree.questions) {
+      const m = makeMockCtx();
+      drawHarvestQuestionIconPx(m, q.id, 14, 14, 1);
+      assert.ok(m.count >= 4, `${crop.id}/${q.id}: gate question icon draws pixels`);
+    }
+  }
+  for (const em of CONSULTING_EMAILS) {
+    for (const mood of ['ask', 'love', 'angry']) {
+      const m = makeMockCtx();
+      drawNeighborReaction({ width: 304, height: 112, getContext: () => m }, mood, 1.2, em.id);
+      assert.ok(m.count >= 15, `${em.id}/${mood}: animated neighbor problem diorama draws scene`);
+    }
+  }
+  assert.equal(typeof fullOverspray.truth, 'function', 'evaluateSoilPlan returns truth function for per-plant overspray detection');
+  assert.ok(fullOverspray.wasteFrac > 0.4 && preciseFence.wasteFrac < 0.06, 'overspray wasteFrac distinguishes flooding healthy soil from precision boundary');
 });
 
 await Promise.all(pending);
