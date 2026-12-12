@@ -30,6 +30,8 @@ import { QuizGame, helpHTML as quizHelpHTML } from './quiz/game.js';
 import { ROUNDS as QUIZ_ROUNDS } from './quiz/cards.js';
 import { FlockGame, flockComplete, helpHTML as flockHelpHTML } from './forest/flock.js';
 import { ForestGame, FOREST_LEVELS, helpHTML as forestHelpHTML } from './forest/game.js';
+import { FarmGame } from './farm/game.js';
+import { farmHelpHTML } from './farm/data.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
   tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
@@ -167,6 +169,7 @@ function resetAllGames() {
   quizGame.reset();
   flockGame.reset();
   forestGame.reset();
+  farmGame.reset();
 }
 
 function enterGuestMode(silent = false) {
@@ -551,6 +554,7 @@ const herdGame = new HerdGame($('#screen-herd'), sheetApp);
 const quizGame = new QuizGame($('#screen-quiz'), sheetApp);
 const flockGame = new FlockGame($('#screen-flock'), sheetApp);
 const forestGame = new ForestGame($('#screen-forest'), sheetApp);
+const farmGame = new FarmGame($('#screen-farm'), sheetApp);
 
 async function daySummary() {
   const recent = state.fits.slice(-state.dayFarmers);
@@ -686,6 +690,14 @@ function stationCompleted(id) {
   return false;
 }
 
+function allStationsCompleted() {
+  return CONFIG.COURSE_ORDER.every((id) => stationCompleted(id));
+}
+
+function isFarmOpen() {
+  return !!(state.farm?.unlocked || allStationsCompleted() || sheetApp.unlockAllLevels());
+}
+
 // Celebratory Congrats modal when unlocking a FREE map reward (Sensor Stations / Flock of Sheep)
 async function unlockValleyReward(itemId, { onNext = null, nextLabel = null, extraNote = '' } = {}) {
   const raw = VALLEY_BY_ID[itemId];
@@ -755,9 +767,6 @@ const AUTO_UNLOCK_PAIRS = [
 ];
 
 async function celebrateKey(targetId) {
-  const st = STATIONS[targetId];
-  if (!st) return;
-  const title = stTitle(st);
   const keyStage =
     '<div class="key-stage" aria-hidden="true">' +
       '<div class="key-glow"></div>' +
@@ -765,6 +774,27 @@ async function celebrateKey(targetId) {
       '<span class="key-spark s3"></span><span class="key-spark s4"></span>' +
       KEY_SVG_BIG +
     '</div>';
+
+  if (targetId === 'farm') {
+    const farmHTML =
+      '<div class="key-celebrate">' +
+        keyStage +
+        `<h2>${tr('Nuova mappa sbloccata!', 'New Map Unlocked!')}</h2>` +
+        `<p>${tr('Hai completato tutte e 7 le stazioni di FattorIA! In alto a destra sulla mappa ora è apparso il pulsante per <b>La mia fattoria</b>!', 'You completed all 7 FattorIA stations! A button to <b>My Farm</b> has appeared at the top right of your map!')}</p>` +
+        `<p>${tr('Gestisci i tuoi campi, automatizza le difese IA e moltiplica i raccolti!', 'Run your own fields, automate AI defenses, and grow your farmstead!')}</p>` +
+      '</div>';
+    const choice = await modal(farmHTML, [
+      { label: tr('Vai a La mia fattoria ➜', 'Go to My Farm ➜'), value: 'farm', cls: 'primary' },
+      { label: tr('Vai alla mappa', 'Go to map'), value: 'map' },
+    ]);
+    if (choice === 'farm') openFarm();
+    else if (choice === 'map') showScreen('screen-map');
+    return;
+  }
+
+  const st = STATIONS[targetId];
+  if (!st) return;
+  const title = stTitle(st);
 
   let bodyHTML = '';
   if (targetId === 'weigh') {
@@ -841,6 +871,14 @@ function checkKeyUnlocks(silent = false) {
       }
     }
   }
+  if (state.farm && !state.farm.unlocked && allStationsCompleted()) {
+    state.farm.unlocked = true;
+    changed = true;
+    if (!silent && !state.farm.notifiedUnlock && !pendingKeys.includes('farm')) {
+      state.farm.notifiedUnlock = true;
+      pendingKeys.push('farm');
+    }
+  }
   if (changed) {
     if (!guestMode) saveState(state);
     if (!$('#screen-map').hidden) renderMap();
@@ -848,9 +886,32 @@ function checkKeyUnlocks(silent = false) {
   }
 }
 
+function redeemAnyLectureCode(rawCode) {
+  const entered = String(rawCode || '').trim().toUpperCase();
+  if (!entered) return null;
+  const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
+  if (farmExpected && entered === farmExpected) {
+    state.farm.unlocked = true;
+    save();
+    renderMap();
+    return 'farm';
+  }
+  for (const [sid, st] of Object.entries(STATIONS)) {
+    const exp = String(CONFIG.LECTURE_CODES[sid] || '').trim().toUpperCase();
+    if (exp && entered === exp) {
+      st.markUnlocked();
+      save();
+      renderMap();
+      return sid;
+    }
+  }
+  return null;
+}
+
 function askPasscode(id) {
   const st = STATIONS[id];
   const expected = String(CONFIG.LECTURE_CODES[id] || '').trim().toUpperCase();
+  const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
   const hint = id === 'weigh'
     ? tr(
       'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:',
@@ -890,6 +951,16 @@ function askPasscode(id) {
       if (!entered) {
         err.textContent = tr('Scrivi il codice della lezione!', 'Type the lecture code!');
         input.focus();
+        return;
+      }
+      if (farmExpected && entered === farmExpected) {
+        state.farm.unlocked = true;
+        save();
+        renderMap();
+        m.hidden = true;
+        toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
+        openFarm();
+        resolve(false);
         return;
       }
       if (entered !== expected) {
@@ -951,6 +1022,7 @@ function showScreen(id) {
   if (id === 'screen-quiz') quizGame.show(); else quizGame.hide();
   if (id === 'screen-flock') flockGame.show(); else flockGame.hide();
   if (id === 'screen-forest') forestGame.show(); else forestGame.hide();
+  if (id === 'screen-farm') farmGame.show(); else farmGame.hide();
   if (id === 'screen-map') { renderMap(); startMapAnim(); } else stopMapAnim();
 }
 
@@ -981,6 +1053,9 @@ function renderMap() {
     }
     el.setAttribute('aria-label', open ? stTitle(st) : tr('Stazione bloccata: inserisci il codice della lezione', 'Locked station: enter the lecture code'));
   }
+
+  const farmBtn = $('#btn-farm-map');
+  if (farmBtn) farmBtn.hidden = !isFarmOpen();
 
   // the valley picture: day or dusk, with the places that are open
   const sortOpen = isStationOpen('sort');
@@ -1021,6 +1096,18 @@ async function openStation(id) {
   if (!st.seenHelp()) { await st.help(); st.markSeenHelp(); save(); }
 }
 
+async function openFarm() {
+  if (!isFarmOpen()) return;
+  if (!state.farm.seenHelp) {
+    state.farm.seenHelp = true;
+    save();
+    showScreen('screen-farm');
+    await showFarmHelp();
+    return;
+  }
+  showScreen('screen-farm');
+}
+
 async function onQuizPlace() {   // Step 1: open from the start
   showScreen('screen-quiz');
   if (!state.quiz.seenHelp) { await showQuizHelp(); state.quiz.seenHelp = true; save(); }
@@ -1033,6 +1120,7 @@ function showHerdHelp() { return modal(herdGame.helpHTML ? herdGame.helpHTML() :
 function showQuizHelp() { return modal(quizHelpHTML(), gotIt()); }
 function showFlockHelp() { return modal(flockGame.helpHTML ? flockGame.helpHTML() : flockHelpHTML(), gotIt()); }
 function showForestHelp() { return modal(forestGame.helpHTML ? forestGame.helpHTML() : forestHelpHTML(), gotIt()); }
+function showFarmHelp() { return modal(farmGame.helpHTML ? farmGame.helpHTML() : farmHelpHTML(), gotIt()); }
 
 // ------------------------------------------------------------ help
 function showHelp() {
@@ -1389,6 +1477,14 @@ function openSettings() {
           `<button class="btn olive" id="set-new-acc">${tr('Crea nuovo account', 'Create new account')}</button>` +
           guestBtnHTML +
         '</div></div>' +
+        '<div class="settings-row">' +
+          `<div>${tr('Hai un <b>codice lezione</b> del prof? Inseriscilo qui:', 'Have a teacher <b>lecture code</b>? Enter it here:')}</div>` +
+          '<div class="set-code-row">' +
+            `<input class="acc-input" id="set-code-in" type="text" placeholder="${tr('CODICE', 'CODE')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">` +
+            `<button class="btn olive" type="button" id="set-code-btn">${tr('Sblocca', 'Unlock')}</button>` +
+          '</div>' +
+          '<div class="code-err" id="set-code-err"></div>' +
+        '</div>' +
         `<div class="settings-row">${deviceNote}</div>` +
         '<div class="settings-row collab-row">' +
           `<div class="collab-text">${tr(
@@ -1408,6 +1504,27 @@ function openSettings() {
           setLang(b.dataset.lang);
           drawSettings();
         });
+      });
+      const submitSetCode = () => {
+        const inp = body.querySelector('#set-code-in');
+        const errEl = body.querySelector('#set-code-err');
+        const unlockedId = redeemAnyLectureCode(inp?.value);
+        if (!unlockedId) {
+          if (errEl) errEl.textContent = tr('Codice non valido!', 'Invalid code!');
+          return;
+        }
+        closeSheet();
+        if (unlockedId === 'farm') {
+          toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
+          openFarm();
+        } else {
+          toast(tr(`${stationDisplayName(unlockedId)} sbloccata!`, `${stationDisplayName(unlockedId)} unlocked!`), 2600);
+          openStation(unlockedId);
+        }
+      };
+      body.querySelector('#set-code-btn')?.addEventListener('click', submitSetCode);
+      body.querySelector('#set-code-in')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitSetCode(); }
       });
       body.querySelector('#set-switch').addEventListener('click', async () => {
         closeSheet();
@@ -1472,6 +1589,14 @@ $('#place-barn').addEventListener('click', () => openStation('herd'));
 $('#place-quiz').addEventListener('click', onQuizPlace);
 $('#place-flock').addEventListener('click', () => openStation('flock'));
 $('#place-forest').addEventListener('click', () => openStation('forest'));
+$('#btn-farm-map').addEventListener('click', () => openFarm());
+$('#fm-back').addEventListener('click', () => showScreen('screen-map'));
+$('#fm-help').addEventListener('click', showFarmHelp);
+$('#fm-shop').addEventListener('click', () => farmGame.openShop());
+$('#fm-back').innerHTML = svg40(ICON.map, 26);
+$('#fm-help').innerHTML = svg40(ICON.help, 26);
+$('#fm-shop').innerHTML = svg40(ICON.shop, 26);
+$('#screen-farm .coin-ic-slot').innerHTML = svg40(ICON.coin, 18, 'coin-ic');
 for (const [k, help] of [['l', showLabHelp], ['h', showHerdHelp], ['q', showQuizHelp], ['fl', showFlockHelp], ['f', showForestHelp]]) {
   $(`#${k}-back`).addEventListener('click', () => showScreen('screen-map'));
   $(`#${k}-help`).addEventListener('click', help);
@@ -1491,7 +1616,7 @@ $('#map-time').addEventListener('click', () => {
 });
 $('#btn-shop').innerHTML = svg40(ICON.shop, 26);
 $('#btn-board').innerHTML = svg40(ICON.trophy, 26);
-for (const id of ['#btn-settings', '#w-settings', '#s-settings', '#l-settings', '#h-settings', '#q-settings', '#fl-settings', '#f-settings']) {
+for (const id of ['#btn-settings', '#w-settings', '#s-settings', '#l-settings', '#h-settings', '#q-settings', '#fl-settings', '#f-settings', '#fm-settings']) {
   $(id).innerHTML = svg40(ICON.cog, 26);
   if (id !== '#btn-settings') $(id).addEventListener('click', openSettings);
 }
@@ -1516,10 +1641,11 @@ onLangChange(() => {
   if (quizGame.refresh) quizGame.refresh();
   flockGame.refresh();
   forestGame.refresh();
+  farmGame.refresh();
 });
 
 // Canvases drawn before the font arrived: draw them again once it has.
-if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); });
+if (document.fonts) document.fonts.ready.then(() => { sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); farmGame.refresh(); });
 
 // Block double-tap and pinch-zoom gestures on iOS Safari / mobile browsers.
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
@@ -1532,11 +1658,11 @@ document.addEventListener('touchmove', (e) => {
 if (IS_DEBUG) {
   state.testMode = true;
   window.fattoriaDebug = {
-    game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame,
-    getState: () => state, save, renderMap, openStation, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
+    game, sortGame, labGame, herdGame, quizGame, flockGame, forestGame, farmGame,
+    getState: () => state, save, renderMap, openStation, openFarm, pushScore, testKeyModal: (id = 'weigh') => celebrateKey(id),
     setLang, getLang, isGuest: () => guestMode, enterGuestMode,
   };
-  installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); } });
+  installDebugButton({ getState: () => state, save, renderCoins: (a) => { renderCoins(a); sortGame.refresh(); labGame.refresh(); herdGame.refresh(); flockGame.refresh(); forestGame.refresh(); farmGame.refresh(); } });
 } else if (state.testMode) {
   state.testMode = false;
   saveState(state);

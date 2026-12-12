@@ -119,14 +119,16 @@ export function applyStaticDOM() {
     'FattorIA valley: the Matese mountains, village, river, and AI stations');
 
   setAllAttr('.coins', 'aria-label', 'Monete', 'Coins');
-  setAllAttr('#btn-shop, #w-shop, #s-shop', 'aria-label', 'Negozio', 'Shop');
+  setAllAttr('#btn-shop, #w-shop, #s-shop, #fm-shop', 'aria-label', 'Negozio', 'Shop');
   setAttr('#btn-board', 'aria-label', 'Classifica', 'Ranking');
-  setAllAttr('#btn-settings, #w-settings, #s-settings, #l-settings, #h-settings, #q-settings, #fl-settings, #f-settings', 'aria-label', 'Impostazioni', 'Settings');
-  setAllAttr('#w-back, #s-back, #l-back, #h-back, #q-back, #fl-back, #f-back', 'aria-label', 'Torna alla mappa', 'Back to map');
-  setAllAttr('#w-help, #s-help, #l-help, #h-help, #q-help, #fl-help, #f-help', 'aria-label', 'Come si gioca', 'How to play');
+  setAllAttr('#btn-settings, #w-settings, #s-settings, #l-settings, #h-settings, #q-settings, #fl-settings, #f-settings, #fm-settings', 'aria-label', 'Impostazioni', 'Settings');
+  setAllAttr('#w-back, #s-back, #l-back, #h-back, #q-back, #fl-back, #f-back, #fm-back', 'aria-label', 'Torna alla mappa', 'Back to map');
+  setAllAttr('#w-help, #s-help, #l-help, #h-help, #q-help, #fl-help, #f-help, #fm-help', 'aria-label', 'Come si gioca', 'How to play');
   setAllAttr('#s-levels, #o-levels, #l-levels, #h-levels, #fl-levels, #f-levels', 'aria-label', 'Livelli', 'Levels');
   setAllAttr('#o-retry, #l-restart, #h-restart, #fl-restart, #f-restart', 'aria-label', 'Ricomincia il livello', 'Restart level');
   setAttr('#sheet-close', 'aria-label', 'Chiudi', 'Close');
+  setText('#btn-farm-map .map-farm-lbl', 'La mia fattoria ➜', 'My Farm ➜');
+  setAttr('#btn-farm-map', 'aria-label', 'La mia fattoria', 'My Farm');
 
   // Screen titles
   setText('#screen-weigh .topbar .title', 'Pesatura', 'Weighing');
@@ -136,6 +138,7 @@ export function applyStaticDOM() {
   setText('#screen-quiz .topbar .title', 'Piazza', 'Square');
   setText('#screen-flock .topbar .title', 'Pulizia dati', 'Data Cleaning');
   setText('#screen-forest .topbar .title', 'Taratura', 'Model Tuning');
+  setText('#screen-farm .topbar .title', 'La mia fattoria', 'My Farm');
 
   // Weighing static UI
   setAttr('#w-scene', 'aria-label',

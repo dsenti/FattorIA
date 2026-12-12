@@ -29,6 +29,15 @@ import { CAPACITY_LEVELS, KNN_K_VALUES, evaluateCapacity, makeEndlessTreeLevel, 
 import { KNN_LEVELS, makeKnnData, evaluateKnn } from '../js/forest/knn.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS } from '../js/valley.js';
 import {
+  CROPS, FIELD_COSTS, MAX_FIELDS, BIRD_TYPES, UPGRADE_TRACKS, CONSULTING_EMAILS,
+  bestDefenseForBird, fieldAutomationScore, seasonDurationSec, evaluateHarvestTree,
+  defaultFarm, sanitizeFarm,
+} from '../js/farm/data.js';
+import {
+  makeWinterCurves, scoreWinterCurve, buildBirdPhotoPool, evaluateBirdDataset,
+  makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan,
+} from '../js/farm/minigames.js';
+import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
@@ -1044,10 +1053,10 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
   const allJs = walk('js').filter((x) => x.endsWith('.js'));
 
   for (const f of allJs) {
-    if (f.startsWith('js/orchard') || f.startsWith('js/herd') || f.startsWith('js/quiz') || f.startsWith('js/forest')) {
+    if (f.startsWith('js/orchard') || f.startsWith('js/herd') || f.startsWith('js/quiz') || f.startsWith('js/forest') || f.startsWith('js/farm')) {
       const src = read(f);
       assert.ok(!emoji.test(src), `${f}: emoji ${(src.match(emoji) || [])[0]}`);
-      if (!f.startsWith('js/herd/bias.js') && !f.startsWith('js/herd/levels.js') && !f.startsWith('js/herd/game.js') && !f.startsWith('js/orchard/game.js')) {
+      if (!f.startsWith('js/herd/bias.js') && !f.startsWith('js/herd/levels.js') && !f.startsWith('js/herd/game.js') && !f.startsWith('js/orchard/game.js') && !f.startsWith('js/farm/')) {
         assert.ok(!/\bbias\b/i.test(src), `${f}: says "bias"`);
       }
       if (f.startsWith('js/orchard') || f.startsWith('js/quiz')) {
@@ -1056,7 +1065,7 @@ test('code hygiene: no emoji in minigames 2-6, no L4 words in orchard/quiz, sw.j
     }
   }
   const html = read('index.html');
-  for (const [id, end] of [['screen-lab', 'TRAINING'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'DATA CLEANING'], ['screen-flock', 'MODEL TUNING'], ['screen-forest', 'SHEETS AND MODALS']]) {
+  for (const [id, end] of [['screen-lab', 'TRAINING'], ['screen-herd', 'LA PIAZZA'], ['screen-quiz', 'DATA CLEANING'], ['screen-flock', 'MODEL TUNING'], ['screen-forest', 'MY FARM'], ['screen-farm', 'SHEETS AND MODALS']]) {
     const part = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf(end)).replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g, '');
     assert.ok(part.length > 100 && !emoji.test(part), `${id} HTML has no emoji`);
   }
@@ -1236,6 +1245,115 @@ test('i18n: IT/EN language toggle + 100% English content coverage across all sta
   for (const lv of SENSOR_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `sensors EN: ${lv.id}`);
   for (const lv of CAPACITY_LEVELS) assert.ok(lv.titleEn && lv.storyEn, `capacity EN: ${lv.id}`);
   for (const lv of KNN_LEVELS) assert.ok(FOREST_LEVELS_EN[lv.id], `forest EN: ${lv.id}`);
+  for (const c of CROPS) {
+    assert.ok(c.nameEn && c.descEn, `farm crop EN: ${c.id}`);
+    for (const q of c.tree.questions) assert.ok(q.labelEn, `farm tree q EN: ${c.id}.${q.id}`);
+    for (const o of c.tree.outputs) assert.ok(o.labelEn && o.ruleEn, `farm tree out EN: ${c.id}.${o.id}`);
+  }
+  for (const t of UPGRADE_TRACKS) {
+    assert.ok(t.nameEn, `farm track EN: ${t.id}`);
+    for (const tier of t.tiers) assert.ok(tier.nameEn && tier.descEn, `farm tier EN: ${t.id}`);
+  }
+  for (const b of Object.values(BIRD_TYPES)) assert.ok(b.nameEn, `bird EN: ${b.id}`);
+  for (const em of CONSULTING_EMAILS) {
+    assert.ok(em.senderEn && em.askEn && em.explainEn, `consulting EN: ${em.id}`);
+    if (em.kind === 'loss') assert.ok(em.optAEn && em.optBEn, `consulting loss opts EN: ${em.id}`);
+  }
+});
+
+test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, bird gear defenses, 5 integrated AI mini-games, automation speedup & save safety', () => {
+  assert.equal(MAX_FIELDS, 4);
+  assert.deepEqual(FIELD_COSTS, [0, 600, 1800, 4500]);
+  assert.equal(CONFIG.LECTURE_CODES.farm, 'RACCOLTO');
+  const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
+  assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes('bonus: true'), 'admin console includes hidden My Farm passcode card');
+
+  // 1. Escalating crops & 1 -> 2 -> 3 -> 4 gate harvest Decision Trees
+  assert.equal(CROPS.length, 4);
+  CROPS.forEach((crop, idx) => {
+    assert.equal(crop.tree.gates.length, idx + 1, `${crop.id}: expected ${idx + 1} gates`);
+    if (idx > 0) {
+      assert.ok(crop.unlockCost > CROPS[idx - 1].unlockCost, `${crop.id} unlock cost increases`);
+      assert.ok(crop.baseYield > CROPS[idx - 1].baseYield, `${crop.id} yield increases`);
+    }
+    const solBoard = crop.tree.gates.map((g) => g.sol);
+    const perfect = evaluateHarvestTree(crop, solBoard);
+    assert.equal(perfect.ready, true);
+    assert.equal(perfect.acc, 1, `${crop.id}: solution tree sorts 100% of harvest batch`);
+    assert.equal(perfect.mult, 1.5, `${crop.id}: 100% tree awards 1.5x multiplier`);
+
+    const badBoard = crop.tree.gates.map(() => crop.tree.questions[crop.tree.questions.length - 1].id);
+    const bad = evaluateHarvestTree(crop, badBoard);
+    assert.ok(bad.acc < 1 && bad.mult < 1.5, `${crop.id}: wrong tree scores below 1.5x`);
+  });
+
+  // 2. Bird species gear vs defense hardware (scarecrow -> sound -> laser -> drone)
+  assert.equal(bestDefenseForBird(0, 'crow'), null);
+  assert.equal(bestDefenseForBird(1, 'crow'), 'scarecrow');
+  assert.equal(bestDefenseForBird(2, 'earmuff'), null, 'earmuff starling ignores scarecrow & loudspeaker');
+  assert.equal(bestDefenseForBird(3, 'earmuff'), 'laser', 'laser scares earmuff starling');
+  assert.equal(bestDefenseForBird(2, 'shades'), 'sound', 'loudspeaker scares sunglasses magpie');
+  assert.equal(bestDefenseForBird(3, 'shades'), 'sound', 'field with sound+laser automatically routes sound to sunglasses magpie');
+  assert.equal(bestDefenseForBird(3, 'vip'), null, 'VIP earmuff+shades raven ignores scarecrow, sound & laser');
+  assert.equal(bestDefenseForBird(4, 'vip'), 'drone', 'AI Guardian Drone scares VIP raven');
+
+  // 3. Winter PC Overfitting Curves
+  const wCurves = makeWinterCurves(1);
+  assert.equal(wCurves.length, 3);
+  for (const c of wCurves) {
+    const scores = Array.from({ length: c.maxCap }, (_, i) => scoreWinterCurve(c, i + 1));
+    assert.ok(scores.some((s) => s.pass && s.coins >= 16), 'winter curve has passing sweet-spot split count');
+    assert.ok(scores.some((s) => !s.pass), 'winter curve penalizes extreme under/overfitting');
+  }
+
+  // 4. Bird Camera Train/Test Dataset Curation (Sky vs Earth background shortcut & decoys)
+  const fld = defaultFarm().fields[0];
+  fld.cropId = 'straw';
+  fld.photos = ['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth'];
+  const pool = buildBirdPhotoPool(fld);
+  const skyOnly = evaluateBirdDataset(['crow_sky', 'earmuff_sky'], pool, 'straw');
+  assert.equal(skyOnly.hasSky, true);
+  assert.equal(skyOnly.hasEarth, false, 'detects missing earth background');
+  const withDecoy = evaluateBirdDataset(['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth', 'decoy_tractor'], pool, 'straw');
+  assert.equal(withDecoy.pass, false, 'including non-bird decoy fails clean check');
+  const balanced = evaluateBirdDataset(['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth'], pool, 'straw');
+  assert.equal(balanced.pass, true);
+  assert.equal(balanced.accuracy, 1.0);
+
+  // 5. Fungus Lab Clustering & Cloudy Soil Precision
+  const fSample = makeFungusSample(2, 1, 5);
+  const c0 = fSample.pts.filter((p) => p.strain === 0);
+  const c1 = fSample.pts.filter((p) => p.strain === 1);
+  const mean = (arr, k) => arr.reduce((s, p) => s + p.f[k], 0) / arr.length;
+  const goodSpray = evaluateFungusSpray(fSample, fSample.sigX, fSample.sigY, [
+    { strain: 0, x: mean(c0, fSample.sigX), y: mean(c0, fSample.sigY) },
+    { strain: 1, x: mean(c1, fSample.sigX), y: mean(c1, fSample.sigY) },
+  ], 1);
+  assert.ok(goodSpray.killRate >= 0.85, `true axes + cluster centers kill >=85% spores (got ${goodSpray.killRate})`);
+
+  const truth = (u) => u < 0.45;
+  const fullOverspray = evaluateSoilPlan(truth, [], true, 0);
+  const preciseFence = evaluateSoilPlan(truth, [{ type: 'line', x1: 0.45, y1: 0.1, x2: 0.45, y2: 0.9 }], false, 1);
+  assert.ok(preciseFence.coverage >= 0.9, 'precise line covers dry half');
+  assert.ok(preciseFence.cost < fullOverspray.cost, `precision costs less (${preciseFence.cost} < ${fullOverspray.cost})`);
+
+  // 6. Automation speeds up season & sanitizeFarm preserves existing accounts
+  const manualFarm = defaultFarm();
+  const autoFarm = defaultFarm();
+  autoFarm.fields[0].upgrades = {
+    seeder: 2, camera: 2, birdDefense: 4, fungicide: 2, fungusLab: 2,
+    soilProbe: 2, irrigation: 2, fertilizer: 2, autoSorter: 1,
+  };
+  autoFarm.fields[0].birdModel = { trained: true, accuracy: 1, hasSky: true, hasEarth: true, species: ['crow'] };
+  assert.equal(fieldAutomationScore(manualFarm.fields[0]), 0);
+  assert.equal(fieldAutomationScore(autoFarm.fields[0]), 6);
+  assert.ok(seasonDurationSec(autoFarm, 0.24) < seasonDurationSec(manualFarm, 0), 'automation + winter fit makes season much faster');
+
+  const cleanedFarm = sanitizeFarm({ unlocked: true, season: 4, fields: [{ owned: true, cropId: 'straw', unlockedCrops: ['wheat', 'straw'], upgrades: { seeder: 99 } }, { owned: true, cropId: 'bogus' }] });
+  assert.equal(cleanedFarm.unlocked, true);
+  assert.equal(cleanedFarm.fields[0].upgrades.seeder, 2, 'clamps upgrade to max tier');
+  assert.equal(cleanedFarm.fields[1].owned, true);
+  assert.equal(cleanedFarm.fields[1].cropId, 'wheat', 'new/sanitized field defaults safely to wheat');
 });
 
 await Promise.all(pending);

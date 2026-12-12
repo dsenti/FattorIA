@@ -516,8 +516,8 @@ svg.dim { opacity: 0.4; }
   .q-actions .btn.big { height: 48px; min-height: 48px; }
 }
 @media (max-width: 380px) {
-  #screen-sort .topbar .title, #screen-lab .topbar .title, #screen-herd .topbar .title, #screen-quiz .topbar .title, #screen-flock .topbar .title, #screen-forest .topbar .title { display: none; }
-  #screen-sort .topbar .coins, #screen-lab .topbar .coins, #screen-herd .topbar .coins, #screen-quiz .topbar .coins, #screen-flock .topbar .coins, #screen-forest .topbar .coins { margin-left: auto; }
+  #screen-sort .topbar .title, #screen-lab .topbar .title, #screen-herd .topbar .title, #screen-quiz .topbar .title, #screen-flock .topbar .title, #screen-forest .topbar .title, #screen-farm .topbar .title { display: none; }
+  #screen-sort .topbar .coins, #screen-lab .topbar .coins, #screen-herd .topbar .coins, #screen-quiz .topbar .coins, #screen-flock .topbar .coins, #screen-forest .topbar .coins, #screen-farm .topbar .coins { margin-left: auto; }
   .info-row { font-size: 12px; padding: 3px 8px; }
   .info-row span { white-space: nowrap; }
 }
@@ -558,7 +558,7 @@ img.px, .px-wait { display: inline-block; vertical-align: middle; flex: none; }
 em { opacity: 0.75; }
 
 /* floors */
-#screen-weigh, #screen-sort, #screen-lab, #screen-herd, #screen-quiz, #screen-flock, #screen-forest {
+#screen-weigh, #screen-sort, #screen-lab, #screen-herd, #screen-quiz, #screen-flock, #screen-forest, #screen-farm {
   color: var(--cream);
   background-color: var(--floor);
   background-image: conic-gradient(from 270deg at var(--u) var(--u), var(--floor2) 25%, transparent 0), conic-gradient(from 270deg at var(--u) var(--u), var(--floor2) 25%, transparent 0);
@@ -1638,9 +1638,287 @@ canvas.admin-vcan {
 .cap-slider-head { text-align: center; font-size: 13px; }
 .cap-range { width: 100%; accent-color: #d9822b; height: 26px; cursor: pointer; }
 
+/* Settings early lecture-code row */
+.set-code-row { display: flex; gap: 6px; margin-top: 6px; }
+.set-code-row .acc-input { flex: 1; min-width: 0; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; }
 
+/* Top-right "My Farm" button on main valley map */
+.map-farm-btn {
+  position: absolute;
+  right: 58px;
+  top: 8px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 11px;
+  z-index: 6;
+  background: var(--gold) !important;
+  color: var(--ink) !important;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 13.5px;
+  box-shadow: var(--frame), var(--drop), inset 0 calc(-2 * var(--u)) 0 0 var(--gold-dk), inset 0 var(--u) 0 0 rgba(255, 255, 255, 0.55) !important;
+  animation: farmpulse 2.2s ease-in-out infinite;
+}
+@keyframes farmpulse {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
 
+/* ================================================================ MY FARM (CAPSTONE MAP) */
+.fm-statusbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 10px 2px;
+  padding: 5px 8px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame);
+  font-size: 12px;
+  font-weight: 700;
+}
+.fm-season-lbl { flex: none; font-family: 'Chakra Petch', system-ui, sans-serif; white-space: nowrap; }
+.fm-prog-track {
+  flex: 1;
+  min-width: 44px;
+  height: 10px;
+  background: #d7cebc;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.fm-prog-fill { height: 100%; background: #58a85c; transition: width 0.2s linear; }
+.fm-mail-pill { animation: farmpulse 1s ease-in-out infinite; }
 
+.fm-canvas-wrap {
+  position: relative;
+  flex: 1 1 180px;
+  min-height: 140px;
+  margin: 4px 10px;
+  box-shadow: var(--frame), var(--drop);
+  background: #7eb364;
+  overflow: hidden;
+}
+.fm-canvas-wrap > canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 
+.fm-dock {
+  flex: none;
+  margin: 2px 10px 8px;
+  padding: 7px 8px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame), var(--drop);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fm-dock-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fm-field-tabs { display: inline-flex; gap: 4px; flex: none; }
+.fm-diag { flex: 1; min-width: 0; font-size: 12px; line-height: 1.28; }
+.fm-quick-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.fm-dock-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-dock-actions .btn { flex: 1 1 auto; min-height: 36px; padding: 0 9px; font-size: 13px; }
 
+/* In-screen AI mini-game overlay */
+.fm-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: rgba(20, 32, 38, 0.72);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.fm-card {
+  width: 100%;
+  max-width: 380px;
+  margin: auto 0;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--frame), var(--drop);
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 13.5px;
+}
+.fm-subhead { font-weight: 700; font-size: 12.5px; text-align: center; color: #3a4850; }
+.fm-hint { font-size: 11.8px; line-height: 1.32; color: #3a4850; }
+.fm-winter-scene, .fm-neighbor-can {
+  width: 100%;
+  height: auto;
+  max-height: 104px;
+  display: block;
+  box-shadow: var(--frame);
+  background: #243b55;
+}
+.fm-plot-can {
+  width: 100%;
+  height: auto;
+  max-height: 175px;
+  display: block;
+  box-shadow: var(--frame);
+  touch-action: none;
+  cursor: crosshair;
+}
+.fm-slider-row { display: flex; flex-direction: column; gap: 2px; font-size: 12px; text-align: center; }
+.fm-controls-box { display: flex; flex-direction: column; gap: 4px; }
+.fm-note {
+  font-size: 12px;
+  line-height: 1.32;
+  padding: 5px 7px;
+  background: #efe6d6;
+  box-shadow: var(--frame);
+}
+.fm-note.ok { background: #dff0dc; color: #204d2d; }
+.fm-note.warn { background: #fae0d8; color: #7a281d; }
+.fm-actions { display: flex; gap: 6px; }
+.fm-actions .btn { flex: 1; min-height: 36px; font-size: 13px; padding: 0 8px; }
+.fm-fee-badge {
+  flex: none;
+  background: #efe6d6;
+  padding: 2px 7px;
+  box-shadow: var(--frame);
+  font-size: 12px;
+  font-weight: 700;
+}
 
+/* Bird Camera Photo Grid */
+.fm-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  max-height: 215px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.fm-photo-card {
+  background: #ffffff;
+  border: none;
+  padding: 3px;
+  box-shadow: var(--frame);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink);
+}
+.fm-photo-card.sel {
+  background: #fff2b2;
+  box-shadow: 0 0 0 3px #e09f1f, var(--frame);
+}
+.fm-photo-card canvas { width: 100%; height: auto; display: block; }
+.fm-photo-card span { font-size: 10px; font-weight: 700; line-height: 1.15; text-align: center; }
+
+/* Neighbor Consulting Buttons */
+.fm-email-quote {
+  font-size: 12.5px;
+  line-height: 1.35;
+  padding: 6px 8px;
+  background: #ffffff;
+  box-shadow: var(--frame);
+  font-style: italic;
+}
+.fm-piazza-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fm-consult-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 4px 6px;
+  line-height: 1.15;
+}
+.fm-consult-btn b { font-size: 12.5px; }
+.fm-consult-btn small { font-size: 10.5px; opacity: 0.82; font-weight: 600; }
+.fm-loss-list { display: flex; flex-direction: column; gap: 6px; }
+.fm-loss-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-height: 44px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.fm-pen-tag {
+  flex: none;
+  background: #c93f32;
+  color: #ffffff;
+  padding: 2px 6px;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+}
+
+/* Harvest Per-Field Decision Tree Sorter */
+.fm-out-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.fm-out-chip {
+  font-size: 10.8px;
+  background: #ffffff;
+  padding: 2px 6px;
+  box-shadow: var(--frame);
+}
+.fm-gates-list { display: flex; flex-direction: column; gap: 5px; max-height: 185px; overflow-y: auto; padding: 1px; }
+.fm-gate-row { background: #efe6d6; padding: 5px 7px; box-shadow: var(--frame); display: flex; flex-direction: column; gap: 4px; }
+.fm-gate-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; }
+.fm-gate-branches { font-size: 10.5px; opacity: 0.85; }
+.fm-gate-sel {
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: #ffffff;
+  color: var(--ink);
+  border: 2px solid var(--edge);
+}
+
+/* Farm Upgrade & Crop Shop Sheet */
+.fm-sec-h {
+  margin: 8px 0 5px;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.fm-shop-list { display: flex; flex-direction: column; gap: 6px; }
+.fm-shop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  background: var(--cream);
+  box-shadow: var(--frame);
+}
+.fm-shop-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fm-shop-title-row { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.fm-dots { display: inline-flex; gap: 3px; }
+.fm-lvl-dot { width: 8px; height: 8px; background: #cfc4b0; box-shadow: inset 0 0 0 1.5px var(--ink); display: inline-block; }
+.fm-lvl-dot.on { background: #4ca362; }
+.fm-shop-cur { font-size: 11.5px; color: #2f5e41; }
+.fm-shop-desc { font-size: 11.5px; line-height: 1.28; color: #4a5960; }
+.fm-chip { font-size: 11px; background: #efe6d6; padding: 1px 5px; font-weight: 600; }
+.fm-max-tag {
+  flex: none;
+  padding: 4px 8px;
+  background: #3f7380;
+  color: #ffffff;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 11.5px;
+  box-shadow: var(--frame);
+}

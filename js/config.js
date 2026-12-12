@@ -225,6 +225,7 @@ export const CONFIG = {
     lab: 'CONFINE',
     herd: 'ROBOT',
     forest: 'FUNGHI',
+    farm: 'RACCOLTO',
   },
   WEIGH_KEY_FARMERS: 5,
 

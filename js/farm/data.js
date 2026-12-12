@@ -1,0 +1,627 @@
+// Capstone Game: "La mia fattoria" / "My Farm" — Data, Economy, Upgrade Tracks, Crops,
+// Threat Compatibility Rules, Consulting Bank, Harvest Decision Trees & Save Sanitization.
+// Zero raw emoji; 100% bilingual IT / EN via tr() / isEn().
+import { tr, isEn } from '../i18n.js';
+
+export const FARM_VERSION = 1;
+
+// Up to 4 perspective fields in front of the distant farmhouse.
+// Field 1 is free; Fields 2–4 are expensive and each starts from scratch!
+export const MAX_FIELDS = 4;
+export const FIELD_COSTS = [0, 600, 1800, 4500];
+
+// ------------------------------------------------------------------ Crops (unlocked PER FIELD)
+// Higher crops yield much more money, bring trickier birds (earmuffs, sunglasses, both) & multi-strain
+// fungi + compound soil shapes, and use deeper Decision Trees (1 -> 2 -> 3 -> 4 gates) at harvest!
+export const CROPS = [
+  {
+    id: 'wheat',
+    name: 'Grano tenero', nameEn: 'Soft Wheat',
+    unlockCost: 0,
+    seedCost: 0,
+    baseYield: 75,
+    color: '#e5be52', accent: '#b8862d',
+    birds: ['crow'],
+    fungusStrains: 1,
+    soilComplexity: 1,
+    desc: 'Coltura semplice: attira solo corvi comuni e muffa leggera. Albero raccolto: 1 cancello.',
+    descEn: 'Starter crop: attracts only basic crows and mild mold. Harvest tree: 1 gate.',
+    tree: {
+      gates: [
+        { id: 0, yes: { leaf: 'prime' }, no: { leaf: 'feed' }, sol: 'q_big' },
+      ],
+      questions: [
+        { id: 'q_big', label: 'Chicco grande?', labelEn: 'Large grain?' },
+        { id: 'q_straw', label: 'Gambo corto?', labelEn: 'Short stalk?' },
+        { id: 'q_pale', label: 'Colore pallido?', labelEn: 'Pale husk?' },
+        { id: 'q_twin', label: 'Spiga doppia?', labelEn: 'Twin spike?' },
+      ],
+      outputs: [
+        { id: 'prime', label: 'Farina Extra', labelEn: 'Prime Flour', color: '#e8b948', rule: 'Chicchi grandi', ruleEn: 'Large grains' },
+        { id: 'feed', label: 'Crusca', labelEn: 'Animal Feed', color: '#a87d4b', rule: 'Chicchi piccoli', ruleEn: 'Small grains' },
+      ],
+      batch: [
+        { traits: { q_big: true, q_straw: true, q_pale: false, q_twin: false }, target: 'prime', tag: 'G+' },
+        { traits: { q_big: true, q_straw: false, q_pale: true, q_twin: true }, target: 'prime', tag: 'G+' },
+        { traits: { q_big: true, q_straw: false, q_pale: false, q_twin: false }, target: 'prime', tag: 'G+' },
+        { traits: { q_big: false, q_straw: true, q_pale: false, q_twin: true }, target: 'feed', tag: 'g-' },
+        { traits: { q_big: false, q_straw: false, q_pale: true, q_twin: false }, target: 'feed', tag: 'g-' },
+        { traits: { q_big: false, q_straw: true, q_pale: true, q_twin: false }, target: 'feed', tag: 'g-' },
+      ],
+    },
+  },
+  {
+    id: 'straw',
+    name: 'Fragole di bosco', nameEn: 'Wild Strawberries',
+    unlockCost: 180,
+    seedCost: 15,
+    baseYield: 180,
+    color: '#e0483a', accent: '#4ca362',
+    birds: ['crow', 'earmuff'],
+    fungusStrains: 2,
+    soilComplexity: 2,
+    desc: 'Attira storni con cuffie antirumore e 2 ceppi di fungo! Albero raccolto: 2 cancelli.',
+    descEn: 'Attracts earmuff starlings (ignore sound!) and 2 fungus strains. Harvest tree: 2 gates.',
+    tree: {
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_intact' },
+        { id: 1, yes: { leaf: 'prime' }, no: { leaf: 'jam' }, sol: 'q_ripe' },
+      ],
+      questions: [
+        { id: 'q_intact', label: 'Frutto integro?', labelEn: 'Intact berry?' },
+        { id: 'q_ripe', label: 'Rosso maturo?', labelEn: 'Ripe red?' },
+        { id: 'q_big', label: 'Calibro gigante?', labelEn: 'Giant size?' },
+        { id: 'q_leaf', label: 'Con fogliolina?', labelEn: 'Has green cap?' },
+        { id: 'q_round', label: 'Forma tonda?', labelEn: 'Round shape?' },
+      ],
+      outputs: [
+        { id: 'prime', label: 'Cestino Extra', labelEn: 'Prime Punnet', color: '#e0483a', rule: 'Integre e mature', ruleEn: 'Intact & ripe' },
+        { id: 'jam', label: 'Confettura', labelEn: 'Berry Jam', color: '#d88438', rule: 'Integre acerbe', ruleEn: 'Intact unripe' },
+        { id: 'compost', label: 'Compost', labelEn: 'Compost', color: '#708262', rule: 'Beccate / rovinate', ruleEn: 'Pecked / damaged' },
+      ],
+      batch: [
+        { traits: { q_intact: true, q_ripe: true, q_big: true, q_leaf: true, q_round: false }, target: 'prime', tag: 'F*' },
+        { traits: { q_intact: true, q_ripe: true, q_big: false, q_leaf: false, q_round: true }, target: 'prime', tag: 'F*' },
+        { traits: { q_intact: true, q_ripe: false, q_big: true, q_leaf: false, q_round: true }, target: 'jam', tag: 'J' },
+        { traits: { q_intact: true, q_ripe: false, q_big: false, q_leaf: true, q_round: false }, target: 'jam', tag: 'J' },
+        { traits: { q_intact: false, q_ripe: true, q_big: true, q_leaf: true, q_round: true }, target: 'compost', tag: 'X' },
+        { traits: { q_intact: false, q_ripe: false, q_big: false, q_leaf: false, q_round: false }, target: 'compost', tag: 'X' },
+      ],
+    },
+  },
+  {
+    id: 'grape',
+    name: 'Uva del Matese', nameEn: 'Matese Grapes',
+    unlockCost: 480,
+    seedCost: 35,
+    baseYield: 420,
+    color: '#7a49a5', accent: '#569862',
+    birds: ['crow', 'earmuff', 'shades'],
+    fungusStrains: 2,
+    soilComplexity: 3,
+    desc: 'Arrivano anche gazze con occhiali da sole (ignorano il laser)! Albero raccolto: 3 cancelli.',
+    descEn: 'Sunglasses magpies join in (ignore laser!), plus circular soil pockets. Harvest tree: 3 gates.',
+    tree: {
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { gate: 2 }, sol: 'q_clean' },
+        { id: 1, yes: { leaf: 'reserve' }, no: { leaf: 'juice' }, sol: 'q_sweet' },
+        { id: 2, yes: { leaf: 'vinegar' }, no: { leaf: 'compost' }, sol: 'q_firm' },
+      ],
+      questions: [
+        { id: 'q_clean', label: 'Senza muffa?', labelEn: 'Mold-free?' },
+        { id: 'q_sweet', label: 'Molto zuccherina?', labelEn: 'High sugar?' },
+        { id: 'q_firm', label: 'Acino sodo?', labelEn: 'Firm skin?' },
+        { id: 'q_big', label: 'Grappolo lungo?', labelEn: 'Long cluster?' },
+        { id: 'q_seedless', label: 'Senza semi?', labelEn: 'Seedless?' },
+        { id: 'q_dark', label: 'Buccia scura?', labelEn: 'Dark skin?' },
+      ],
+      outputs: [
+        { id: 'reserve', label: 'Riserva DOC', labelEn: 'DOC Reserve', color: '#7a49a5', rule: 'Sana e dolce', ruleEn: 'Clean & sweet' },
+        { id: 'juice', label: 'Succo d\'uva', labelEn: 'Grape Juice', color: '#4f86b8', rule: 'Sana poco dolce', ruleEn: 'Clean, mild sugar' },
+        { id: 'vinegar', label: 'Aceto rustico', labelEn: 'Rustic Vinegar', color: '#b86843', rule: 'Macchiata ma soda', ruleEn: 'Spotted but firm' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Macchiata e molle', ruleEn: 'Spotted & soft' },
+      ],
+      batch: [
+        { traits: { q_clean: true, q_sweet: true, q_firm: true, q_big: true, q_seedless: false, q_dark: true }, target: 'reserve', tag: 'R+' },
+        { traits: { q_clean: true, q_sweet: true, q_firm: false, q_big: false, q_seedless: true, q_dark: false }, target: 'reserve', tag: 'R+' },
+        { traits: { q_clean: true, q_sweet: false, q_firm: true, q_big: false, q_seedless: false, q_dark: true }, target: 'juice', tag: 'S' },
+        { traits: { q_clean: true, q_sweet: false, q_firm: false, q_big: true, q_seedless: true, q_dark: false }, target: 'juice', tag: 'S' },
+        { traits: { q_clean: false, q_sweet: true, q_firm: true, q_big: false, q_seedless: true, q_dark: true }, target: 'vinegar', tag: 'A' },
+        { traits: { q_clean: false, q_sweet: false, q_firm: true, q_big: true, q_seedless: false, q_dark: false }, target: 'vinegar', tag: 'A' },
+        { traits: { q_clean: false, q_sweet: true, q_firm: false, q_big: true, q_seedless: false, q_dark: true }, target: 'compost', tag: 'X' },
+        { traits: { q_clean: false, q_sweet: false, q_firm: false, q_big: false, q_seedless: true, q_dark: false }, target: 'compost', tag: 'X' },
+      ],
+    },
+  },
+  {
+    id: 'saffron',
+    name: 'Zafferano alpino', nameEn: 'Alpine Saffron',
+    unlockCost: 1100,
+    seedCost: 75,
+    baseYield: 920,
+    color: '#b44ac4', accent: '#e0392a',
+    birds: ['crow', 'earmuff', 'shades', 'vip'],
+    fungusStrains: 3,
+    soilComplexity: 4,
+    desc: 'Oro rosso! Corvi VIP con cuffie + occhiali, 3 ceppi di fungo e albero raccolto a 4 cancelli!',
+    descEn: 'Red gold! VIP ravens with earmuffs + shades, 3 fungus strains & a 4-gate harvest tree!',
+    tree: {
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_pure' },
+        { id: 1, yes: { gate: 2 }, no: { gate: 3 }, sol: 'q_long' },
+        { id: 2, yes: { leaf: 'gold' }, no: { leaf: 'culinary' }, sol: 'q_dry' },
+        { id: 3, yes: { leaf: 'tea' }, no: { leaf: 'compost' }, sol: 'q_aroma' },
+      ],
+      questions: [
+        { id: 'q_pure', label: 'Senza polline?', labelEn: 'Pollen-free?' },
+        { id: 'q_long', label: 'Stimma lungo?', labelEn: 'Long stigma?' },
+        { id: 'q_dry', label: 'Essiccato al top?', labelEn: 'Perfectly dried?' },
+        { id: 'q_aroma', label: 'Aroma intenso?', labelEn: 'Rich aroma?' },
+        { id: 'q_petal', label: 'Con petalo viola?', labelEn: 'Purple petal?' },
+        { id: 'q_thick', label: 'Filo spesso?', labelEn: 'Thick thread?' },
+      ],
+      outputs: [
+        { id: 'gold', label: 'Oro Rosso DOP', labelEn: 'Red Gold Tin', color: '#d93829', rule: 'Puro, lungo, secco', ruleEn: 'Pure, long, dry' },
+        { id: 'culinary', label: 'Grado Cucina', labelEn: 'Culinary Grade', color: '#e59a38', rule: 'Puro, lungo, fresco', ruleEn: 'Pure, long, fresh' },
+        { id: 'tea', label: 'Tisana Alpina', labelEn: 'Herbal Tea', color: '#9c59b6', rule: 'Puro, corto, aromatico', ruleEn: 'Pure, short, aromatic' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Impuro o senza aroma', ruleEn: 'Impure or flat' },
+      ],
+      batch: [
+        { traits: { q_pure: true, q_long: true, q_dry: true, q_aroma: true, q_petal: false, q_thick: true }, target: 'gold', tag: 'Z*' },
+        { traits: { q_pure: true, q_long: true, q_dry: true, q_aroma: false, q_petal: true, q_thick: false }, target: 'gold', tag: 'Z*' },
+        { traits: { q_pure: true, q_long: true, q_dry: false, q_aroma: true, q_petal: true, q_thick: true }, target: 'culinary', tag: 'C' },
+        { traits: { q_pure: true, q_long: true, q_dry: false, q_aroma: false, q_petal: false, q_thick: false }, target: 'culinary', tag: 'C' },
+        { traits: { q_pure: true, q_long: false, q_dry: true, q_aroma: true, q_petal: false, q_thick: true }, target: 'tea', tag: 'T' },
+        { traits: { q_pure: true, q_long: false, q_dry: false, q_aroma: true, q_petal: true, q_thick: false }, target: 'tea', tag: 'T' },
+        { traits: { q_pure: true, q_long: false, q_dry: true, q_aroma: false, q_petal: true, q_thick: true }, target: 'compost', tag: 'X' },
+        { traits: { q_pure: false, q_long: true, q_dry: true, q_aroma: true, q_petal: false, q_thick: false }, target: 'compost', tag: 'X' },
+      ],
+    },
+  },
+];
+
+export const CROP_BY_ID = Object.fromEntries(CROPS.map((c) => [c.id, c]));
+
+// ------------------------------------------------------------------ Bird Species & Defenses
+// Bird defense tiers owned on a field (birdDefense level 0..4, cumulative tools unlocked!):
+//   Lv 0: None (manual click on bird only)
+//   Lv 1: Scarecrow (Spaventapasseri a molla) — scares 'crow'
+//   Lv 2: Loudspeaker (Altoparlante sonoro) — scares 'crow' & 'shades' (earmuff birds ignore sound!)
+//   Lv 3: Laser Turret (Torretta laser) — scares 'crow' & 'earmuff' (sunglasses birds ignore laser!)
+//   Lv 4: Guardian Drone (Drone guardiano IA) — scares ALL birds ('crow', 'earmuff', 'shades', 'vip')!
+export const BIRD_TYPES = {
+  crow: {
+    id: 'crow',
+    name: 'Corvo comune', nameEn: 'Common Crow',
+    scaredBy: ['scarecrow', 'sound', 'laser', 'drone'],
+    immuneNote: '', immuneNoteEn: '',
+  },
+  earmuff: {
+    id: 'earmuff',
+    name: 'Storno con cuffie', nameEn: 'Earmuff Starling',
+    scaredBy: ['laser', 'drone'],
+    immuneNote: 'Ha le cuffie: ignora spaventapasseri e suono! Serve Laser o Drone.',
+    immuneNoteEn: 'Wearing earmuffs: ignores scarecrow & sound! Needs Laser or Drone.',
+  },
+  shades: {
+    id: 'shades',
+    name: 'Gazza con occhiali', nameEn: 'Sunglasses Magpie',
+    scaredBy: ['sound', 'drone'],
+    immuneNote: 'Ha gli occhiali scuri: ignora il laser! Serve Altoparlante o Drone.',
+    immuneNoteEn: 'Wearing sunglasses: ignores laser! Needs Loudspeaker or Drone.',
+  },
+  vip: {
+    id: 'vip',
+    name: 'Corvo VIP (cuffie + occhiali)', nameEn: 'VIP Raven (earmuffs + shades)',
+    scaredBy: ['drone'],
+    immuneNote: 'Cuffie + occhiali da sole! Solo il Drone guardiano IA (o doppio clic) lo scaccia!',
+    immuneNoteEn: 'Earmuffs + sunglasses! Only the Guardian AI Drone (or 2 manual taps) scares it!',
+  },
+};
+
+export const DEFENSE_TOOLS = [
+  { id: 'scarecrow', minLv: 1, name: 'Spaventapasseri', nameEn: 'Scarecrow' },
+  { id: 'sound', minLv: 2, name: 'Altoparlante', nameEn: 'Loudspeaker' },
+  { id: 'laser', minLv: 3, name: 'Laser', nameEn: 'Laser' },
+  { id: 'drone', minLv: 4, name: 'Drone IA', nameEn: 'AI Drone' },
+];
+
+// Pick the best unlocked defense tool on `field` that actually scares `birdType`.
+export function bestDefenseForBird(birdDefenseLv, birdType) {
+  const b = BIRD_TYPES[birdType];
+  if (!b) return null;
+  const owned = DEFENSE_TOOLS.filter((d) => birdDefenseLv >= d.minLv).map((d) => d.id);
+  // Prefer highest tech tool that scares this bird
+  for (let i = owned.length - 1; i >= 0; i--) {
+    if (b.scaredBy.includes(owned[i])) return owned[i];
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ Per-Field Upgrade Tracks
+// Every field starts at level 0 across all tracks!
+export const UPGRADE_TRACKS = [
+  {
+    id: 'seeder',
+    cat: 'machines',
+    name: 'Semina', nameEn: 'Seeding',
+    tiers: [
+      { cost: 0, name: 'Semina a mano', nameEn: 'Manual Seeding', desc: 'Tocca il campo per seminare a mano.', descEn: 'Tap the field to sow seeds by hand.' },
+      { cost: 90, name: 'Trattore seminatore', nameEn: 'Seeder Tractor', desc: '1 clic invia il trattore a seminare velocemente.', descEn: '1 tap sends the tractor to sow quickly.' },
+      { cost: 320, name: 'Robot seminatore IA', nameEn: 'Auto-Seeder Robot', desc: 'Semina da solo all\'istante a inizio stagione (+velocità)!', descEn: 'Automatically sows at season start (+season speed)!' },
+    ],
+  },
+  {
+    id: 'camera',
+    cat: 'birds',
+    name: 'Fotocamera e Modello IA', nameEn: 'Bird Camera & AI',
+    tiers: [
+      { cost: 0, name: 'Nessuna fotocamera', nameEn: 'No Camera', desc: 'Scaccia gli uccelli a mano toccandoli sul campo.', descEn: 'Shoo birds manually by tapping them on the field.' },
+      { cost: 65, name: 'Fotocamera da campo', nameEn: 'Field Camera', desc: 'Scatta foto agli uccelli (cielo e terra) per raccogliere dati.', descEn: 'Snap bird photos (sky & earth) to collect training data.' },
+      { cost: 160, name: 'Rilevatore IA uccelli', nameEn: 'AI Bird Detector', desc: 'Sblocca l\'addestramento train/test: attiva le difese da solo!', descEn: 'Unlocks train/test dataset curation: triggers defenses automatically!' },
+    ],
+  },
+  {
+    id: 'birdDefense',
+    cat: 'birds',
+    name: 'Difese anti-uccelli', nameEn: 'Bird Defenses',
+    tiers: [
+      { cost: 0, name: 'Solo mani', nameEn: 'Bare Hands', desc: 'Nessun dispositivo installato sul campo.', descEn: 'No deterrent hardware installed yet.' },
+      { cost: 75, name: 'Spaventapasseri a molla', nameEn: 'Pop-up Scarecrow', desc: 'Salta fuori e scaccia i corvi comuni.', descEn: 'Pops up and scares common crows.' },
+      { cost: 180, name: 'Altoparlante sonoro', nameEn: 'Sonic Loudspeaker', desc: 'Onde sonore: scaccia anche uccelli con occhiali (non cuffie!).', descEn: 'Sound waves: scares sunglasses birds too (not earmuffs!).' },
+      { cost: 360, name: 'Torretta laser verde', nameEn: 'Green Laser Turret', desc: 'Raggio laser: scaccia anche uccelli con cuffie (non occhiali!).', descEn: 'Laser beam: scares earmuff birds too (not sunglasses!).' },
+      { cost: 880, name: 'Drone guardiano IA', nameEn: 'AI Guardian Drone', desc: 'Pattuglia il cielo: scaccia TUTTI gli uccelli, anche i VIP!', descEn: 'Patrols the sky: scares ALL bird species including VIPs!' },
+    ],
+  },
+  {
+    id: 'fungicide',
+    cat: 'fungus',
+    name: 'Spettro fungicidi', nameEn: 'Fungicide Spectrum',
+    tiers: [
+      { cost: 0, name: 'Dose base (1 ceppo)', nameEn: 'Basic Dose (1 strain)', desc: 'Raggio piccolo, efficace sul ceppo ambra.', descEn: 'Small spray radius, treats amber mold.' },
+      { cost: 140, name: 'Doppio fungicida', nameEn: 'Dual Fungicide', desc: '2 dosi mirate (ambra + viola) con raggio più ampio.', descEn: '2 targeted doses (amber + violet) with wider radius.' },
+      { cost: 360, name: 'Triplo fungicida', nameEn: 'Triple Fungicide', desc: '3 dosi ad alta efficacia per tutti i ceppi fungini.', descEn: '3 high-potency doses covering all fungal strains.' },
+    ],
+  },
+  {
+    id: 'fungusLab',
+    cat: 'fungus',
+    name: 'Laboratorio funghi', nameEn: 'Fungus Lab & Rover',
+    tiers: [
+      { cost: 0, name: ' Vetrino rumoroso', nameEn: 'Noisy Slide Kit', desc: '3 misure con rumore alto nel grafico dei cluster.', descEn: '3 noisy measurements in the spore clustering plot.' },
+      { cost: 150, name: 'Spettrometro preciso', nameEn: 'Precision Spectrometer', desc: 'Sblocca 4 assi puliti con pochissimo rumore!', descEn: 'Unlocks 4 crisp axes with very low measurement noise!' },
+      { cost: 780, name: 'Robot fungicida IA', nameEn: 'Auto-Fungicide Rover', desc: 'Analizza i cluster e spruzza il fungicida giusto in automatico!', descEn: 'Automatically clusters spores & sprays outbreaks without clicking!' },
+    ],
+  },
+  {
+    id: 'soilProbe',
+    cat: 'soil',
+    name: 'Sonda del suolo', nameEn: 'Soil Probe',
+    tiers: [
+      { cost: 0, name: 'Carotatore piccolo', nameEn: 'Small Hand Corer', desc: '6 campioni stretti con un po\' di rumore.', descEn: '6 small-radius soil samples with slight noise.' },
+      { cost: 130, name: 'Sonda radar ampia', nameEn: 'Wide Radar Probe', desc: '9 campioni puliti che svelano un\'area molto più grande!', descEn: '9 clean samples revealing a much wider soil area!' },
+      { cost: 420, name: 'Rete sensori suolo', nameEn: 'Live Soil Sensor Grid', desc: '13 campioni ultra-ampi + mappa quasi trasparente!', descEn: '13 wide samples + ultra-clear underground scan!' },
+    ],
+  },
+  {
+    id: 'irrigation',
+    cat: 'soil',
+    name: 'Impianto irrigazione', nameEn: 'Irrigation System',
+    tiers: [
+      { cost: 0, name: 'Tubo singolo (1 linea)', nameEn: 'Basic Hose (1 line)', desc: '1 confine rettilineo manuale per irrigare.', descEn: '1 straight boundary line for manual watering.' },
+      { cost: 150, name: 'Irrigatori a cerchio', nameEn: 'Circle & Dual Lines', desc: 'Fino a 2 linee + 1 cerchio di precisione (acqua -40% costo!).', descEn: 'Up to 2 lines + 1 precision circle (-40% water cost!).' },
+      { cost: 720, name: 'Irrigazione IA autonoma', nameEn: 'Auto-Drip AI Irrigation', desc: 'Rileva e irriga solo le zone secche in totale autonomia!', descEn: 'Detects & waters dry pockets automatically with zero clicks!' },
+    ],
+  },
+  {
+    id: 'fertilizer',
+    cat: 'soil',
+    name: 'Spandiconcime', nameEn: 'Fertilizer System',
+    tiers: [
+      { cost: 0, name: 'Spaglio base (1 linea)', nameEn: 'Basic Spreader (1 line)', desc: '1 confine rettilineo manuale per concimare.', descEn: '1 straight boundary line for manual fertilizing.' },
+      { cost: 160, name: 'Micro-dosatore preciso', nameEn: 'Precision Micro-Doser', desc: 'Fino a 2 linee + 1 cerchio di precisione (concime -40% costo!).', descEn: 'Up to 2 lines + 1 precision circle (-40% fertilizer cost!).' },
+      { cost: 750, name: 'Fertirrigazione IA autonoma', nameEn: 'Auto-Fertilizer Rover', desc: 'Nutre automaticamente solo le piante carenti senza clic!', descEn: 'Automatically feeds nutrient-poor zones with zero clicks!' },
+    ],
+  },
+  {
+    id: 'autoSorter',
+    cat: 'machines',
+    name: 'Smistamento raccolto', nameEn: 'Harvest Sorter',
+    tiers: [
+      { cost: 0, name: 'Albero manuale', nameEn: 'Manual Decision Tree', desc: 'Costruisci l\'albero di decisione a fine stagione (fino a ×1.5).', descEn: 'Build the harvest decision tree at season end (up to ×1.5).' },
+      { cost: 680, name: 'Smistatore ottico IA', nameEn: 'AI Optical Auto-Sorter', desc: 'Smista automaticamente il raccolto al 100% (×1.5 garantito)!', descEn: 'Automatically grades 100% of this field\'s harvest (×1.5 payout)!' },
+    ],
+  },
+];
+
+export const TRACK_BY_ID = Object.fromEntries(UPGRADE_TRACKS.map((t) => [t.id, t]));
+
+// ------------------------------------------------------------------ Automation & Speed Math
+export function fieldAutomationScore(field) {
+  if (!field || !field.upgrades) return 0;
+  const u = field.upgrades;
+  let pts = 0;
+  if (u.seeder >= 2) pts += 1;
+  if (u.camera >= 2 && u.birdDefense >= 1 && field.birdModel?.accuracy >= 0.75) pts += 1;
+  if (u.fungusLab >= 2) pts += 1;
+  if (u.irrigation >= 2) pts += 1;
+  if (u.fertilizer >= 2) pts += 1;
+  if (u.autoSorter >= 1) pts += 1;
+  return pts; // 0 .. 6
+}
+
+// Base growing season is ~85s, accelerated by automation & winter forecast curve fitting!
+export function seasonDurationSec(farm, winterSpeedBonus = 0) {
+  const owned = farm.fields.filter((f) => f.owned);
+  const avgAuto = owned.length
+    ? owned.reduce((s, f) => s + fieldAutomationScore(f), 0) / (owned.length * 6)
+    : 0;
+  // Ranges smoothly from ~88s (all manual) down to ~42s (high automation + good winter fit)
+  const factor = 1 + avgAuto * 0.75 + winterSpeedBonus;
+  return Math.max(38, Math.round(88 / factor));
+}
+
+// Evaluate a player's gate assignment array `board` (length = tree.gates.length) on `crop.tree`
+export function evaluateHarvestTree(crop, board) {
+  const { gates, batch } = crop.tree;
+  if (!Array.isArray(board) || board.length < gates.length || board.some((q) => !q)) {
+    return { ready: false, right: 0, total: batch.length, acc: 0, mult: 1.0, results: [] };
+  }
+  const routeItem = (item) => {
+    let cur = { gate: 0 };
+    let guard = 0;
+    while (cur && cur.gate !== undefined && guard++ < 10) {
+      const g = gates[cur.gate];
+      const qid = board[cur.gate];
+      const ans = !!item.traits[qid];
+      cur = ans ? g.yes : g.no;
+    }
+    return cur?.leaf || null;
+  };
+  let right = 0;
+  const results = batch.map((it) => {
+    const dest = routeItem(it);
+    const ok = dest === it.target;
+    if (ok) right += 1;
+    return { ...it, dest, ok };
+  });
+  const acc = batch.length ? right / batch.length : 1;
+  // Multiplier scales from 1.0x (<=50% accuracy) up to 1.5x (100% accuracy)!
+  const mult = Number((1.0 + Math.max(0, (acc - 0.35) / 0.65) * 0.5).toFixed(2));
+  return { ready: true, right, total: batch.length, acc, mult, results };
+}
+
+// ------------------------------------------------------------------ Farmhouse Office Consulting Bank
+// Mix of Piazza 4-way tasks ('noai' | 'reg' | 'cls' | 'gen') & Stakes asymmetric loss ('fn' | 'fp')!
+export const CONSULTING_EMAILS = [
+  {
+    id: 'em_termostato', kind: 'piazza', answer: 'noai',
+    sender: 'Zio Armando', senderEn: 'Uncle Armando',
+    ask: '«Ho messo un interruttore nel pollaio: se il termometro supera 29 °C, accende la ventola. Mi hanno venduto "IA pura", vero?»',
+    askEn: '"I wired a switch in my coop: if temperature exceeds 29 °C, turn on the fan. They sold me pure AI, right?"',
+    explain: 'È una semplice regola fissa (se > 29 allora accendi): nessuna IA!',
+    explainEn: 'That is a fixed if-then threshold rule — no AI learning involved!',
+  },
+  {
+    id: 'em_latte', kind: 'piazza', answer: 'reg',
+    sender: 'Marta del Caseificio', senderEn: 'Marta (Dairy)',
+    ask: '«Il mio programma stima quanti litri esatti di latte farà ogni mucca domani dai dati di erba, passi e temperatura!»',
+    askEn: '"My model estimates the exact liters of milk each cow will produce tomorrow from grass, steps, and temperature!"',
+    explain: 'Stima un numero continuo (litri di latte): è Prevede (Regressione)!',
+    explainEn: 'Estimating a continuous number (liters of milk) is Predicts (Regression)!',
+  },
+  {
+    id: 'em_foglia', kind: 'piazza', answer: 'cls',
+    sender: 'Nonna Teresa', senderEn: 'Grandma Teresa',
+    ask: '«Scatto una foto a una foglia di vite e l\'app mi dice quale delle 4 malattie ha (o se è sana). Che tipo di sistema è?»',
+    askEn: '"I snap a photo of a grape leaf and the app picks which of 4 diseases it has (or healthy). What kind of system is it?"',
+    explain: 'Assegna la foto a una categoria precisa: è Riconosce (Classificazione)!',
+    explainEn: 'Assigning an image to discrete categories is Recognizes (Classification)!',
+  },
+  {
+    id: 'em_etichetta', kind: 'piazza', answer: 'gen',
+    sender: ' Cantina Colle Verde', senderEn: 'Green Hill Winery',
+    ask: '«Scriviamo "illustrazione ad acquerello di una vigna al tramonto" e il software disegna un\'etichetta nuova mai vista prima!»',
+    askEn: '"We type \'watercolor vineyard at sunset\' and the software paints a brand-new bottle label never seen before!"',
+    explain: 'Inventa un\'immagine nuova a partire dal testo: è Crea (Generativa)!',
+    explainEn: 'Creating a brand-new image from a prompt is Creates (Generative AI)!',
+  },
+  {
+    id: 'em_registro', kind: 'piazza', answer: 'noai',
+    sender: 'Cooperativa Grano', senderEn: 'Wheat Co-op',
+    ask: '«Abbiamo un foglio elettronico che somma i sacchi raccolti ogni giorno e calcola il totale mensile. È intelligenza artificiale?»',
+    askEn: '"Our spreadsheet adds up harvested sacks each day and computes the monthly sum. Is that AI?"',
+    explain: 'Sommare colonne con una formula matematica fissa non usa IA!',
+    explainEn: 'Adding numbers with a fixed spreadsheet formula uses no AI!',
+  },
+  {
+    id: 'em_prezzo', kind: 'piazza', answer: 'reg',
+    sender: ' Gianni Frutta', senderEn: 'Gianni Orchards',
+    ask: '«Dai dati meteo e dei mercati degli ultimi 10 anni, il modello calcola il prezzo in euro/kg delle fragole la prossima settimana.»',
+    askEn: '"From 10 years of weather and market data, our model predicts next week\'s strawberry price in EUR/kg."',
+    explain: 'Prevedere una quantità numerica (euro al chilo) è Regressione!',
+    explainEn: 'Predicting a numerical price (EUR/kg) is Predicts (Regression)!',
+  },
+  {
+    id: 'em_gelata', kind: 'loss', answer: 'a',
+    sender: 'Frutteto Bellavista', senderEn: 'Bellavista Orchard',
+    ask: '«Alleno un\'IA per le gelate notturne sui fiori di melo! Quale errore devo penalizzare MOLTO di più (-10 invece di -1)?»',
+    askEn: '"I\'m training a frost-alarm AI for apple blossoms! Which mistake must get the HUGE penalty (-10 instead of -1)?"',
+    optA: 'Non prevedere una gelata vera (raccolto distrutto!)',
+    optAEn: 'Missing a real frost (entire blossom crop freezes!)',
+    optB: 'Accendere le stufe una notte senza gelo (spreco gasolio)',
+    optBEn: 'Turning heaters on one mild night (wasted fuel)',
+    explain: 'Perdere l\'intero raccolto è catastrofico rispetto a una notte di combustibile!',
+    explainEn: 'Losing the entire harvest is catastrophic compared to one night of heater fuel!',
+  },
+  {
+    id: 'em_funghi_veleno', kind: 'loss', answer: 'a',
+    sender: 'Mercato del Bosco', senderEn: 'Forest Market',
+    ask: '«La nostra IA controlla i funghi raccolti prima di venderli al mercato. Quale errore deve avere penalità -10?»',
+    askEn: '"Our AI screens wild mushrooms before selling them at the market. Which error must carry the -10 penalty?"',
+    optA: 'Vendere un fungo velenoso come buono!',
+    optAEn: 'Labeling a toxic mushroom as edible!',
+    optB: 'Scartare per prudenza un porcino buono',
+    optBEn: 'Throwing away a safe edible porcino by mistake',
+    explain: 'La salute delle persone viene prima: mai far passare un fungo velenoso!',
+    explainEn: 'Human safety comes first: passing a toxic mushroom is vastly worse than discarding one porcino!',
+  },
+  {
+    id: 'em_irrigazione_diga', kind: 'loss', answer: 'b',
+    sender: 'Consorzio Irriguo', senderEn: 'Valley Water Board',
+    ask: '«In piena estate la cisterna ha pochissima acqua di emergenza. L\'IA decide se aprire tutto per un leggero calo d\'umidità. Cosa puniamo con -10?»',
+    askEn: '"Mid-drought, our emergency tank is nearly empty. The AI decides whether to dump reserve water on mild dryness. Punish with -10:"',
+    optA: 'Aspettare la sera lasciando l\'erba leggermente assetata',
+    optAEn: 'Waiting until evening while grass stays slightly thirsty',
+    optB: 'Svuotare per falso allarme l\'ultima riserva anti-incendio!',
+    optBEn: 'Draining the last fire-reserve tank on a false alarm!',
+    explain: 'Svuotare per errore l\'unica riserva d\'emergenza lascia tutta la valle senza difesa!',
+    explainEn: 'Wasting the last emergency water reserve on a false alarm leaves the whole valley defenseless!',
+  },
+  {
+    id: 'em_allergene', kind: 'loss', answer: 'a',
+    sender: 'Mulino San Rocco', senderEn: 'San Rocco Mill',
+    ask: '«Smistiamo farine garantite "Senza Glutine" per clienti celiaci. Quale errore del sensore IA deve pesare -10?»',
+    askEn: '"We certify \'Gluten-Free\' flour batches for celiac customers. Which AI sensor mistake must carry -10?"',
+    optA: 'Approvare un lotto contaminato da grano!',
+    optAEn: 'Approving a batch contaminated with wheat gluten!',
+    optB: 'Ricontrollare in laboratorio un lotto in realtà puro',
+    optBEn: 'Re-testing a clean batch in the lab unnecessarily',
+    explain: 'Un lotto contaminato fa stare male i clienti celiaci; un test extra costa pochissimo!',
+    explainEn: 'A contaminated batch harms celiac customers, whereas a lab re-check is a minor cost!',
+  },
+];
+
+// ------------------------------------------------------------------ Default State & Sanitizer
+export function defaultField(owned = false) {
+  return {
+    owned,
+    cropId: 'wheat',
+    unlockedCrops: ['wheat'],
+    upgrades: {
+      seeder: 0,
+      camera: 0,
+      birdDefense: 0,
+      fungicide: 0,
+      fungusLab: 0,
+      soilProbe: 0,
+      irrigation: 0,
+      fertilizer: 0,
+      autoSorter: 0,
+    },
+    // Collected camera photos & trained Bird AI capabilities for this field
+    photos: ['crow_sky', 'crow_earth', 'decoy_leaf', 'decoy_tractor'],
+    birdModel: {
+      trained: false,
+      accuracy: 0,
+      hasSky: false,
+      hasEarth: false,
+      species: [],
+    },
+    harvestBoard: null, // Saved decision-tree gate choices for current crop
+  };
+}
+
+export function defaultFarm() {
+  return {
+    version: FARM_VERSION,
+    unlocked: false,
+    notifiedUnlock: false,
+    seenHelp: false,
+    season: 1,
+    totalHarvests: 0,
+    consultingRight: 0,
+    fields: [
+      defaultField(true),
+      defaultField(false),
+      defaultField(false),
+      defaultField(false),
+    ],
+  };
+}
+
+export function sanitizeFarm(raw) {
+  const d = defaultFarm();
+  if (!raw || typeof raw !== 'object') return d;
+  const posInt = (v, def = 0) => (Number.isInteger(v) && v >= 0 ? v : def);
+  const validCrops = new Set(CROPS.map((c) => c.id));
+  const validSpecies = new Set(Object.keys(BIRD_TYPES));
+
+  const fields = Array.from({ length: MAX_FIELDS }, (_, idx) => {
+    const rf = Array.isArray(raw.fields) ? raw.fields[idx] : null;
+    const fd = defaultField(idx === 0);
+    if (!rf || typeof rf !== 'object') return fd;
+    const owned = idx === 0 ? true : rf.owned === true;
+    const unlockedCrops = ['wheat'];
+    if (Array.isArray(rf.unlockedCrops)) {
+      for (const cid of rf.unlockedCrops) {
+        if (validCrops.has(cid) && !unlockedCrops.includes(cid)) unlockedCrops.push(cid);
+      }
+    }
+    const cropId = unlockedCrops.includes(rf.cropId) ? rf.cropId : 'wheat';
+    const upgrades = {};
+    for (const trk of UPGRADE_TRACKS) {
+      const maxLv = trk.tiers.length - 1;
+      const v = rf.upgrades && Number.isInteger(rf.upgrades[trk.id]) ? rf.upgrades[trk.id] : 0;
+      upgrades[trk.id] = Math.max(0, Math.min(maxLv, v));
+    }
+    const photos = Array.isArray(rf.photos) && rf.photos.length
+      ? [...new Set(rf.photos.filter((p) => typeof p === 'string' && p.length < 32))]
+      : fd.photos;
+    const bm = rf.birdModel && typeof rf.birdModel === 'object' ? rf.birdModel : {};
+    const birdModel = {
+      trained: bm.trained === true,
+      accuracy: typeof bm.accuracy === 'number' && Number.isFinite(bm.accuracy) ? Math.max(0, Math.min(1, bm.accuracy)) : 0,
+      hasSky: bm.hasSky === true,
+      hasEarth: bm.hasEarth === true,
+      species: Array.isArray(bm.species) ? [...new Set(bm.species.filter((s) => validSpecies.has(s)))] : [],
+    };
+    const cropObj = CROP_BY_ID[cropId];
+    const validQ = new Set(cropObj.tree.questions.map((q) => q.id));
+    let harvestBoard = null;
+    if (Array.isArray(rf.harvestBoard) && rf.harvestBoard.length === cropObj.tree.gates.length) {
+      harvestBoard = rf.harvestBoard.map((q) => (validQ.has(q) ? q : null));
+    }
+    return { owned, cropId, unlockedCrops, upgrades, photos, birdModel, harvestBoard };
+  });
+
+  return {
+    version: FARM_VERSION,
+    unlocked: raw.unlocked === true,
+    notifiedUnlock: raw.notifiedUnlock === true,
+    seenHelp: raw.seenHelp === true,
+    season: Math.max(1, posInt(raw.season, 1)),
+    totalHarvests: posInt(raw.totalHarvests, 0),
+    consultingRight: posInt(raw.consultingRight, 0),
+    fields,
+  };
+}
+
+export function cropTitle(crop) {
+  return isEn() ? crop.nameEn : crop.name;
+}
+export function trackTitle(trk) {
+  return isEn() ? trk.nameEn : trk.name;
+}
+export function tierTitle(tier) {
+  return isEn() ? tier.nameEn : tier.name;
+}
+export function tierDesc(tier) {
+  return isEn() ? tier.descEn : tier.desc;
+}
+export function farmHelpHTML() {
+  return tr(
+    '<h2>La mia fattoria · Tutte le IA al lavoro!</h2>' +
+    '<p>Benvenuto nella tua azienda agricola! Ogni stagione combina tutto ciò che hai imparato:</p>' +
+    '<p>1. <b>Inverno al PC (Overfitting)</b>: adatta le curve meteo e di crescita della stagione passata per ottenere bonus monete e velocità.<br>' +
+    '2. <b>Semina e Colture</b>: sblocca colture sempre più ricche su ogni campo e automatizza la semina.<br>' +
+    '3. <b>Difesa del campo</b>: scatta foto agli uccelli (anche con cuffie o occhiali!) per addestrare un <b>modello train/test</b> bilanciato cielo/terra; separa i <b>cluster di funghi</b> in laboratorio; campiona <b>siccità e nutrienti</b> nel suolo.<br>' +
+    '4. <b>Consulenze e Raccolto</b>: rispondi alle email dei vicini nella casa colonica e costruisci l\'<b>albero di decisione</b> del raccolto (o compra i robot IA per automatizzare tutto!).</p>',
+    '<h2>My Farm · Every AI Skill Working Together!</h2>' +
+    '<p>Welcome to your own smart farmstead! Each season combines the AI tools you mastered:</p>' +
+    '<p>1. <b>Winter PC Analytics (Overfitting)</b>: fit past-season weather and growth curves without overfitting to earn bonus coins and growth speed.<br>' +
+    '2. <b>Seeding & Crops</b>: unlock high-value crops on each field and upgrade from hand-sowing to an Auto-Seeder Robot.<br>' +
+    '3. <b>Live Field Protection</b>: snap bird photos (watch out for earmuffs & sunglasses!) to curate a balanced sky/earth <b>train/test model</b>; cluster <b>fungal strains</b> in the lab; probe underground <b>dryness & nutrients</b>.<br>' +
+    '4. <b>Consulting & Harvest</b>: answer neighbor emails at the farmhouse and build each field\'s <b>Decision-Tree Sorter</b> (or buy futuristic AI machines to automate everything!).</p>',
+  );
+}

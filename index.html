@@ -60,6 +60,7 @@
         </div>
       </div>
       </div>
+      <button class="btn map-farm-btn" id="btn-farm-map" hidden aria-label="La mia fattoria"><span class="map-farm-lbl">La mia fattoria ➜</span></button>
       <button class="btn icon map-time" id="map-time" aria-label="Giorno o notte"></button>
     </div>
   </section>
@@ -252,6 +253,24 @@
       <button class="btn icon g-restart" id="f-restart" aria-label="Ricomincia il livello"></button>
     </div>
     <div class="opt-mount" id="f-mount"></div>
+  </section>
+
+  <!-- ============================================================ MY FARM (capstone map) -->
+  <section id="screen-farm" class="screen" hidden>
+    <header class="topbar">
+      <button class="btn icon" id="fm-back" aria-label="Torna alla mappa"></button>
+      <div class="title small">La mia fattoria</div>
+      <div class="coins" aria-label="Monete"><span class="coin-ic-slot"></span> <span class="coin-value">0</span></div>
+      <button class="btn icon" id="fm-help" aria-label="Come si gioca"></button>
+      <button class="btn icon" id="fm-shop" aria-label="Negozio"></button>
+      <button class="btn icon" id="fm-settings" aria-label="Impostazioni"></button>
+    </header>
+    <div class="fm-statusbar" id="fm-statusbar"></div>
+    <div class="fm-canvas-wrap">
+      <canvas id="fm-canvas" aria-label="La mia fattoria: casa colonica e campi"></canvas>
+      <div class="fm-overlay" id="fm-overlay" hidden></div>
+    </div>
+    <div class="fm-dock" id="fm-dock"></div>
   </section>
 
   <!-- ============================================================ SHEETS AND MODALS -->

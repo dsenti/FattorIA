@@ -10,6 +10,7 @@ import { CARDS as QUIZ_CARDS, ROUNDS as QUIZ_ROUNDS, QUIZ_VERSION } from './quiz
 import { FLOCK_OPTIONS, FLOCK_OPTION_IDS, FLOCK_VERSION } from './forest/flock.js';
 import { FOREST_OPTIONS, FOREST_OPTION_IDS, FOREST_VERSION } from './forest/game.js';
 import { VALLEY_IDS } from './valley.js';
+import { defaultFarm, sanitizeFarm } from './farm/data.js';
 
 const VALID_KEYS = new Set(['weigh', 'sort', 'lab', 'herd', 'flock', 'forest']);
 const MAX_HISTORY = 50;
@@ -55,6 +56,7 @@ export function defaultState() {
     quiz: defaultQuiz(),   // La piazza (IA o no?), open from the start
     flock: defaultFlock(), // La radura (Il gregge misterioso — Part 1 of Forest duo)
     forest: defaultForest(), // Il bosco (La guida dei funghi KNN — Part 2 of Forest duo)
+    farm: defaultFarm(),   // Capstone map: La mia fattoria / My Farm
   };
 }
 
@@ -306,6 +308,7 @@ export function sanitize(raw) {
     quiz: sanitizeQuiz(raw.quiz),
     flock: sanitizeFlock(raw.flock, raw.herd),
     forest: sanitizeForest(raw.forest),
+    farm: sanitizeFarm(raw.farm),
   };
 }
 
