@@ -5,11 +5,18 @@ import { CONFIG } from './config.js';
 import { EMOJIS, NOUNS, ADJECTIVES, formatName, isValidName } from './names.js';
 import { VALLEY_IDS } from './valley.js';
 import { tr, isEn, NOUNS_EN, ADJECTIVES_EN } from './i18n.js';
-import { sanitizeProfile, ETHICS_QUESTIONS } from './profile.js';
+import {
+  sanitizeProfile,
+  ETHICS_QUESTIONS,
+  buildEthicsRecord,
+  isValidEthicsAnswers,
+  migrateLegacyEthicsAnswers,
+} from './profile.js';
 
 const LOCAL_CLOUD_KEY = 'fattoria.localCloud.v1';
 export const LOCAL_PREVIEW_ADMIN_PASS = 'FATTORIA';
 const AVATAR_TAG_PREFIX = '__av:';
+const ETHICS_TAG_PREFIX = '__eth:';
 
 const EN_NOUN_TO_IDX = Object.fromEntries(NOUNS_EN.map((w, i) => [w.toLowerCase(), i]));
 const EN_ADJ_TO_IDX = Object.fromEntries(ADJECTIVES_EN.map((w, i) => [w.toLowerCase(), i]));
@@ -171,14 +178,79 @@ export function decodeAvatarTag(rawValley) {
   });
 }
 
+export function encodeEthicsTag(profileOrRecord) {
+  if (!profileOrRecord || typeof profileOrRecord !== 'object') return null;
+  const rawAns = profileOrRecord?.quizDone === false ? null : profileOrRecord?.answers;
+  if (!Array.isArray(rawAns)) return null;
+  const ans = rawAns.length === 15 ? migrateLegacyEthicsAnswers(rawAns) : rawAns;
+  if (!isValidEthicsAnswers(ans)) return null;
+  const rawTs = profileOrRecord?.ethicsData?.updatedAt || profileOrRecord?.updatedAt || '';
+  const ts = typeof rawTs === 'string' && rawTs.length > 0 && rawTs.length < 40 && !/[\s|]/.test(rawTs)
+    ? rawTs
+    : '';
+  return ETHICS_TAG_PREFIX + ans.join('') + (ts ? '|' + ts : '');
+}
+
+export function decodeEthicsTag(rawValley) {
+  if (!Array.isArray(rawValley)) return null;
+  let tag = null;
+  for (const item of rawValley) {
+    if (typeof item === 'string' && item.startsWith(ETHICS_TAG_PREFIX)) tag = item;
+  }
+  if (!tag) return null;
+  const parts = tag.slice(ETHICS_TAG_PREFIX.length).split('|');
+  const digits = parts[0] || '';
+  const ts = parts[1] || null;
+  if (!/^[1-5]{15}([1-5]{4})?$/.test(digits)) return null;
+  const rawAns = [...digits].map(Number);
+  const ans = rawAns.length === 15 ? migrateLegacyEthicsAnswers(rawAns) : rawAns;
+  return buildEthicsRecord(ans, ts);
+}
+
+function enrichProfileForCloud(profile) {
+  if (!profile || typeof profile !== 'object') return profile;
+  if (profile.quizDone) {
+    const ethicsData = buildEthicsRecord(profile.answers, profile.ethicsData?.updatedAt || null);
+    return { ...profile, ethicsData };
+  }
+  return { ...profile, ethicsData: null };
+}
+
 function packStateForCloud(state) {
+  const enrichedProfile = state.profile ? enrichProfileForCloud(state.profile) : state.profile;
+  const ethTag = enrichedProfile ? encodeEthicsTag(enrichedProfile) : null;
   return {
     ...state,
+    ...(enrichedProfile ? { profile: enrichedProfile } : {}),
     valley: [
       ...cleanValley(state.valley),
-      ...(state.profile ? [encodeAvatarTag(state.profile)] : []),
+      ...(enrichedProfile ? [encodeAvatarTag(enrichedProfile)] : []),
+      ...(ethTag ? [ethTag] : []),
     ],
   };
+}
+
+function cloneEnrichedLocalState(state) {
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.valley = cleanValley(state.valley);
+  if (copy.profile) copy.profile = enrichProfileForCloud(copy.profile);
+  return copy;
+}
+
+function resolvePlayerEthics(p) {
+  if (!p || typeof p !== 'object') return null;
+  return (
+    decodeEthicsTag(p.valley)
+    || (p.ethicsData && Array.isArray(p.ethicsData.answers)
+      ? buildEthicsRecord(p.ethicsData.answers, p.ethicsData.updatedAt)
+      : null)
+    || (p.ethics && Array.isArray(p.ethics.answers)
+      ? buildEthicsRecord(p.ethics.answers, p.ethics.updatedAt)
+      : null)
+    || (p.state?.profile?.quizDone
+      ? buildEthicsRecord(p.state.profile.answers, p.state.profile.ethicsData?.updatedAt)
+      : null)
+  );
 }
 
 // ------------------------------------------------------------------ Supabase HTTP helpers
@@ -284,6 +356,7 @@ export async function registerAccount(state, pin, { storage } = {}) {
   const clash = Object.values(store.players).some((p) => p.nameKey === key && p.playerId !== state.playerId);
   if (clash) return { ok: false, error: tr('Questo nome è già stato scelto: provane un altro!', 'That name is already taken: try another one!') };
 
+  const localState = cloneEnrichedLocalState(state);
   store.players[state.playerId] = {
     playerId: state.playerId,
     name: { ...state.name },
@@ -294,7 +367,8 @@ export async function registerAccount(state, pin, { storage } = {}) {
     totalEarned: Math.max(0, state.totalEarned || 0),
     farmers: Math.max(0, state.farmersServed || 0),
     valley: cleanValley(state.valley),
-    state: JSON.parse(JSON.stringify(state)),
+    ethics: localState.profile?.ethicsData || null,
+    state: localState,
     adminRev: 0,
     updatedAt: new Date().toISOString(),
   };
@@ -354,15 +428,17 @@ export async function syncAccount(state, { storage } = {}) {
   const rec = store.players[state.playerId];
   if (!rec) return { ok: false, error: 'not_found', local: true };
 
+  const localState = cloneEnrichedLocalState(state);
   if ((rec.adminRev || 0) > (state.adminRev || 0)) {
     const merged = {
-      ...JSON.parse(JSON.stringify(state)),
+      ...localState,
       coins: rec.coins,
       totalEarned: rec.totalEarned,
       valley: cleanValley(rec.valley),
       adminRev: rec.adminRev,
     };
     rec.farmers = Math.max(0, state.farmersServed || 0);
+    rec.ethics = localState.profile?.ethicsData || rec.ethics || null;
     rec.state = merged;
     rec.updatedAt = new Date().toISOString();
     writeLocalStore(store, storage);
@@ -381,7 +457,8 @@ export async function syncAccount(state, { storage } = {}) {
   rec.totalEarned = Math.max(0, state.totalEarned || 0);
   rec.farmers = Math.max(0, state.farmersServed || 0);
   rec.valley = cleanValley(state.valley);
-  rec.state = JSON.parse(JSON.stringify(state));
+  rec.ethics = localState.profile?.ethicsData || null;
+  rec.state = localState;
   rec.updatedAt = new Date().toISOString();
   writeLocalStore(store, storage);
   return { ok: true, adminUpdated: false, adminRev: rec.adminRev || 0, local: true };
@@ -446,6 +523,7 @@ export async function adminListPlayers(pass, { storage } = {}) {
         ...p,
         nameLabel: isValidName(p.name) ? formatName(p.name) : p.nameLabel,
         avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : null),
+        ethics: resolvePlayerEthics(p),
         valley: cleanValley(p.valley),
       }));
     }
@@ -465,18 +543,25 @@ export async function adminListPlayers(pass, { storage } = {}) {
     farmers: p.farmers || 0,
     valley: cleanValley(p.valley),
     avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : (p.avatar || null)),
+    ethics: resolvePlayerEthics(p),
     adminRev: p.adminRev || 0,
     updatedAt: p.updatedAt,
   }));
   return { ok: true, players, local: true };
 }
 
-export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley, avatar } = {}, { storage } = {}) {
+export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley, avatar, ethics } = {}, { storage } = {}) {
   const cleanC = Math.max(0, Math.round(Number(coins) || 0));
   const cleanT = Math.max(0, Math.round(Number(totalEarned) || 0));
   const inheritedAvatar = avatar || decodeAvatarTag(valley);
+  const inheritedEthics = ethics !== undefined ? ethics : decodeEthicsTag(valley);
+  const ethTag = inheritedEthics ? encodeEthicsTag(inheritedEthics) : null;
   const cleanV = cleanValley(valley);
-  const packedV = inheritedAvatar ? [...cleanV, encodeAvatarTag(inheritedAvatar)] : cleanV;
+  const packedV = [
+    ...cleanV,
+    ...(inheritedAvatar ? [encodeAvatarTag(inheritedAvatar)] : []),
+    ...(ethTag ? [ethTag] : []),
+  ];
 
   if (isOnline() && !storage) {
     return sbRpc('admin_update_player', {
@@ -498,6 +583,10 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
   rec.totalEarned = cleanT;
   rec.valley = cleanV;
   if (inheritedAvatar) rec.avatar = normalizeAvatarProfile(inheritedAvatar);
+  const preservedLocalEthics = ethTag
+    ? decodeEthicsTag([ethTag])
+    : (ethics === undefined ? resolvePlayerEthics(rec) : null);
+  rec.ethics = preservedLocalEthics;
   rec.adminRev = (rec.adminRev || 0) + 1;
   rec.state = { ...(rec.state || {}), coins: cleanC, totalEarned: cleanT, valley: cleanV, adminRev: rec.adminRev };
   rec.updatedAt = new Date().toISOString();

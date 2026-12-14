@@ -743,6 +743,37 @@ export function evaluateEthicsProfile(answers) {
   };
 }
 
+export function buildEthicsRecord(rawAnswers, updatedAt = null) {
+  const answers = Array.isArray(rawAnswers) && rawAnswers.length === 15
+    ? migrateLegacyEthicsAnswers(rawAnswers)
+    : rawAnswers;
+  if (!isValidEthicsAnswers(answers)) return null;
+  const res = evaluateEthicsProfile(answers);
+  if (!res) return null;
+  return {
+    version: 2,
+    updatedAt: typeof updatedAt === 'string' && updatedAt ? updatedAt : null,
+    answers: answers.slice(),
+    answersByQuestion: Object.fromEntries(ETHICS_QUESTIONS.map((q, i) => [q.id, answers[i]])),
+    dims: res.dims.map((v) => Number(v.toFixed(4))),
+    percentages: res.percentages.map((v) => Number(v.toFixed(2))),
+    dimensionsById: Object.fromEntries(ETHICS_DIMENSIONS.map((d, i) => [d.id, {
+      name: d.name,
+      nameEn: d.nameEn,
+      score: Number(res.dims[i].toFixed(4)),
+      percent: Number(res.percentages[i].toFixed(2)),
+    }])),
+    primaryArchetypeId: res.primary.archetype.id,
+    primaryArchetypeEn: res.primary.archetype.canonicalNameEn,
+    primaryPlayfulEn: res.primary.archetype.playfulNameEn,
+    primarySimilarity: Number(res.primary.similarity.toFixed(2)),
+    secondaryArchetypeId: res.secondary.archetype.id,
+    secondaryArchetypeEn: res.secondary.archetype.canonicalNameEn,
+    secondarySimilarity: Number(res.secondary.similarity.toFixed(2)),
+    mostInfluentialQuestionId: res.influential.mostInfluential?.question?.id || null,
+  };
+}
+
 // ================================================================== 2. FARMER WARDROBE & FUTURISTIC GADGETS CATALOG
 
 export const HAIR_STYLES = [
@@ -998,6 +1029,7 @@ export function defaultProfile() {
     quizDone: false,
     rewardClaimed: false,
     answers: Array(ETHICS_QUESTIONS.length).fill(null),
+    ethicsData: null,
     hat: 'straw',
     outfit: 'classic',
     gadget: 'none',
@@ -1056,6 +1088,7 @@ export function sanitizeProfile(raw) {
     quizDone,
     rewardClaimed: quizDone && raw.rewardClaimed === true,
     answers,
+    ethicsData: quizDone ? buildEthicsRecord(answers, raw?.ethicsData?.updatedAt || null) : null,
     hat,
     outfit,
     gadget,
@@ -1905,7 +1938,9 @@ export function openProfileSheet({
           // If quiz was already completed before, keep stored answers synced live as answers change!
           if (prof.quizDone && isValidEthicsAnswers(draftAnswers)) {
             st.profile.answers = draftAnswers.slice();
+            st.profile.ethicsData = buildEthicsRecord(st.profile.answers, new Date().toISOString());
             save();
+            renderTopbarProfileIcons(st.profile);
           }
         };
 
@@ -1954,6 +1989,7 @@ export function openProfileSheet({
           const firstTime = !st.profile.quizDone;
           st.profile.answers = draftAnswers.slice();
           st.profile.quizDone = true;
+          st.profile.ethicsData = buildEthicsRecord(st.profile.answers, new Date().toISOString());
           if (!st.profile.ownedHats.includes('ethics_emerald')) st.profile.ownedHats.push('ethics_emerald');
           if (!st.profile.ownedHats.includes('none')) st.profile.ownedHats.push('none');
           if (!st.profile.ownedOutfits.includes('ethics_gold')) st.profile.ownedOutfits.push('ethics_gold');

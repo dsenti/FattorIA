@@ -1,14 +1,28 @@
-// FattorIA Teacher Admin Website: password-protected detailed ranking sorted by totalEarned,
-// with live coin add/subtract (wallet + total rule) and 20-item valley achievement editor.
+// FattorIA Teacher Admin Website:
+// 1. Password-protected detailed ranking sorted by totalEarned, with live coin add/subtract
+//    (wallet + total rule) and 20-item valley achievement editor (preserving avatar + ethics).
+// 2. Beamer-safe Lecture Passcodes tab.
+// 3. Beamer-ready AI Ethics Spiders & 19-Answer Analytics tab + CSV / Full JSON dataset export.
 import { CONFIG } from './config.js';
 import {
   isOnline, LOCAL_PREVIEW_ADMIN_PASS, applyCoinAdjustment,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer,
 } from './cloud.js';
 import { VALLEY_ITEMS, drawValleyPreview } from './valley.js';
-import { drawFarmerAvatarCanvas } from './profile.js';
 import {
-  tr, isEn, getLang, setLang, onLangChange, applyStaticDOM,
+  ETHICS_QUESTIONS,
+  ETHICS_DIMENSIONS,
+  ETHICS_ARCHETYPES,
+  migrateLegacyEthicsAnswers,
+  isValidEthicsAnswers,
+  dimensionToPercent,
+  matchEthicsArchetypes,
+  evaluateEthicsProfile,
+  drawEthicsSpiderChart,
+  drawFarmerAvatarCanvas,
+} from './profile.js';
+import {
+  tr, isEn, setLang, onLangChange, applyStaticDOM,
   FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN,
 } from './i18n.js';
 
@@ -29,8 +43,23 @@ const LECTURE_STATIONS = [
   { id: 'farm',   bonus: true, badge: 'Solo Debug', badgeEn: 'Debug Only', title: 'La mia fattoria', titleEn: 'My Farm', note: 'Visibile solo aprendo il gioco con il link di debug (?debug)', noteEn: 'Visible only when opening the game with the debug link (?debug)' },
 ];
 
+const CSV_DIM_COLUMNS = [
+  'D1_AI_Dependency',
+  'D2_Agri_AI_Openness',
+  'D3_Personal_AI_Trust',
+  'D4_Future_Optimism',
+  'D5_Risk_Awareness',
+  'D6_Personal_Privacy_Openness',
+  'D7_Human_Control',
+  'D8_AI_Empathy',
+];
+
+const CLASS_SPIDER_ACCENT = '#1f7a5c';
+
 const $ = (sel) => document.querySelector(sel);
 const VALLEY_BY_ID = Object.fromEntries(VALLEY_ITEMS.map((it) => [it.id, it]));
+const ARCH_BY_ID = Object.fromEntries(ETHICS_ARCHETYPES.map((a) => [a.id, a]));
+const QUESTION_BY_ID = Object.fromEntries(ETHICS_QUESTIONS.map((q) => [q.id, q]));
 const valleyName = (vid) => (isEn() && VALLEY_EN[vid] ? VALLEY_EN[vid].name : VALLEY_BY_ID[vid]?.name || vid);
 const SESSION_KEY = 'fattoria.adminPass.session';
 
@@ -38,6 +67,35 @@ let adminPass = '';
 let allPlayers = [];
 let activeTab = 'ranking';
 const revealedCodes = new Set();
+let inspectedEthicsPlayerId = null;
+let lastClassMeanDims = null;
+let lastStudentModalSpider = null;
+
+function esc(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function applyAdminLocalStaticDOM() {
+  const en = isEn();
+  document.querySelectorAll('[data-i18n-it]').forEach((el) => {
+    el.textContent = en ? (el.dataset.i18nEn || el.dataset.i18nIt) : el.dataset.i18nIt;
+  });
+  document.querySelectorAll('[data-i18n-placeholder-it]').forEach((el) => {
+    el.setAttribute(
+      'placeholder',
+      en ? (el.dataset.i18nPlaceholderEn || el.dataset.i18nPlaceholderIt) : el.dataset.i18nPlaceholderIt,
+    );
+  });
+  const tabsEl = $('.admin-tabs');
+  if (tabsEl) tabsEl.setAttribute('aria-label', en ? 'Teacher sections' : 'Sezioni docente');
+  const archSel = $('#admin-ethics-arch-filter');
+  if (archSel) archSel.setAttribute('aria-label', en ? 'Filter by archetype' : 'Filtra per archetipo');
+}
 
 function renderLangToggle() {
   const b = $('#admin-lang');
@@ -49,6 +107,7 @@ function renderLangToggle() {
 
 function toast(msg, ms = 2600) {
   const t = $('#admin-toast');
+  if (!t) return;
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toast.timer);
@@ -97,16 +156,20 @@ function renderLectureCodes() {
 }
 
 function switchAdminTab(tab) {
-  activeTab = tab === 'codes' ? 'codes' : 'ranking';
+  activeTab = (tab === 'codes' || tab === 'ethics') ? tab : 'ranking';
   if (activeTab !== 'codes') revealedCodes.clear();
   $('#admin-tab-ranking').hidden = activeTab !== 'ranking';
   $('#admin-tab-codes').hidden = activeTab !== 'codes';
+  const ethicsTab = $('#admin-tab-ethics');
+  if (ethicsTab) ethicsTab.hidden = activeTab !== 'ethics';
+
   document.querySelectorAll('[data-admin-tab]').forEach((b) => {
     const on = b.dataset.adminTab === activeTab;
     b.setAttribute('aria-selected', String(on));
     b.setAttribute('aria-pressed', String(on));
   });
   if (activeTab === 'codes') renderLectureCodes();
+  if (activeTab === 'ethics') renderEthicsTab();
 }
 
 function setAuthed(ok) {
@@ -119,9 +182,11 @@ function setAuthed(ok) {
     : tr('Area docente', 'Teacher area');
   if (!ok) {
     revealedCodes.clear();
+    closeEthicsModal();
     switchAdminTab('ranking');
   } else {
     renderLectureCodes();
+    if (activeTab === 'ethics') renderEthicsTab();
   }
   showModeBanner($('#admin-mode-banner'));
   showModeBanner($('#admin-dash-banner'));
@@ -135,8 +200,16 @@ async function loadPlayers(silent = false) {
   }
   allPlayers = res.players || [];
   renderDashboard();
+  renderEthicsTab();
+  if (inspectedEthicsPlayerId && !$('#admin-ethics-modal').hidden) {
+    const stillThere = allPlayers.find((p) => p.playerId === inspectedEthicsPlayerId && resolvePlayerEthics(p));
+    if (stillThere) openStudentEthicsModal(stillThere.playerId);
+    else closeEthicsModal();
+  }
   return res;
 }
+
+// ================================================================== TAB 1: RANKING & PLAYER EDITOR
 
 function renderDashboard() {
   const loc = isEn() ? 'en-US' : 'it-IT';
@@ -169,8 +242,8 @@ function renderDashboard() {
     const rCls = p.rank === 1 ? ' r1' : p.rank === 2 ? ' r2' : p.rank === 3 ? ' r3' : '';
     const vIcons = p.valley.length
       ? '<div class="board-vlist">' + p.valley.map((vid) => {
-        const lbl = valleyName(vid);
-        return `<canvas class="board-vic" data-vid="${vid}" width="44" height="30" title="${lbl}" aria-label="${lbl}"></canvas>`;
+        const lbl = esc(valleyName(vid));
+        return `<canvas class="board-vic" data-vid="${esc(vid)}" width="44" height="30" title="${lbl}" aria-label="${lbl}"></canvas>`;
       }).join('') + '</div>'
       : `<div class="admin-no-v">${tr('Nessun oggetto nella valle', 'No valley items yet')}</div>`;
     return '<li class="board-row admin-row">' +
@@ -178,14 +251,14 @@ function renderDashboard() {
         `<span class="rank${rCls}">${p.rank}</span>` +
         `<canvas class="adm-face" data-aface="${idx}" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>` +
         '<div class="admin-who-col">' +
-          `<div class="who">${p.nameLabel}</div>` +
+          `<div class="who">${esc(p.nameLabel)}</div>` +
           '<div class="admin-metrics">' +
             `<span class="admin-metric total">${tr('Totale:', 'Total:')} <b>${p.totalEarned.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
             `<span class="admin-metric wallet">${tr('Portafoglio:', 'Wallet:')} <b>${p.coins.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
             `<span class="admin-metric">${tr('Valle:', 'Valley:')} <b>${p.valley.length}/${VALLEY_ITEMS.length}</b></span>` +
           '</div>' +
         '</div>' +
-        `<button class="btn primary admin-edit-btn" type="button" data-edit="${p.playerId}">${tr('Modifica', 'Edit')}</button>` +
+        `<button class="btn primary admin-edit-btn" type="button" data-edit="${esc(p.playerId)}">${tr('Modifica', 'Edit')}</button>` +
       '</div>' +
       vIcons +
     '</li>';
@@ -218,7 +291,7 @@ function openEditModal(player) {
   const drawModal = () => {
     const loc = isEn() ? 'en-US' : 'it-IT';
     body.innerHTML =
-      `<h2><canvas class="adm-face" id="ed-face" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>${tr('Modifica', 'Edit')} · ${player.nameLabel}</h2>` +
+      `<h2><canvas class="adm-face" id="ed-face" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>${tr('Modifica', 'Edit')} · ${esc(player.nameLabel)}</h2>` +
       '<div class="admin-edit-summary">' +
         `<div class="stat"><b>${draftTotal.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Guadagnate in tutto (classifica)', 'Total earned (ranking)')}</span></div>` +
         `<div class="stat"><b>${draftCoins.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Nel portafoglio (attuali)', 'In wallet (current)')}</span></div>` +
@@ -245,9 +318,9 @@ function openEditModal(player) {
         '<div class="admin-vgrid">' +
           VALLEY_ITEMS.map((it) => {
             const on = draftValley.has(it.id);
-            return `<button type="button" class="btn admin-vpick${on ? ' on' : ''}" data-vid="${it.id}" aria-pressed="${on}">` +
-              `<canvas class="admin-vcan" data-vid="${it.id}" width="44" height="30" aria-hidden="true"></canvas>` +
-              `<span class="admin-vname">${valleyName(it.id)}</span>` +
+            return `<button type="button" class="btn admin-vpick${on ? ' on' : ''}" data-vid="${esc(it.id)}" aria-pressed="${on}">` +
+              `<canvas class="admin-vcan" data-vid="${esc(it.id)}" width="44" height="30" aria-hidden="true"></canvas>` +
+              `<span class="admin-vname">${esc(valleyName(it.id))}</span>` +
               `<span class="admin-vcost">${it.cost.toLocaleString(loc)}</span>` +
             '</button>';
           }).join('') +
@@ -293,11 +366,13 @@ function openEditModal(player) {
     saveBtn.addEventListener('click', async () => {
       saveBtn.disabled = true;
       const orderedValley = VALLEY_ITEMS.map((i) => i.id).filter((id) => draftValley.has(id));
+      // Preserve both avatar AND ethics so admin coin/valley edits never drop spider data!
       const res = await adminUpdatePlayer(adminPass, player.playerId, {
         coins: draftCoins,
         totalEarned: draftTotal,
         valley: orderedValley,
         avatar: player.avatar,
+        ethics: player.ethics,
       });
       saveBtn.disabled = false;
       if (!res.ok) {
@@ -338,6 +413,828 @@ function openEditModal(player) {
   m.hidden = false;
 }
 
+// ================================================================== TAB 3: AI ETHICS SPIDERS, BEAMER OVERVIEW & DATASET EXPORT
+
+function extractNormalizedAnswers(rawEthics) {
+  if (!rawEthics || typeof rawEthics !== 'object') return null;
+  let candidate = null;
+  if (Array.isArray(rawEthics.answers)) {
+    candidate = migrateLegacyEthicsAnswers(rawEthics.answers).map((v) => Number(v));
+  } else if (rawEthics.answersByQuestion && typeof rawEthics.answersByQuestion === 'object') {
+    candidate = ETHICS_QUESTIONS.map((q) => Number(rawEthics.answersByQuestion[q.id]));
+  }
+  return isValidEthicsAnswers(candidate) ? candidate : null;
+}
+
+function resolvePlayerEthics(player) {
+  const raw = player?.ethics;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const answers = extractNormalizedAnswers(raw);
+  const ev = answers ? evaluateEthicsProfile(answers) : null;
+
+  let dims = null;
+  let percentages = null;
+  let primaryArch = null;
+  let primarySimilarity = 0;
+  let secondaryArch = null;
+  let secondarySimilarity = 0;
+  let mostInfluential = null;
+  let mostInfluentialQuestionId = raw.mostInfluentialQuestionId || null;
+
+  if (ev) {
+    dims = ev.dims;
+    percentages = ev.percentages;
+    primaryArch = ev.primary.archetype;
+    primarySimilarity = ev.primary.similarity;
+    secondaryArch = ev.secondary.archetype;
+    secondarySimilarity = ev.secondary.similarity;
+    mostInfluential = ev.influential.mostInfluential;
+    mostInfluentialQuestionId = mostInfluential ? mostInfluential.question.id : null;
+  } else if (
+    Array.isArray(raw.dims)
+    && raw.dims.length === ETHICS_DIMENSIONS.length
+    && raw.dims.every((v) => Number.isFinite(Number(v)))
+  ) {
+    dims = raw.dims.map((v) => Math.min(5, Math.max(1, Number(v))));
+    percentages = dims.map(dimensionToPercent);
+    const ranked = matchEthicsArchetypes(dims);
+    primaryArch = ARCH_BY_ID[raw.primaryArchetypeId] || ranked[0].archetype;
+    primarySimilarity = Number.isFinite(Number(raw.primarySimilarity))
+      ? Number(raw.primarySimilarity)
+      : ranked[0].similarity;
+    secondaryArch = ARCH_BY_ID[raw.secondaryArchetypeId] || ranked[1].archetype;
+    secondarySimilarity = Number.isFinite(Number(raw.secondarySimilarity))
+      ? Number(raw.secondarySimilarity)
+      : ranked[1].similarity;
+  } else {
+    return null;
+  }
+
+  const answersByQuestion = {};
+  if (answers) {
+    ETHICS_QUESTIONS.forEach((q, idx) => {
+      answersByQuestion[q.id] = answers[idx];
+    });
+  } else if (raw.answersByQuestion && typeof raw.answersByQuestion === 'object') {
+    Object.assign(answersByQuestion, raw.answersByQuestion);
+  }
+
+  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+    ? raw.updatedAt.trim()
+    : null;
+
+  const exportEthics = {
+    version: raw.version || 2,
+    updatedAt,
+    answers: answers ? answers.slice() : null,
+    answersByQuestion: Object.keys(answersByQuestion).length ? answersByQuestion : null,
+    dims: dims.map((d) => Number(d.toFixed(4))),
+    percentages: percentages.map((p) => Number(p.toFixed(2))),
+    primaryArchetypeId: primaryArch.id,
+    primaryArchetypeEn: primaryArch.canonicalNameEn,
+    primaryPlayfulEn: primaryArch.playfulNameEn,
+    primarySimilarity: Number(primarySimilarity.toFixed(2)),
+    secondaryArchetypeId: secondaryArch.id,
+    secondaryArchetypeEn: secondaryArch.canonicalNameEn,
+    secondarySimilarity: Number(secondarySimilarity.toFixed(2)),
+    mostInfluentialQuestionId,
+  };
+
+  return {
+    updatedAt,
+    answers,
+    answersByQuestion,
+    dims,
+    percentages,
+    primaryArch,
+    primarySimilarity,
+    secondaryArch,
+    secondarySimilarity,
+    mostInfluential,
+    mostInfluentialQuestionId,
+    exportEthics,
+  };
+}
+
+function buildClassEthicsDataset() {
+  const entries = allPlayers.map((player) => ({
+    player,
+    resolved: resolvePlayerEthics(player),
+  }));
+
+  // Sort completed accounts first, then alphabetically by nameKey / nameLabel
+  const sortedEntries = entries.slice().sort((a, b) => {
+    const aDone = Boolean(a.resolved);
+    const bDone = Boolean(b.resolved);
+    if (aDone !== bDone) return aDone ? -1 : 1;
+    const ak = (a.player.nameKey || a.player.nameLabel || '').toLowerCase();
+    const bk = (b.player.nameKey || b.player.nameLabel || '').toLowerCase();
+    return ak.localeCompare(bk);
+  });
+
+  const completedEntries = sortedEntries.filter((e) => Boolean(e.resolved));
+  const pendingEntries = sortedEntries.filter((e) => !e.resolved);
+  const completedCount = completedEntries.length;
+  const totalAccounts = sortedEntries.length;
+
+  const archetypeCounts = {};
+  ETHICS_ARCHETYPES.forEach((a) => { archetypeCounts[a.id] = 0; });
+
+  let classMeanDims = null;
+  let highestDimIdx = 0;
+  let lowestDimIdx = 0;
+
+  if (completedCount > 0) {
+    const sums = new Array(ETHICS_DIMENSIONS.length).fill(0);
+    for (const { resolved } of completedEntries) {
+      archetypeCounts[resolved.primaryArch.id] = (archetypeCounts[resolved.primaryArch.id] || 0) + 1;
+      for (let d = 0; d < ETHICS_DIMENSIONS.length; d++) {
+        sums[d] += resolved.dims[d];
+      }
+    }
+    classMeanDims = sums.map((s) => s / completedCount);
+    for (let d = 1; d < classMeanDims.length; d++) {
+      if (classMeanDims[d] > classMeanDims[highestDimIdx]) highestDimIdx = d;
+      if (classMeanDims[d] < classMeanDims[lowestDimIdx]) lowestDimIdx = d;
+    }
+  }
+
+  const sortedArchetypes = ETHICS_ARCHETYPES.map((arch) => ({
+    arch,
+    count: archetypeCounts[arch.id] || 0,
+    pct: completedCount > 0 ? ((archetypeCounts[arch.id] || 0) / completedCount) * 100 : 0,
+  })).sort((a, b) => (b.count - a.count) || (a.arch.num - b.arch.num));
+
+  return {
+    sortedEntries,
+    completedEntries,
+    pendingEntries,
+    totalAccounts,
+    completedCount,
+    classMeanDims,
+    archetypeCounts,
+    sortedArchetypes,
+    highestDimIdx,
+    lowestDimIdx,
+  };
+}
+
+function formatEthicsTimestamp(iso) {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return String(iso);
+  try {
+    return dt.toLocaleString(isEn() ? 'en-GB' : 'it-IT', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch (e) {
+    return iso;
+  }
+}
+
+function csvCell(val) {
+  if (val === null || val === undefined) return '';
+  const str = String(val);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function triggerBlobDownload(filename, mimeType, content) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function downloadEthicsCSV() {
+  const ds = buildClassEthicsDataset();
+  const questionCols = ETHICS_QUESTIONS.map((q) => q.id);
+  const headers = [
+    'player_id',
+    'name_key',
+    'name_label',
+    'quiz_completed',
+    'updated_at',
+    'primary_archetype_id',
+    'primary_archetype_en',
+    'primary_playful_en',
+    'primary_similarity_pct',
+    'secondary_archetype_id',
+    'secondary_archetype_en',
+    'most_influential_q',
+    ...CSV_DIM_COLUMNS,
+    ...questionCols,
+  ];
+
+  const rows = [headers.join(',')];
+  for (const { player, resolved } of ds.sortedEntries) {
+    if (!resolved) {
+      const emptyEthics = new Array(headers.length - 4).fill('');
+      rows.push([
+        csvCell(player.playerId),
+        csvCell(player.nameKey || ''),
+        csvCell(player.nameLabel || ''),
+        'false',
+        ...emptyEthics,
+      ].join(','));
+    } else {
+      const dimVals = resolved.dims.map((d) => d.toFixed(4));
+      const qVals = ETHICS_QUESTIONS.map((q, idx) => {
+        if (resolved.answers && Number.isInteger(resolved.answers[idx])) return String(resolved.answers[idx]);
+        const byQ = resolved.answersByQuestion?.[q.id];
+        return Number.isInteger(Number(byQ)) ? String(byQ) : '';
+      });
+      rows.push([
+        csvCell(player.playerId),
+        csvCell(player.nameKey || ''),
+        csvCell(player.nameLabel || ''),
+        'true',
+        csvCell(resolved.updatedAt || ''),
+        csvCell(resolved.primaryArch.id),
+        csvCell(resolved.primaryArch.canonicalNameEn),
+        csvCell(resolved.primaryArch.playfulNameEn),
+        csvCell(resolved.primarySimilarity.toFixed(2)),
+        csvCell(resolved.secondaryArch.id),
+        csvCell(resolved.secondaryArch.canonicalNameEn),
+        csvCell(resolved.mostInfluentialQuestionId || ''),
+        ...dimVals,
+        ...qVals,
+      ].join(','));
+    }
+  }
+
+  // Prepend UTF-8 BOM (\uFEFF) so Excel opens Italian accents cleanly!
+  const csvContent = '\uFEFF' + rows.join('\r\n') + '\r\n';
+  triggerBlobDownload('fattoria_ai_ethics_spiders.csv', 'text/csv;charset=utf-8', csvContent);
+  toast(tr(
+    `CSV scaricato (${ds.completedCount}/${ds.totalAccounts} ragni completati)!`,
+    `CSV downloaded (${ds.completedCount}/${ds.totalAccounts} completed spiders)!`,
+  ));
+}
+
+function downloadEthicsJSON() {
+  const ds = buildClassEthicsDataset();
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    totalAccounts: ds.totalAccounts,
+    completedCount: ds.completedCount,
+    dimensionsMeta: ETHICS_DIMENSIONS,
+    questionsMeta: ETHICS_QUESTIONS,
+    classAverageDims: ds.classMeanDims ? ds.classMeanDims.map((d) => Number(d.toFixed(4))) : null,
+    archetypeCounts: ds.archetypeCounts,
+    players: ds.sortedEntries.map(({ player, resolved }) => ({
+      playerId: player.playerId,
+      nameKey: player.nameKey || '',
+      nameLabel: player.nameLabel,
+      quizCompleted: Boolean(resolved),
+      coins: player.coins ?? 0,
+      totalEarned: player.totalEarned ?? 0,
+      avatar: player.avatar || null,
+      ethics: resolved ? resolved.exportEthics : null,
+    })),
+  };
+
+  triggerBlobDownload(
+    'fattoria_ai_ethics_spiders.json',
+    'application/json;charset=utf-8',
+    JSON.stringify(payload, null, 2),
+  );
+  toast(tr(
+    `JSON completo scaricato (${ds.totalAccounts} account)!`,
+    `Full JSON downloaded (${ds.totalAccounts} accounts)!`,
+  ));
+}
+
+function dimRoleClass(dimId) {
+  if (dimId === 'D2') return ' agri';
+  if (dimId === 'D3' || dimId === 'D6') return ' pers';
+  return '';
+}
+
+function dimBarColor(dimId) {
+  if (dimId === 'D2') return '#1f7a5c';
+  if (dimId === 'D3' || dimId === 'D6') return '#b85635';
+  return '#3e6d7d';
+}
+
+function renderEthicsArchFilter(ds) {
+  const sel = $('#admin-ethics-arch-filter');
+  if (!sel) return;
+  const prev = sel.value;
+  const en = isEn();
+  const opts = [
+    `<option value="">${esc(tr('Tutti gli archetipi', 'All personality types'))} (${ds.completedCount})</option>`,
+  ];
+  for (const { arch, count } of ds.sortedArchetypes) {
+    if (count === 0 && prev !== arch.id) continue;
+    const pName = en ? arch.playfulNameEn : arch.playfulName;
+    const cName = en ? arch.canonicalNameEn : arch.canonicalName;
+    opts.push(`<option value="${esc(arch.id)}">${esc(pName)} · ${esc(cName)} (${count})</option>`);
+  }
+  sel.innerHTML = opts.join('');
+  if (prev && [...sel.options].some((o) => o.value === prev)) {
+    sel.value = prev;
+  } else {
+    sel.value = '';
+  }
+}
+
+function renderEthicsOverview(ds) {
+  const box = $('#admin-ethics-overview');
+  if (!box) return;
+  const en = isEn();
+
+  if (ds.completedCount === 0) {
+    lastClassMeanDims = null;
+    box.innerHTML =
+      '<div class="admin-panel">' +
+        `<h2>${tr('Panoramica Classe (Proiettore)', 'Class Overview (Beamer)')}</h2>` +
+        `<p class="admin-note" style="margin-bottom:0">${tr(
+          `Nessuno dei <b>${ds.totalAccounts}</b> account registrati ha ancora completato il Test Etica IA nel Profilo Contadino. Appena almeno uno studente salva le 19 risposte, qui appariranno il <b>Ragno Medio a 8 Assi della Classe</b>, la distribuzione degli archetipi e il confronto Agri-IA vs Vita Personale!`,
+          `None of the <b>${ds.totalAccounts}</b> registered accounts has completed the AI Ethics Spider Test in their Farmer Profile yet. As soon as at least one student submits all 19 answers, the live <b>Class-Average 8-Axis Spider Diagram</b>, archetype distribution, and Agri-AI vs. Personal Life comparison will appear here!`,
+        )}</p>` +
+      '</div>';
+    return;
+  }
+
+  lastClassMeanDims = ds.classMeanDims.slice();
+  const completionPct = ds.totalAccounts > 0 ? Math.round((ds.completedCount / ds.totalAccounts) * 100) : 100;
+  const topArchEntry = ds.sortedArchetypes[0];
+  const tiedTop = ds.sortedArchetypes.filter((x) => x.count === topArchEntry.count && x.count > 0);
+  const topPlayful = en ? topArchEntry.arch.playfulNameEn : topArchEntry.arch.playfulName;
+  const topCanon = en ? topArchEntry.arch.canonicalNameEn : topArchEntry.arch.canonicalName;
+  const topSub = tiedTop.length > 1
+    ? tr(
+      `${topArchEntry.count} studenti (${Math.round(topArchEntry.pct)}%) · pari merito (${tiedTop.length})`,
+      `${topArchEntry.count} students (${Math.round(topArchEntry.pct)}%) · ${tiedTop.length}-way tie`,
+    )
+    : tr(
+      `${topCanon} · ${topArchEntry.count} (${Math.round(topArchEntry.pct)}%)`,
+      `${topCanon} · ${topArchEntry.count} (${Math.round(topArchEntry.pct)}%)`,
+    );
+
+  const hiDim = ETHICS_DIMENSIONS[ds.highestDimIdx];
+  const loDim = ETHICS_DIMENSIONS[ds.lowestDimIdx];
+  const hiScore = ds.classMeanDims[ds.highestDimIdx];
+  const loScore = ds.classMeanDims[ds.lowestDimIdx];
+
+  // Agri-AI (D2, idx 1) vs Personal Trust (D3, idx 2) & Personal Data (D6, idx 5)
+  const d2Agri = ds.classMeanDims[1];
+  const d3Trust = ds.classMeanDims[2];
+  const d6Priv = ds.classMeanDims[5];
+  const deltaTrust = d2Agri - d3Trust;
+  const deltaPriv = d2Agri - d6Priv;
+  const fmtSigned = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+
+  const presentArchs = ds.sortedArchetypes.filter((a) => a.count > 0);
+  const zeroArchs = ds.sortedArchetypes.filter((a) => a.count === 0);
+
+  const archBarsHTML = presentArchs.map(({ arch, count, pct }) => {
+    const pName = en ? arch.playfulNameEn : arch.playfulName;
+    const cName = en ? arch.canonicalNameEn : arch.canonicalName;
+    return '<div class="adm-arch-row">' +
+      '<div class="adm-arch-top">' +
+        '<span class="adm-arch-title">' +
+          `<span class="adm-arch-dot" style="background:${arch.accent}"></span>` +
+          `<b>${esc(pName)}</b>` +
+          `<span class="adm-arch-canon">(${esc(cName)})</span>` +
+        '</span>' +
+        `<span class="adm-arch-cnt">${count} · ${pct.toFixed(0)}%</span>` +
+      '</div>' +
+      '<div class="adm-bar-track">' +
+        `<div class="adm-bar-fill" style="width:${Math.max(4, pct).toFixed(1)}%;background:${arch.accent}"></div>` +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  const zeroArchsHTML = zeroArchs.length
+    ? '<details class="adm-zero-archs">' +
+        `<summary>${tr(`Archetipi con 0 studenti (${zeroArchs.length})`, `Archetypes with 0 students (${zeroArchs.length})`)}</summary>` +
+        '<div class="adm-zero-chips">' +
+          zeroArchs.map(({ arch }) =>
+            `<span class="adm-zero-chip">${esc(en ? arch.playfulNameEn : arch.playfulName)} · ${esc(en ? arch.canonicalNameEn : arch.canonicalName)}</span>`,
+          ).join('') +
+        '</div>' +
+      '</details>'
+    : '';
+
+  const dimBarsHTML = ETHICS_DIMENSIONS.map((dim, idx) => {
+    const mean = ds.classMeanDims[idx];
+    const pct = dimensionToPercent(mean);
+    const roleCls = dimRoleClass(dim.id);
+    const fillCol = dimBarColor(dim.id);
+    return '<div class="adm-dim-row">' +
+      '<div class="adm-dim-top">' +
+        '<span class="adm-dim-name">' +
+          `<span class="adm-dim-code${roleCls}">${esc(dim.id)}</span>` +
+          `<span>${esc(en ? dim.nameEn : dim.name)}</span>` +
+        '</span>' +
+        `<span class="adm-dim-val">${mean.toFixed(2)} / 5</span>` +
+      '</div>' +
+      '<div class="adm-bar-track" title="3.00 = neutral">' +
+        '<span class="adm-bar-mid"></span>' +
+        `<div class="adm-bar-fill" style="width:${pct.toFixed(1)}%;background:${fillCol}"></div>` +
+      '</div>' +
+      '<div class="adm-dim-poles">' +
+        `<span>1 · ${esc(en ? dim.lowEn : dim.low)}</span>` +
+        `<span>5 · ${esc(en ? dim.highEn : dim.high)}</span>` +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  box.innerHTML =
+    '<div class="adm-ethics-stats">' +
+      '<div class="adm-estat">' +
+        `<span class="adm-estat-lbl">${tr('Test completati', 'Completed quizzes')}</span>` +
+        `<b class="adm-estat-val">${ds.completedCount} / ${ds.totalAccounts}</b>` +
+        `<span class="adm-estat-sub">${tr(`${completionPct}% degli account registrati`, `${completionPct}% of registered accounts`)}</span>` +
+      '</div>' +
+      `<div class="adm-estat" style="box-shadow:var(--frame),var(--drop),inset 0 4px 0 ${topArchEntry.arch.accent}">` +
+        `<span class="adm-estat-lbl">${tr('Personalità più comune', 'Most common personality')}</span>` +
+        `<b class="adm-estat-val" style="font-size:16.5px">${esc(topPlayful)}</b>` +
+        `<span class="adm-estat-sub">${esc(topSub)}</span>` +
+      '</div>' +
+      '<div class="adm-estat">' +
+        `<span class="adm-estat-lbl">${tr('Dimensione più alta', 'Highest class dimension')}</span>` +
+        `<b class="adm-estat-val" style="color:#186649;font-size:17px">${esc(hiDim.id)} · ${hiScore.toFixed(2)}/5</b>` +
+        `<span class="adm-estat-sub">${esc(en ? hiDim.nameEn : hiDim.name)} (${Math.round(dimensionToPercent(hiScore))}%)</span>` +
+      '</div>' +
+      '<div class="adm-estat">' +
+        `<span class="adm-estat-lbl">${tr('Dimensione più bassa', 'Lowest class dimension')}</span>` +
+        `<b class="adm-estat-val" style="color:#8f3c24;font-size:17px">${esc(loDim.id)} · ${loScore.toFixed(2)}/5</b>` +
+        `<span class="adm-estat-sub">${esc(en ? loDim.nameEn : loDim.name)} (${Math.round(dimensionToPercent(loScore))}%)</span>` +
+      '</div>' +
+    '</div>' +
+
+    '<div class="adm-ethics-grid">' +
+      '<div class="adm-ethics-card">' +
+        `<h3><span>${tr('Ragno Medio della Classe (8 Assi)', 'Class-Average 8-Axis Spider')}</span><span class="admin-count">N = ${ds.completedCount}</span></h3>` +
+        `<p class="adm-card-sub">${tr('Media aritmetica 1.00–5.00 su tutte le 8 dimensioni etiche IA (anello centrale = 3.00 neutrale).', 'Arithmetic mean (1.00–5.00) across all 8 AI-ethics dimensions (middle ring = 3.00 neutral).')}</p>` +
+        '<div class="adm-spider-stage">' +
+          `<canvas id="admin-class-spider" class="adm-spider-cv" aria-label="${esc(tr('Diagramma a ragno medio della classe', 'Class-average spider chart'))}"></canvas>` +
+        '</div>' +
+        '<div class="adm-contrast-box">' +
+          `<div class="adm-contrast-title">${tr('Spunto discussione: Fattoria vs. Vita Personale', 'Lecture talking point: Farm AI vs. Personal Life')}</div>` +
+          '<div class="adm-contrast-pills">' +
+            `<span class="adm-cpill agri">D2 ${esc(tr('Agri-IA', 'Agri-AI'))}: ${d2Agri.toFixed(2)}</span>` +
+            `<span class="adm-cpill pers">D3 ${esc(tr('Fiducia Vita', 'Personal Trust'))}: ${d3Trust.toFixed(2)} (${fmtSigned(deltaTrust)})</span>` +
+            `<span class="adm-cpill pers">D6 ${esc(tr('Dati Personali', 'Personal Privacy'))}: ${d6Priv.toFixed(2)} (${fmtSigned(deltaPriv)})</span>` +
+          '</div>' +
+          `<div>${tr(
+            'Confronta quanto la classe si apre ai sensori e alle decisioni IA nei campi (D2) rispetto alle scelte di vita privata (D3) e alla condivisione di dati personali (D6).',
+            'Compare how open the class is to delegating crop & sensor decisions to AI (D2) versus trusting AI in personal life (D3) and sharing private personal data (D6).',
+          )}</div>` +
+        '</div>' +
+        '<div style="margin-top:2px">' +
+          `<h3 style="margin-bottom:6px"><span>${tr('Distribuzione Archetipi in Classe', 'Class Personality Archetype Distribution')}</span></h3>` +
+          `<div class="adm-arch-list">${archBarsHTML}</div>` +
+          zeroArchsHTML +
+        '</div>' +
+      '</div>' +
+
+      '<div class="adm-ethics-card">' +
+        `<h3><span>${tr('Medie delle 8 Dimensioni (1.00–5.00)', '8-Dimension Class Averages (1.00–5.00)')}</span></h3>` +
+        `<p class="adm-card-sub">${tr('La tacca verticale indica il punto neutrale 3.00. Verde = Agri-IA, Terracotta = Sfera personale.', 'Vertical tick marks neutral 3.00. Green = Agri-AI, Terracotta = Personal sphere.')}</p>` +
+        `<div class="adm-dim-list">${dimBarsHTML}</div>` +
+      '</div>' +
+    '</div>';
+
+  const tabEl = $('#admin-tab-ethics');
+  const cv = $('#admin-class-spider');
+  if (cv && tabEl && !tabEl.hidden) {
+    drawEthicsSpiderChart(cv, lastClassMeanDims, CLASS_SPIDER_ACCENT);
+  }
+}
+
+function renderEthicsStudentsList(ds) {
+  const listEl = $('#admin-ethics-list');
+  const countEl = $('#admin-ethics-count');
+  if (!listEl || !countEl) return;
+
+  const en = isEn();
+  const q = ($('#admin-ethics-search')?.value || '').trim().toLowerCase();
+  const archFilter = $('#admin-ethics-arch-filter')?.value || '';
+
+  const filteredCompleted = ds.completedEntries.filter(({ player, resolved }) => {
+    if (archFilter && resolved.primaryArch.id !== archFilter) return false;
+    if (!q) return true;
+    const hay = [
+      player.nameLabel,
+      player.nameKey,
+      player.playerId,
+      resolved.primaryArch.playfulName,
+      resolved.primaryArch.playfulNameEn,
+      resolved.primaryArch.canonicalName,
+      resolved.primaryArch.canonicalNameEn,
+    ].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+
+  countEl.textContent = filteredCompleted.length === ds.completedCount
+    ? tr(`${ds.completedCount} completati su ${ds.totalAccounts}`, `${ds.completedCount} of ${ds.totalAccounts} completed`)
+    : tr(`${filteredCompleted.length} mostrati (${ds.completedCount} completati)`, `${filteredCompleted.length} shown (${ds.completedCount} completed)`);
+
+  let completedHTML = '';
+  if (!ds.totalAccounts) {
+    completedHTML = `<p class="sheet-note">${tr(
+      'Nessun account registrato ancora.',
+      'No student accounts registered yet.',
+    )}</p>`;
+  } else if (!ds.completedCount) {
+    completedHTML = `<p class="sheet-note">${tr(
+      'Nessuno studente ha ancora completato il test delle 19 domande. Vedi sotto l\'elenco degli account in attesa.',
+      'No student has completed the 19-question quiz yet. See the pending accounts section below.',
+    )}</p>`;
+  } else if (!filteredCompleted.length) {
+    completedHTML = `<p class="sheet-note">${tr(
+      'Nessun profilo corrisponde ai filtri selezionati.',
+      'No completed profile matches the current search/filter.',
+    )}</p>`;
+  } else {
+    completedHTML = '<div class="adm-stu-list">' + filteredCompleted.map(({ player, resolved }, idx) => {
+      const arch = resolved.primaryArch;
+      const pName = en ? arch.playfulNameEn : arch.playfulName;
+      const cName = en ? arch.canonicalNameEn : arch.canonicalName;
+      const ts = formatEthicsTimestamp(resolved.updatedAt);
+
+      const dimPills = ETHICS_DIMENSIONS.map((dim, dIdx) => {
+        const val = resolved.dims[dIdx];
+        const roleCls = dimRoleClass(dim.id);
+        const dTitle = `${dim.id} · ${en ? dim.nameEn : dim.name}: ${val.toFixed(2)} / 5`;
+        return `<span class="adm-dpill${roleCls}" title="${esc(dTitle)}"><b>${esc(dim.id)}</b> ${val.toFixed(1)}</span>`;
+      }).join('');
+
+      return '<div class="adm-stu-row">' +
+        '<div class="adm-stu-top">' +
+          `<canvas class="adm-face adm-face-md" data-eface="${idx}" width="38" height="38" aria-hidden="true"></canvas>` +
+          '<div class="adm-stu-who">' +
+            '<div class="adm-stu-name">' +
+              `<span>${esc(player.nameLabel)}</span>` +
+              (player.nameKey ? `<span class="adm-stu-key">${esc(player.nameKey)}</span>` : '') +
+            '</div>' +
+            (ts ? `<div class="adm-stu-meta">${esc(tr('Salvato:', 'Saved:'))} ${esc(ts)}</div>` : '') +
+          '</div>' +
+          `<span class="adm-arch-badge" style="--arch-col:${arch.accent}">` +
+            `<span>${esc(pName)}</span>` +
+            `<span style="opacity:0.75;font-weight:600">· ${esc(cName)}</span>` +
+            `<span class="adm-arch-sim">${resolved.primarySimilarity.toFixed(0)}%</span>` +
+          '</span>' +
+          `<button type="button" class="btn primary adm-inspect-btn" data-inspect-ethics="${esc(player.playerId)}">${tr('Vedi ragno e risposte', 'View spider & answers')}</button>` +
+        '</div>' +
+        `<div class="adm-dpills">${dimPills}</div>` +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  const filteredPending = q
+    ? ds.pendingEntries.filter(({ player }) =>
+      `${player.nameLabel} ${player.nameKey || ''}`.toLowerCase().includes(q))
+    : ds.pendingEntries;
+
+  const pendingHTML = filteredPending.length
+    ? `<details class="adm-pending-box"${ds.completedCount === 0 ? ' open' : ''}>` +
+        `<summary>${tr(
+          `Account che non hanno ancora completato il test (${filteredPending.length})`,
+          `Accounts that haven't completed the test yet (${filteredPending.length})`,
+        )}</summary>` +
+        '<div class="adm-pending-grid">' +
+          filteredPending.map(({ player }, idx) =>
+            '<span class="adm-pending-chip">' +
+              `<canvas class="adm-face" data-pface="${idx}" width="24" height="24" style="width:24px;height:24px" aria-hidden="true"></canvas>` +
+              `<span>${esc(player.nameLabel)}</span>` +
+              (player.nameKey ? `<span class="adm-stu-key">${esc(player.nameKey)}</span>` : '') +
+            '</span>',
+          ).join('') +
+        '</div>' +
+      '</details>'
+    : '';
+
+  listEl.innerHTML = completedHTML + pendingHTML;
+
+  listEl.querySelectorAll('canvas[data-eface]').forEach((cv) => {
+    const entry = filteredCompleted[Number(cv.dataset.eface)];
+    if (entry) drawFarmerAvatarCanvas(cv, entry.player.avatar);
+  });
+  listEl.querySelectorAll('canvas[data-pface]').forEach((cv) => {
+    const entry = filteredPending[Number(cv.dataset.pface)];
+    if (entry) drawFarmerAvatarCanvas(cv, entry.player.avatar);
+  });
+  listEl.querySelectorAll('[data-inspect-ethics]').forEach((btn) => {
+    btn.addEventListener('click', () => openStudentEthicsModal(btn.dataset.inspectEthics));
+  });
+}
+
+function renderEthicsTab() {
+  if (!$('#admin-tab-ethics')) return;
+  const ds = buildClassEthicsDataset();
+  renderEthicsArchFilter(ds);
+  renderEthicsOverview(ds);
+  renderEthicsStudentsList(ds);
+}
+
+function closeEthicsModal() {
+  const m = $('#admin-ethics-modal');
+  if (m) m.hidden = true;
+  inspectedEthicsPlayerId = null;
+  lastStudentModalSpider = null;
+}
+
+function openStudentEthicsModal(playerId) {
+  const ds = buildClassEthicsDataset();
+  const idx = ds.completedEntries.findIndex((e) => e.player.playerId === playerId);
+  if (idx < 0) return;
+
+  const { player, resolved } = ds.completedEntries[idx];
+  inspectedEthicsPlayerId = player.playerId;
+
+  const m = $('#admin-ethics-modal');
+  const body = $('#admin-ethics-modal-body');
+  const acts = $('#admin-ethics-modal-actions');
+  if (!m || !body || !acts) return;
+
+  const en = isEn();
+  const pArch = resolved.primaryArch;
+  const sArch = resolved.secondaryArch;
+  const ts = formatEthicsTimestamp(resolved.updatedAt);
+
+  const prevEntry = ds.completedEntries.length > 1
+    ? ds.completedEntries[(idx - 1 + ds.completedEntries.length) % ds.completedEntries.length]
+    : null;
+  const nextEntry = ds.completedEntries.length > 1
+    ? ds.completedEntries[(idx + 1) % ds.completedEntries.length]
+    : null;
+
+  const infQId = resolved.mostInfluentialQuestionId;
+  const infObj = resolved.mostInfluential;
+  const infQMeta = infQId ? QUESTION_BY_ID[infQId] : null;
+  let infHTML = '';
+  if (infObj) {
+    const qMeta = infObj.question;
+    const ansLbl = en ? infObj.answerLabelEn : infObj.answerLabel;
+    const flipNote = infObj.classificationChanging && infObj.newWinnerIfNeutral
+      ? tr(
+        `Se fosse neutrale (3/5), il profilo passerebbe a <b>${esc(infObj.newWinnerIfNeutral.playfulName)}</b>.`,
+        `If answered neutrally (3/5), the profile would shift to <b>${esc(infObj.newWinnerIfNeutral.playfulNameEn)}</b>.`,
+      )
+      : tr(
+        'Domanda che consolida maggiormente il margine rispetto agli altri archetipi.',
+        'Question that contributes the largest margin toward this primary archetype.',
+      );
+    infHTML =
+      '<div class="adm-em-archcard" style="--arch-col:#d99116">' +
+        `<div class="adm-em-kicker">${tr('Domanda più influente', 'Most influential question')} · ${esc(qMeta.id)}</div>` +
+        `<div style="font-weight:700;font-size:13px;line-height:1.3">${esc(en ? qMeta.qEn : qMeta.q)}</div>` +
+        `<div style="margin-top:5px;font-size:12.5px"><b>${infObj.answer}/5 · ${esc(ansLbl)}</b> — ${flipNote}</div>` +
+      '</div>';
+  } else if (infQMeta) {
+    const rawAns = resolved.answersByQuestion?.[infQMeta.id];
+    const ansTxt = Number.isInteger(Number(rawAns))
+      ? `${rawAns}/5 · ${esc(en ? infQMeta.labelsEn[rawAns - 1] : infQMeta.labels[rawAns - 1])}`
+      : '';
+    infHTML =
+      '<div class="adm-em-archcard" style="--arch-col:#d99116">' +
+        `<div class="adm-em-kicker">${tr('Domanda più influente', 'Most influential question')} · ${esc(infQMeta.id)}</div>` +
+        `<div style="font-weight:700;font-size:13px;line-height:1.3">${esc(en ? infQMeta.qEn : infQMeta.q)}</div>` +
+        (ansTxt ? `<div style="margin-top:4px;font-size:12.5px"><b>${ansTxt}</b></div>` : '') +
+      '</div>';
+  }
+
+  const miniDimsHTML = ETHICS_DIMENSIONS.map((dim, dIdx) => {
+    const score = resolved.dims[dIdx];
+    const pct = resolved.percentages[dIdx];
+    const roleCls = dimRoleClass(dim.id);
+    const fillCol = dimBarColor(dim.id);
+    return '<div class="adm-dim-row" style="padding:5px 8px">' +
+      '<div class="adm-dim-top" style="font-size:12px">' +
+        '<span class="adm-dim-name">' +
+          `<span class="adm-dim-code${roleCls}">${esc(dim.id)}</span>` +
+          `<span>${esc(en ? dim.nameEn : dim.name)}</span>` +
+        '</span>' +
+        `<span class="adm-dim-val">${score.toFixed(2)} / 5 (${Math.round(pct)}%)</span>` +
+      '</div>' +
+      '<div class="adm-bar-track" style="height:7px">' +
+        '<span class="adm-bar-mid"></span>' +
+        `<div class="adm-bar-fill" style="width:${pct.toFixed(1)}%;background:${fillCol}"></div>` +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  const questionsHTML = ETHICS_QUESTIONS.map((q, qIdx) => {
+    const rawVal = resolved.answers
+      ? resolved.answers[qIdx]
+      : Number(resolved.answersByQuestion?.[q.id]);
+    const hasVal = Number.isInteger(rawVal) && rawVal >= 1 && rawVal <= 5;
+    const ansLabel = hasVal
+      ? `${rawVal}/5 · ${en ? q.labelsEn[rawVal - 1] : q.labels[rawVal - 1]}`
+      : tr('N/D', 'N/A');
+    const isInf = q.id === infQId;
+    const steps = [1, 2, 3, 4, 5].map((n) => {
+      const cls = !hasVal ? '' : n === rawVal ? ' exact' : n < rawVal ? ' filled' : '';
+      return `<span class="adm-em-step${cls}"></span>`;
+    }).join('');
+
+    return `<div class="adm-em-qrow${isInf ? ' influential' : ''}">` +
+      '<div class="adm-em-qhead">' +
+        '<span class="adm-em-qid">' +
+          `<span class="adm-em-qid-pill">${esc(q.id)}</span>` +
+          (isInf ? `<span class="adm-em-inf-tag">${tr('★ Più influente', '★ Most influential')}</span>` : '') +
+        '</span>' +
+        `<span class="adm-em-qans">${esc(ansLabel)}</span>` +
+      '</div>' +
+      `<div class="adm-em-qtxt">${esc(en ? q.qEn : q.q)}</div>` +
+      `<div class="adm-em-scale" aria-hidden="true">${steps}</div>` +
+      '<div class="adm-em-poles">' +
+        `<span>1 · ${esc(en ? q.minLblEn : q.minLbl)}</span>` +
+        `<span>5 · ${esc(en ? q.maxLblEn : q.maxLbl)}</span>` +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  body.innerHTML =
+    '<div class="adm-em-head">' +
+      '<canvas class="adm-face adm-face-lg" id="adm-em-face" width="52" height="52" aria-hidden="true"></canvas>' +
+      '<div class="adm-em-title">' +
+        `<h2><span>${esc(player.nameLabel)}</span>${player.nameKey ? `<span class="adm-stu-key">${esc(player.nameKey)}</span>` : ''}</h2>` +
+        `<div class="adm-em-sub">ID: ${esc(player.playerId)}${ts ? ` · ${esc(tr('Aggiornato:', 'Updated:'))} ${esc(ts)}` : ''}</div>` +
+      '</div>' +
+      (ds.completedEntries.length > 1
+        ? '<div class="adm-em-nav">' +
+            `<button type="button" class="btn" id="adm-em-prev" title="${esc(prevEntry.player.nameLabel)}">← ${tr('Prec.', 'Prev')}</button>` +
+            `<button type="button" class="btn" id="adm-em-next" title="${esc(nextEntry.player.nameLabel)}">${tr('Succ.', 'Next')} →</button>` +
+          '</div>'
+        : '') +
+    '</div>' +
+
+    '<div class="adm-em-topgrid">' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+        '<div class="adm-spider-stage">' +
+          `<canvas id="admin-student-spider" class="adm-spider-cv" aria-label="${esc(player.nameLabel)}"></canvas>` +
+        '</div>' +
+        `<div class="adm-dim-list">${miniDimsHTML}</div>` +
+      '</div>' +
+
+      '<div style="display:flex;flex-direction:column;justify-content:flex-start">' +
+        `<div class="adm-em-archcard" style="--arch-col:${pArch.accent}">` +
+          `<div class="adm-em-kicker">${tr('Archetipo Primario', 'Primary Archetype')} · ${resolved.primarySimilarity.toFixed(1)}% ${tr('affinità', 'similarity')}</div>` +
+          `<div class="adm-em-archname" style="color:${pArch.accent}">${esc(en ? pArch.playfulNameEn : pArch.playfulName)}</div>` +
+          `<div class="adm-em-archcanon">${esc(en ? pArch.canonicalNameEn : pArch.canonicalName)}</div>` +
+          `<p class="adm-em-archdesc"><b>${esc(en ? pArch.traitsEn : pArch.traits)}</b><br>${esc(en ? pArch.descEn : pArch.desc)}</p>` +
+        '</div>' +
+
+        `<div class="adm-em-archcard" style="--arch-col:${sArch.accent}">` +
+          `<div class="adm-em-kicker">${tr('Archetipo Secondario', 'Secondary Archetype')} · ${resolved.secondarySimilarity.toFixed(1)}% ${tr('affinità', 'similarity')}</div>` +
+          `<div class="adm-em-archname" style="font-size:15px">${esc(en ? sArch.playfulNameEn : sArch.playfulName)}</div>` +
+          `<div class="adm-em-archcanon">${esc(en ? sArch.canonicalNameEn : sArch.canonicalName)}</div>` +
+        '</div>' +
+
+        infHTML +
+      '</div>' +
+    '</div>' +
+
+    '<div class="admin-edit-sec" style="margin-bottom:0">' +
+      `<h3 style="margin-bottom:8px">${tr('Tutte le 19 risposte del questionario (Q01–Q19)', 'All 19 Questionnaire Answers (Q01–Q19)')}</h3>` +
+      `<div class="adm-em-qgrid">${questionsHTML}</div>` +
+    '</div>';
+
+  acts.innerHTML = '';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn primary';
+  closeBtn.textContent = tr('Chiudi', 'Close');
+  closeBtn.addEventListener('click', closeEthicsModal);
+  acts.append(closeBtn);
+
+  m.hidden = false;
+
+  drawFarmerAvatarCanvas(body.querySelector('#adm-em-face'), player.avatar);
+  lastStudentModalSpider = { dims: resolved.dims.slice(), accent: pArch.accent };
+  const spiderCv = body.querySelector('#admin-student-spider');
+  if (spiderCv) {
+    drawEthicsSpiderChart(spiderCv, lastStudentModalSpider.dims, lastStudentModalSpider.accent);
+  }
+
+  const prevBtn = body.querySelector('#adm-em-prev');
+  if (prevBtn && prevEntry) {
+    prevBtn.addEventListener('click', () => openStudentEthicsModal(prevEntry.player.playerId));
+  }
+  const nextBtn = body.querySelector('#adm-em-next');
+  if (nextBtn && nextEntry) {
+    nextBtn.addEventListener('click', () => openStudentEthicsModal(nextEntry.player.playerId));
+  }
+}
+
 // ------------------------------------------------------------ wiring
 $('#admin-login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -367,7 +1264,7 @@ $('#admin-login-form').addEventListener('submit', async (e) => {
 
 $('#admin-refresh').addEventListener('click', async () => {
   await loadPlayers(false);
-  toast(tr('Classifica aggiornata!', 'Ranking refreshed!'));
+  toast(tr('Dati aggiornati!', 'Data refreshed!'));
 });
 
 $('#admin-logout').addEventListener('click', () => {
@@ -379,12 +1276,66 @@ $('#admin-logout').addEventListener('click', () => {
 
 $('#admin-search').addEventListener('input', () => renderDashboard());
 
+const ethicsSearchEl = $('#admin-ethics-search');
+if (ethicsSearchEl) {
+  ethicsSearchEl.addEventListener('input', () => renderEthicsStudentsList(buildClassEthicsDataset()));
+}
+const ethicsArchSelEl = $('#admin-ethics-arch-filter');
+if (ethicsArchSelEl) {
+  ethicsArchSelEl.addEventListener('change', () => renderEthicsStudentsList(buildClassEthicsDataset()));
+}
+const exportCsvBtn = $('#admin-export-csv');
+if (exportCsvBtn) exportCsvBtn.addEventListener('click', downloadEthicsCSV);
+const exportJsonBtn = $('#admin-export-json');
+if (exportJsonBtn) exportJsonBtn.addEventListener('click', downloadEthicsJSON);
+
 document.querySelectorAll('[data-admin-tab]').forEach((b) => {
   b.addEventListener('click', () => switchAdminTab(b.dataset.adminTab));
 });
 $('#admin-hide-codes').addEventListener('click', () => {
   revealedCodes.clear();
   renderLectureCodes();
+});
+
+// Backdrop click & Escape key support for modals
+['#admin-modal', '#admin-ethics-modal'].forEach((sel) => {
+  const modalEl = $(sel);
+  if (!modalEl) return;
+  modalEl.addEventListener('click', (e) => {
+    if (e.target === modalEl) {
+      if (sel === '#admin-ethics-modal') closeEthicsModal();
+      else modalEl.hidden = true;
+    }
+  });
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const em = $('#admin-ethics-modal');
+    if (em && !em.hidden) {
+      closeEthicsModal();
+      return;
+    }
+    const pm = $('#admin-modal');
+    if (pm && !pm.hidden) pm.hidden = true;
+  }
+});
+
+// Keep responsive spider canvases crisp on projector/window resize
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const ethicsTab = $('#admin-tab-ethics');
+    if (ethicsTab && !ethicsTab.hidden && lastClassMeanDims) {
+      const cv = $('#admin-class-spider');
+      if (cv) drawEthicsSpiderChart(cv, lastClassMeanDims, CLASS_SPIDER_ACCENT);
+    }
+    const em = $('#admin-ethics-modal');
+    if (em && !em.hidden && lastStudentModalSpider) {
+      const cv = $('#admin-student-spider');
+      if (cv) drawEthicsSpiderChart(cv, lastStudentModalSpider.dims, lastStudentModalSpider.accent);
+    }
+  }, 120);
 });
 
 const langBtn = $('#admin-lang');
@@ -396,6 +1347,7 @@ if (langBtn) {
 
 onLangChange(() => {
   applyStaticDOM();
+  applyAdminLocalStaticDOM();
   renderLangToggle();
   const authed = !$('#admin-dash-view').hidden;
   $('#admin-sub').textContent = authed
@@ -406,12 +1358,17 @@ onLangChange(() => {
   if (authed) {
     renderDashboard();
     renderLectureCodes();
+    renderEthicsTab();
+    if (inspectedEthicsPlayerId && !$('#admin-ethics-modal').hidden) {
+      openStudentEthicsModal(inspectedEthicsPlayerId);
+    }
   }
 });
 
 // Restore admin session if still open in this tab
 async function bootAdmin() {
   applyStaticDOM();
+  applyAdminLocalStaticDOM();
   renderLangToggle();
   setAuthed(false);
   let saved = '';

@@ -19,6 +19,718 @@
       vertical-align: middle;
       flex: 0 0 28px;
       display: inline-block;
+      background: #eae3d2;
+    }
+    .adm-face-md {
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
+      border-radius: 8px;
+      box-shadow: inset 0 0 0 1.5px var(--ink);
+    }
+    .adm-face-lg {
+      width: 52px;
+      height: 52px;
+      flex: 0 0 52px;
+      border-radius: 10px;
+      box-shadow: inset 0 0 0 2px var(--ink);
+    }
+    .admin-main {
+      max-width: 960px;
+    }
+    .admin-tabs {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    @media (max-width: 600px) {
+      .admin-tabs {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ---- Tab 3: AI Ethics Spiders & Last-Lecture Beamer Analytics ---- */
+    .adm-export-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #fff9ec;
+      border: 2px solid var(--soil);
+      border-radius: var(--radius);
+      box-shadow: var(--frame), var(--drop);
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .adm-export-info {
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    .adm-export-info h2 {
+      margin: 0 0 3px;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 17.5px;
+    }
+    .adm-export-info p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.35;
+      opacity: 0.86;
+    }
+    .adm-export-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: none;
+    }
+    .adm-export-btns .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 0 13px;
+      font-size: 13.5px;
+    }
+    @media (max-width: 620px) {
+      .adm-export-btns { width: 100%; }
+      .adm-export-btns .btn { flex: 1 1 100%; }
+    }
+
+    .adm-ethics-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 820px) {
+      .adm-ethics-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 460px) {
+      .adm-ethics-stats { grid-template-columns: 1fr; }
+    }
+    .adm-estat {
+      background: var(--cream);
+      box-shadow: var(--frame), var(--drop);
+      border-radius: 12px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 3px;
+      text-align: left;
+    }
+    .adm-estat-lbl {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      opacity: 0.75;
+    }
+    .adm-estat-val {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.15;
+      word-break: break-word;
+    }
+    .adm-estat-sub {
+      font-size: 12px;
+      line-height: 1.25;
+      opacity: 0.85;
+      font-weight: 600;
+    }
+
+    .adm-ethics-grid {
+      display: grid;
+      grid-template-columns: minmax(310px, 1.02fr) minmax(300px, 1fr);
+      gap: 12px;
+      margin-bottom: 12px;
+      align-items: stretch;
+    }
+    @media (max-width: 780px) {
+      .adm-ethics-grid { grid-template-columns: 1fr; }
+    }
+    .adm-ethics-card {
+      background: var(--cream);
+      color: var(--ink);
+      box-shadow: var(--frame), var(--drop);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .adm-ethics-card h3 {
+      margin: 0;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 16.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .adm-card-sub {
+      font-size: 12.5px;
+      opacity: 0.8;
+      margin: -4px 0 0;
+      line-height: 1.35;
+    }
+    .adm-spider-stage {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 10px;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .adm-spider-cv {
+      width: 100%;
+      max-width: 420px;
+      height: 288px;
+      display: block;
+    }
+    .adm-contrast-box {
+      background: #fff9e6;
+      box-shadow: var(--frame), inset 4px 0 0 #1f7a5c;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      line-height: 1.38;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .adm-contrast-title {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-weight: 800;
+      font-size: 12.5px;
+      color: #185c45;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .adm-contrast-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .adm-cpill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1.5px rgba(58, 37, 25, 0.25);
+    }
+    .adm-cpill.agri { background: #e1f5ec; color: #155c42; }
+    .adm-cpill.pers { background: #fceee6; color: #7d361c; }
+
+    /* Dimension & Archetype horizontal bar lists */
+    .adm-dim-list, .adm-arch-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .adm-dim-row {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 8px;
+      padding: 6px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .adm-dim-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+    .adm-dim-name {
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .adm-dim-code {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--soil);
+      color: #ffffff;
+      flex: none;
+    }
+    .adm-dim-code.agri { background: #1f7a5c; }
+    .adm-dim-code.pers { background: #9c4a2d; }
+    .adm-dim-val {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-weight: 800;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      flex: none;
+    }
+    .adm-bar-track {
+      position: relative;
+      height: 9px;
+      background: #ebe3d3;
+      border-radius: 999px;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(58, 37, 25, 0.2);
+    }
+    .adm-bar-mid {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      background: rgba(58, 37, 25, 0.32);
+      z-index: 1;
+    }
+    .adm-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: #1f7a5c;
+      transition: width 0.3s ease;
+    }
+    .adm-dim-poles {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      opacity: 0.72;
+    }
+
+    .adm-arch-row {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .adm-arch-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.8px;
+    }
+    .adm-arch-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .adm-arch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex: none;
+      box-shadow: 0 0 0 1.5px rgba(34, 49, 58, 0.35);
+    }
+    .adm-arch-canon {
+      font-size: 11.5px;
+      opacity: 0.78;
+      font-weight: 600;
+    }
+    .adm-arch-cnt {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-weight: 800;
+      font-size: 12.5px;
+      white-space: nowrap;
+      flex: none;
+    }
+    .adm-zero-archs {
+      margin-top: 4px;
+      font-size: 12px;
+    }
+    .adm-zero-archs summary {
+      cursor: pointer;
+      font-weight: 700;
+      opacity: 0.8;
+      padding: 3px 0;
+    }
+    .adm-zero-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .adm-zero-chip {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #efe7d6;
+      opacity: 0.85;
+    }
+
+    /* Student accounts filter toolbar & individual rows */
+    .adm-ethics-toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .adm-ethics-toolbar .admin-search {
+      flex: 1 1 220px;
+    }
+    .adm-arch-select {
+      flex: 0 1 260px;
+      min-height: 42px;
+      padding: 0 10px;
+      border: 2px solid var(--soil);
+      border-radius: 10px;
+      background: #ffffff;
+      color: var(--ink);
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+    @media (max-width: 580px) {
+      .adm-arch-select { flex: 1 1 100%; }
+    }
+
+    .adm-stu-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .adm-stu-row {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .adm-stu-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .adm-stu-who {
+      flex: 1 1 180px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .adm-stu-name {
+      font-weight: 800;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .adm-stu-key {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #efe7d6;
+      color: #5b4b38;
+    }
+    .adm-stu-meta {
+      font-size: 11.5px;
+      opacity: 0.72;
+    }
+    .adm-arch-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: #f6f2e8;
+      border: 2px solid var(--arch-col, #2e8555);
+      color: var(--ink);
+    }
+    .adm-arch-sim {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--arch-col, #2e8555);
+      color: #ffffff;
+    }
+    .adm-inspect-btn {
+      flex: none;
+      min-height: 36px;
+      padding: 0 12px;
+      font-size: 13.5px;
+      margin-left: auto;
+    }
+    .adm-dpills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding-left: 48px;
+    }
+    @media (max-width: 560px) {
+      .adm-dpills { padding-left: 0; }
+      .adm-inspect-btn { width: 100%; }
+    }
+    .adm-dpill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: #f4efe4;
+      box-shadow: inset 0 0 0 1px rgba(58, 37, 25, 0.2);
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .adm-dpill b {
+      color: #3e6d7d;
+      font-weight: 800;
+    }
+    .adm-dpill.agri { background: #e8f6ef; }
+    .adm-dpill.agri b { color: #196b4e; }
+    .adm-dpill.pers { background: #fdf0e9; }
+    .adm-dpill.pers b { color: #8f3e22; }
+
+    .adm-pending-box {
+      margin-top: 12px;
+      background: #f3ece0;
+      border-radius: 10px;
+      padding: 9px 12px;
+      box-shadow: inset 0 0 0 1.5px rgba(58, 37, 25, 0.18);
+    }
+    .adm-pending-box summary {
+      cursor: pointer;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-weight: 700;
+      font-size: 13.5px;
+      opacity: 0.85;
+    }
+    .adm-pending-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 9px;
+    }
+    .adm-pending-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px rgba(58, 37, 25, 0.2);
+      font-size: 12.5px;
+      font-weight: 600;
+      opacity: 0.88;
+    }
+
+    /* Per-Student Spider & 19-Answer Detail Modal */
+    .adm-ethics-modal-card {
+      width: min(95vw, 840px) !important;
+      max-width: 840px !important;
+      max-height: 92dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    .adm-ethics-modal-card .modal-body {
+      overflow-y: auto;
+      max-height: 76dvh;
+      text-align: left;
+      padding-right: 4px;
+    }
+    .adm-em-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 2px solid rgba(91, 58, 41, 0.16);
+    }
+    .adm-em-title {
+      flex: 1;
+      min-width: 180px;
+    }
+    .adm-em-title h2 {
+      margin: 0 0 3px;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .adm-em-sub {
+      font-size: 12px;
+      opacity: 0.78;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+    }
+    .adm-em-nav {
+      display: inline-flex;
+      gap: 6px;
+      flex: none;
+    }
+    .adm-em-nav .btn {
+      min-height: 36px;
+      min-width: 38px;
+      padding: 0 10px;
+      font-size: 13.5px;
+    }
+    .adm-em-topgrid {
+      display: grid;
+      grid-template-columns: minmax(280px, 1fr) minmax(260px, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 700px) {
+      .adm-em-topgrid { grid-template-columns: 1fr; }
+    }
+    .adm-em-archcard {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 10px;
+      padding: 10px 12px;
+      border-left: 5px solid var(--arch-col, #2e8555);
+      margin-bottom: 9px;
+    }
+    .adm-em-archcard:last-child { margin-bottom: 0; }
+    .adm-em-kicker {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      opacity: 0.72;
+      margin-bottom: 2px;
+    }
+    .adm-em-archname {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 16.5px;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+    .adm-em-archcanon {
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0.85;
+      margin-top: 1px;
+    }
+    .adm-em-archdesc {
+      font-size: 12.5px;
+      line-height: 1.35;
+      margin: 6px 0 0;
+      opacity: 0.9;
+    }
+    .adm-em-qgrid {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .adm-em-qrow {
+      background: #ffffff;
+      box-shadow: var(--frame);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .adm-em-qrow.influential {
+      background: #fff9e8;
+      box-shadow: 0 0 0 2px #d99116, var(--frame);
+    }
+    .adm-em-qhead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .adm-em-qid {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .adm-em-qid-pill {
+      background: var(--soil);
+      color: #ffffff;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .adm-em-inf-tag {
+      background: #d99116;
+      color: #ffffff;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+    }
+    .adm-em-qans {
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 12.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e3f4ea;
+      color: #175e3c;
+    }
+    .adm-em-qtxt {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .adm-em-scale {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      margin-top: 1px;
+    }
+    .adm-em-step {
+      height: 8px;
+      border-radius: 4px;
+      background: #ebe3d3;
+      box-shadow: inset 0 0 0 1px rgba(58, 37, 25, 0.18);
+    }
+    .adm-em-step.filled {
+      background: #8cc4a6;
+    }
+    .adm-em-step.exact {
+      background: #1f7a5c;
+      box-shadow: 0 0 0 1.5px var(--ink);
+    }
+    .adm-em-poles {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      opacity: 0.7;
+    }
+    .adm-modal-row-actions {
+      display: flex;
+      flex-direction: row !important;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .adm-modal-row-actions .btn {
+      width: auto !important;
+      min-width: 120px;
     }
   </style>
 </head>
@@ -58,6 +770,7 @@
       <div class="admin-tabs" role="tablist" aria-label="Sezioni docente">
         <button class="btn admin-tab" type="button" role="tab" data-admin-tab="ranking" aria-selected="true" aria-pressed="true">🏆 Classifica</button>
         <button class="btn admin-tab" type="button" role="tab" data-admin-tab="codes" aria-selected="false" aria-pressed="false">🔑 Codici lezione</button>
+        <button class="btn admin-tab" type="button" role="tab" data-admin-tab="ethics" aria-selected="false" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px" aria-hidden="true"><polygon points="12 2 19.1 4.9 22 12 19.1 19.1 12 22 4.9 19.1 2 12 4.9 4.9"/><polygon points="12 7 16.5 9.5 15 15.5 9 15.5 7.5 9.5" fill="currentColor" fill-opacity="0.24"/><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg><span data-i18n-it="Ragni Etica IA" data-i18n-en="AI Ethics Spiders">Ragni Etica IA</span></button>
       </div>
 
       <!-- Tab 1: Detailed Ranking & Player Editor -->
@@ -92,6 +805,42 @@
           <div class="admin-code-grid" id="admin-codes-list"></div>
         </div>
       </div>
+
+      <!-- Tab 3: Beamer-Ready AI Ethics Spiders & Dataset Export -->
+      <div id="admin-tab-ethics" hidden>
+        <div class="adm-export-bar">
+          <div class="adm-export-info">
+            <h2 data-i18n-it="Dataset Ragni Etica IA &amp; Risposte Profilo" data-i18n-en="AI Ethics Spiders &amp; Profile Answers Dataset">Dataset Ragni Etica IA &amp; Risposte Profilo</h2>
+            <p data-i18n-it="Dati collegati ad ogni account studente per l'ultima lezione: proietta la panoramica della classe o scarica tutte le 8 dimensioni e le 19 risposte." data-i18n-en="Account-linked data ready for the final lecture: project the live class overview on the beamer or export all 8 spider dimensions and 19 answers.">Dati collegati ad ogni account studente per l'ultima lezione: proietta la panoramica della classe o scarica tutte le 8 dimensioni e le 19 risposte.</p>
+          </div>
+          <div class="adm-export-btns">
+            <button class="btn olive" type="button" id="admin-export-csv">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span data-i18n-it="Scarica CSV (Account + Ragni + 19 Risposte)" data-i18n-en="Download CSV (Accounts + Spiders + 19 Answers)">Scarica CSV (Account + Ragni + 19 Risposte)</span>
+            </button>
+            <button class="btn" type="button" id="admin-export-json">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span data-i18n-it="Scarica JSON Completo" data-i18n-en="Download Full JSON">Scarica JSON Completo</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="admin-ethics-overview"></div>
+
+        <div class="admin-panel">
+          <div class="admin-list-head">
+            <h2 data-i18n-it="Ragni individuali e 19 risposte per account" data-i18n-en="Individual Account Spiders &amp; 19 Answers">Ragni individuali e 19 risposte per account</h2>
+            <span class="admin-count" id="admin-ethics-count"></span>
+          </div>
+          <div class="adm-ethics-toolbar">
+            <input class="acc-input admin-search" id="admin-ethics-search" type="search" placeholder="Cerca nome animale o archetipo…" data-i18n-placeholder-it="Cerca nome animale o archetipo…" data-i18n-placeholder-en="Search animal account or archetype…" autocomplete="off">
+            <select class="adm-arch-select" id="admin-ethics-arch-filter" aria-label="Filter by archetype">
+              <option value="">Tutti gli archetipi</option>
+            </select>
+          </div>
+          <div id="admin-ethics-list">Caricamento…</div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -100,6 +849,14 @@
     <div class="modal-panel admin-edit-card">
       <div class="modal-body" id="admin-modal-body"></div>
       <div class="modal-actions" id="admin-modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Student AI Ethics Spider & 19-Answer Inspector modal -->
+  <div class="modal" id="admin-ethics-modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-panel adm-ethics-modal-card">
+      <div class="modal-body" id="admin-ethics-modal-body"></div>
+      <div class="modal-actions adm-modal-row-actions" id="admin-ethics-modal-actions"></div>
     </div>
   </div>
 

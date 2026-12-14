@@ -53,10 +53,11 @@ import {
   isValidEthicsAnswers, computeEthicsDimensions, dimensionToPercent,
   matchEthicsArchetypes, computeInfluentialQuestions, evaluateEthicsProfile,
   defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas, drawEthicsSpiderChart,
+  buildEthicsRecord,
 } from '../js/profile.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
-  encodeAvatarTag, decodeAvatarTag,
+  encodeAvatarTag, decodeAvatarTag, encodeEthicsTag, decodeEthicsTag,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
 } from '../js/cloud.js';
@@ -1154,11 +1155,17 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   const mem = new Map();
   const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
 
+  const sofiaAnswers = EXAMPLE_PARTICIPANTS[4].answers;
   const customProf = sanitizeProfile({
     hair: 'long', hairColor: 'blonde', quizDone: true, rewardClaimed: true,
-    answers: Array(19).fill(3), hat: 'cowboy', outfit: 'ethics_gold', gadget: 'bee_drone',
+    answers: sofiaAnswers, hat: 'cowboy', outfit: 'ethics_gold', gadget: 'bee_drone',
+    ethicsData: { updatedAt: '2026-12-14T18:50:00.000Z' },
     ownedHats: ['straw', 'cowboy'], ownedOutfits: ['classic', 'ethics_gold'], ownedGadgets: ['none', 'bee_drone'],
   });
+  assert.ok(customProf.ethicsData && customProf.ethicsData.dims.length === 8, 'sanitizeProfile populates 8D ethicsData');
+  assert.equal(customProf.ethicsData.primaryArchetypeId, 'precision_ag_realist');
+  assert.deepEqual(customProf.ethicsData.answers, sofiaAnswers);
+
   const tag = encodeAvatarTag(customProf);
   assert.ok(tag.startsWith('__av:1|long|blonde|cowboy|ethics_gold|bee_drone'), `avatar tag encodes appearance (${tag})`);
   const decoded = decodeAvatarTag(['girasoli', tag]);
@@ -1168,6 +1175,13 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(decoded.hat, 'cowboy');
   assert.equal(decoded.outfit, 'ethics_gold');
   assert.equal(decoded.gadget, 'bee_drone');
+
+  const ethTag = encodeEthicsTag(customProf);
+  assert.equal(ethTag, `__eth:${sofiaAnswers.join('')}|2026-12-14T18:50:00.000Z`);
+  const decodedEth = decodeEthicsTag(['girasoli', tag, ethTag]);
+  assert.deepEqual(decodedEth.answers, sofiaAnswers);
+  assert.equal(decodedEth.dims.length, 8);
+  assert.equal(decodedEth.primaryArchetypeId, 'precision_ag_realist');
 
   const p1 = { playerId: '11111111-1111-4111-8111-111111111111', name: nm1, coins: 10, totalEarned: 500, farmersServed: 6, valley: ['girasoli', 'mulino'], profile: customProf, accountSynced: true, adminRev: 0 };
   const p2 = { playerId: '22222222-2222-4222-8222-222222222222', name: nm2, coins: 300, totalEarned: 300, farmersServed: 4, valley: ['anatre'], accountSynced: true, adminRev: 0 };
@@ -1183,9 +1197,10 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(logged.ok, true, 'correct name + PIN logs in');
   assert.equal(logged.coins, 10);
   assert.equal(logged.totalEarned, 500);
-  assert.deepEqual(logged.valley, ['girasoli', 'mulino'], 'avatar tag never pollutes valley items');
+  assert.deepEqual(logged.valley, ['girasoli', 'mulino'], 'avatar & ethics tags never pollute valley items');
+  assert.deepEqual(logged.state?.profile?.ethicsData?.answers, sofiaAnswers, 'full spider & 19 answers saved on account state');
 
-  // Ranking sorts by totalEarned DESC and exposes each student's customized farmer face symbol!
+  // Public ranking exposes customized face symbol, NEVER leaks private ethics answers to other students!
   const board1 = await fetchRanking('mucca coraggiosa 27', { storage });
   assert.equal(board1.rows.length, 2);
   assert.equal(board1.rows[0].nameKey, 'mucca coraggiosa 27', 'sorted by totalEarned, not current wallet');
@@ -1193,17 +1208,29 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(board1.rows[0].isMe, true);
   assert.equal(board1.rows[0].avatar?.hat, 'cowboy', 'ranking row includes customized farmer hat');
   assert.equal(board1.rows[0].avatar?.hairColor, 'blonde', 'ranking row includes customized hair color');
+  assert.equal(board1.rows[0].ethics, undefined, 'public ranking never exposes ethics answers');
   assert.deepEqual(board1.rows[0].valley, ['girasoli', 'mulino']);
 
-  // Admin password check & update re-ranks players + preserves customized faces + syncs back to student's phone!
+  // Teacher Admin receives full account-linked 8D spider + 19 answers & preserves them across coin/valley edits!
   assert.equal((await adminListPlayers('WRONG', { storage })).ok, false, 'wrong admin password blocked');
   const adm = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
   assert.equal(adm.ok, true);
   assert.equal(adm.players[0].playerId, p1.playerId);
   assert.equal(adm.players[0].avatar?.gadget, 'bee_drone', 'admin ranking includes student avatar');
+  assert.deepEqual(adm.players[0].ethics?.answers, sofiaAnswers, 'admin receives all 19 answers linked to student account');
+  assert.equal(adm.players[0].ethics?.primaryArchetypeId, 'precision_ag_realist');
+  assert.equal(adm.players[1].ethics, null, 'student without completed quiz has ethics=null');
 
-  // Give p2 +400 coins (wallet 700, total 700) and add 'drone' achievement -> p2 jumps to #1!
-  const adj = applyCoinAdjustment(p2.coins, p2.totalEarned, 400);
+  // Teacher edits p1 coins -> p1's spider & 19 answers stay 100% preserved!
+  const p1Adj = applyCoinAdjustment(p1.coins, p1.totalEarned, 25);
+  await adminUpdatePlayer(LOCAL_PREVIEW_ADMIN_PASS, p1.playerId, {
+    ...p1Adj, valley: ['girasoli', 'mulino'], avatar: adm.players[0].avatar, ethics: adm.players[0].ethics,
+  }, { storage });
+  const admAfterP1Edit = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
+  assert.deepEqual(admAfterP1Edit.players[0].ethics?.answers, sofiaAnswers, 'admin coin edit preserves student spider & answers');
+
+  // Give p2 +550 coins (wallet 850, total 850) and add 'drone' achievement -> p2 jumps to #1!
+  const adj = applyCoinAdjustment(p2.coins, p2.totalEarned, 550);
   const upd = await adminUpdatePlayer(LOCAL_PREVIEW_ADMIN_PASS, p2.playerId, { ...adj, valley: ['anatre', 'drone'] }, { storage });
   assert.equal(upd.ok, true);
   const board2 = await fetchRanking('', { storage });
@@ -1214,8 +1241,8 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   const synced = await syncAccount(p2, { storage });
   assert.equal(synced.ok, true);
   assert.equal(synced.adminUpdated, true);
-  assert.equal(synced.coins, 700);
-  assert.equal(synced.totalEarned, 700);
+  assert.equal(synced.coins, 850);
+  assert.equal(synced.totalEarned, 850);
   assert.deepEqual(synced.valley, ['anatre', 'drone']);
 
   // Admin delete removes player

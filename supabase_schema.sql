@@ -238,6 +238,7 @@ begin
         'totalEarned', p.total_coins,
         'farmers', p.farmers,
         'valley', to_jsonb(p.valley),
+        'ethicsData', p.state_json->'profile'->'ethicsData',
         'adminRev', p.admin_rev,
         'updatedAt', p.updated_at
       ) order by p.total_coins desc, p.coins desc, p.updated_at asc)
@@ -306,3 +307,15 @@ end;
 $$;
 revoke all on function public.admin_delete_player(text,uuid) from public;
 grant execute on function public.admin_delete_player(text,uuid) to anon;
+
+-- ------------------------------------------------------------------ 5. Inspecting AI Ethics Spiders & Answers (Final Lecture)
+-- Ready-to-run query in Supabase SQL Editor to inspect every student's 19 answers,
+-- 8 spider dimensions, and personality archetype stored in state_json->'profile'->'ethicsData',
+-- linked directly to their player account:
+--
+-- select player_id, name_label, name_key, state_json->'profile'->'ethicsData' as ethics_spider
+-- from public.players
+-- where (state_json->'profile'->>'quizDone')::boolean is true;
+--
+-- Note: The game also syncs compact "__eth:<19digits>|<isoTimestamp>" tags in valley
+-- automatically, so existing Supabase deployments work with zero manual SQL migration.

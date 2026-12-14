@@ -121,6 +121,7 @@ async function pushScore(immediate = false) {
       renderCoins(false);
       if (!$('#screen-map').hidden) renderMap();
       toast(tr('Il prof ha aggiornato le tue monete o la tua valle!', 'Your teacher updated your coins or valley!'), 3200);
+      scheduleSync();
     }
   } catch (e) { /* offline: retry on next save */ }
 }
@@ -1742,7 +1743,10 @@ async function boot() {
     await openAccountModal(false, 'new');
     renderMap();
   }
-  pushScore(true);
+  if (!guestMode && state.name && state.accountSynced) {
+    if (state.profile?.quizDone) saveState(state);
+    scheduleSync();
+  }
 }
 boot();
 
