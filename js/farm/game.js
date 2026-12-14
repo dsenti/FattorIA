@@ -16,8 +16,8 @@ import { tr, isEn } from '../i18n.js';
 import {
   CROPS, CROP_BY_ID, FIELD_COSTS, MAX_FIELDS, BIRD_TYPES, UPGRADE_TRACKS,
   CONSULTING_EMAILS, bestDefenseForBird, fieldAutomationScore, seasonDurationSec,
-  canUnlockAdditionalFields, evaluateHarvestTree, defaultField, cropTitle,
-  trackTitle, tierTitle, tierDesc, farmHelpHTML,
+  canUnlockAdditionalFields, evaluateHarvestTree, getHarvestTreeVariant, pickNextHarvestVariantIdx,
+  defaultField, cropTitle, trackTitle, tierTitle, tierDesc, farmHelpHTML,
 } from './data.js';
 import { drawFarmsteadScene, fieldUVToNorm, tractorSeedPose } from './art.js';
 import { drawFarmerAvatarCanvas } from '../profile.js';
@@ -312,8 +312,13 @@ export class FarmGame {
     this.renderUI();
   }
 
-  isTimePaused() {
+  isPopupOpen() {
     return Boolean(this.app.overlayOpen?.() || (this.el.overlay && !this.el.overlay.hidden));
+  }
+
+  getTimeScale() {
+    if (this.isPopupOpen()) return 0.5;
+    return this.turbo ? 1.85 : 1.0;
   }
 
   reset() {
@@ -323,6 +328,8 @@ export class FarmGame {
     this.phase = 'prep';
     this.winterDoneForSeason = 0;
     this.winterSpeedBonus = 0;
+    this.winterResumeState = null;
+    this.overlayKind = null;
     this.turbo = false;
     this.seasonElapsed = 0;
     this.seasonEnded = false;
@@ -354,16 +361,23 @@ export class FarmGame {
       if (!this.active) return;
       const dt = Math.min(0.1, Math.max(0, (now - this.lastTs) / 1000));
       this.lastTs = now;
-      // Pause time completely whenever ANY window (minigame, shop, email, profile, settings, help) is open over the fields!
-      const paused = this.isTimePaused();
-      if (!paused) {
-        this.sceneTime += dt;
-        if (this.phase === 'growing') {
-          this.stepGrowing(dt * (this.turbo ? 1.85 : 1));
-        }
-        if (this.pendingNextYear && this.el.overlay.hidden) {
+      // Time keeps passing at half speed (0.5x) whenever a popup/window is open during the growing season!
+      const popupOpen = this.isPopupOpen();
+      const scale = this.getTimeScale();
+      this.sceneTime += dt * (popupOpen ? 0.5 : 1.0);
+      if (this.phase === 'growing' && !this.seasonEnded) {
+        this.stepGrowing(dt * scale);
+      }
+      if (!popupOpen) {
+        if (this.pendingNextYear) {
           this.pendingNextYear = false;
           this.finishSeasonYear();
+        } else if (this.phase === 'prep') {
+          if (this.winterDoneForSeason !== this.farm.season) {
+            this.openWinterBriefing();
+          } else {
+            this.startSeason();
+          }
         }
       }
       this.hitBoxes = drawFarmsteadScene(this.el.canvas, this.viewSnapshot(), this.sceneTime);
@@ -382,7 +396,7 @@ export class FarmGame {
       farmer: this.farmer,
       profile: this.app.getState()?.profile || null,
       selectedField: this.selectedField,
-      pendingEmail: this.pendingEmail,
+      pendingEmail: this.phase === 'growing' && !this.seasonEnded ? this.pendingEmail : null,
     };
   }
 
@@ -390,12 +404,20 @@ export class FarmGame {
   openWinterBriefing() {
     if (this.stopSubModal) this.stopSubModal();
     this.phase = 'prep';
+    this.pendingEmail = null;
+    this.overlayKind = 'winter';
+    this.renderStatusBar();
+    const resume = this.winterResumeState?.seasonNo === this.farm.season ? this.winterResumeState : null;
     this.stopSubModal = openWinterAnalytics(this.el.overlay, {
       seasonNo: this.farm.season,
       getProfile: () => this.app.getState()?.profile || null,
+      initialState: resume,
+      onProgress: (st) => { this.winterResumeState = st; },
       onEarn: (c) => { if (c > 0) this.app.earn({ coins: c }); },
       onDone: ({ speedBonus }) => {
         this.stopSubModal = null;
+        this.overlayKind = null;
+        this.winterResumeState = null;
         this.winterDoneForSeason = this.farm.season;
         this.winterSpeedBonus = speedBonus || 0;
         this.startSeason();
@@ -1194,12 +1216,12 @@ export class FarmGame {
         return;
       }
 
-      // ---- 4. Individual Plant Growth (slower maturation across ~90% of the season so upgrades truly matter!)
+      // ---- 4. Individual Plant Growth (harvest unlocks strictly at the very end of the season!)
       const activeDrySlow = (rt.dryAlert && !rt.autoDry) ? 0.88 : 1;
       const activeNutSlow = (rt.nutAlert && !rt.autoNut) ? 0.90 : 1;
       const activeFungSlow = (rt.fungus && !rt.fungus.autoStage) ? 0.86 : 1;
       const stressSlowdown = activeDrySlow * activeNutSlow * activeFungSlow;
-      const growNeeded = Math.max(36, this.seasonTotal * 0.90);
+      const growNeeded = Math.max(24, this.seasonTotal * 0.88);
       for (let k = 0; k < PLANT_SPOTS; k++) {
         if (!rt.planted[k] || rt.spotState[k] === 'dead') continue;
         const stateSpeed = rt.spotState[k] === 'ok' ? 1.0 : 0.85;
@@ -1207,20 +1229,19 @@ export class FarmGame {
       }
       this.updateFieldSummaryStats(rt);
 
-      const liveSpots = this.findLiveSpots(rt);
-      if (liveSpots.length > 0 && plantedCount >= PLANT_SPOTS && liveSpots.every((k) => rt.spotGrowth[k] >= 0.995)) {
-        rt.harvestReady = true;
-        rt.birds = [];
-        rt.birdUrgency = 0;
-        rt.diag = tr('Campo maturo! Tocca il campo per raccogliere e smistare!', 'Field ripe! Tap the field to harvest & sort!');
-        this.renderDock();
-        return;
+      // While fewer than 3 plants are sown, advance any already-passed stressor windows so late sowing never dumps backlogged stressors!
+      if (plantedCount < 3) {
+        while (rt.dryWavesDone < rt.dryThresholds.length && seasonProg > rt.dryThresholds[rt.dryWavesDone] + 0.10) rt.dryWavesDone += 1;
+        while (rt.nutWavesDone < rt.nutThresholds.length && seasonProg > rt.nutThresholds[rt.nutWavesDone] + 0.10) rt.nutWavesDone += 1;
+        while (rt.fungusSpawned < rt.fungusThresholds.length && seasonProg > rt.fungusThresholds[rt.fungusSpawned] + 0.10) rt.fungusSpawned += 1;
+        rt.nextBirdIn = Math.max(rt.nextBirdIn, 5.5);
       }
 
       // ---- 5. Stressor Director:
       // Soft Wheat (soilComplexity === 1): calm 1-at-a-time issues (never stressful overlaps!), while higher crops allow 2-3 at once!
+      // Never spawn brand-new stressors in the final 10% of the season (seasonProg >= 0.90)!
       if (rt.stressorCooldown > 0) rt.stressorCooldown = Math.max(0, rt.stressorCooldown - dt);
-      if (plantedCount >= 3 && !this.seasonEnded) {
+      if (plantedCount >= 3 && !this.seasonEnded && seasonProg < 0.90) {
         const maxConcurrent = crop.soilComplexity === 1 ? 1 : (crop.soilComplexity === 2 ? 2 : 3);
         const countIssues = () =>
           (rt.birds.some((b) => b.state === 'fly' || b.state === 'peck') ? 1 : 0) +
@@ -1333,38 +1354,74 @@ export class FarmGame {
       }
     });
 
-    // ---- 6. End of Season Calendar (Autumn arrives when seasonElapsed >= seasonTotal!)
+    // ---- 6. End of Season Calendar (Autumn arrives strictly when seasonElapsed >= seasonTotal!)
     if (!this.seasonEnded && this.seasonElapsed >= this.seasonTotal) {
       this.seasonEnded = true;
+      this.seasonElapsed = this.seasonTotal;
       if (this.farmer) {
         this.farmer.sowQueue = [];
-        if (this.farmer.job?.type === 'sow') this.farmer.job = null;
+        this.farmer.job = null;
+        this.farmer.waypoints = [];
+        this.farmer.moving = false;
+        this.farmer.tip = null;
       }
+      if (this.overlayKind === 'soil' || this.overlayKind === 'fungus' || this.overlayKind === 'bird') {
+        if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+        this.overlayKind = null;
+        if (this.el.overlay) this.el.overlay.hidden = true;
+      }
+
+      let zeroFields = 0;
+      let readyFields = 0;
       this.farm.fields.forEach((f, idx) => {
         const rt = this.runtime?.[idx];
-        if (!f.owned || !rt || rt.harvested || rt.ruined || rt.harvestReady) return;
-        const plantedCount = rt.planted.filter(Boolean).length;
-        if (plantedCount === 0) {
-          rt.ruined = true;
+        if (!f.owned || !rt || rt.harvested) return;
+        rt.seedingAnim = 0;
+        rt.queuedSpots.fill(false);
+        rt.birds = [];
+        rt.birdUrgency = 0;
+        rt.fungus = null;
+        rt.fungusPending = false;
+        rt.fungusFx = 0;
+        rt.dryAlert = false;
+        rt.dryPending = false;
+        rt.autoDry = null;
+        rt.dryUrgency = 0;
+        rt.nutAlert = false;
+        rt.nutPending = false;
+        rt.autoNut = null;
+        rt.nutUrgency = 0;
+        this.updateFieldSummaryStats(rt);
+
+        const yInfo = this.computeFieldHarvestYield(f, rt);
+        if (yInfo.rawCoins <= 0 || yInfo.yieldPct <= 0) {
+          zeroFields += 1;
+          rt.harvested = true;
+          rt.harvestReady = false;
+          rt.ruined = false;
           rt.health = 0;
-          rt.birds = [];
-          rt.fungus = null;
-          rt.dryAlert = false;
-          rt.nutAlert = false;
-          rt.diag = tr('Autunno: nessun seme piantato in questo campo (0 raccolto)!', 'Autumn: no seeds were planted on this field (0 harvest)!');
+          rt.diag = tr('Stagione finita senza semina utile: 0 raccolto!', 'Season ended without grown crops: 0 harvest!');
         } else {
+          readyFields += 1;
           rt.harvestReady = true;
           rt.autumnReady = true;
-          rt.birds = [];
-          rt.birdUrgency = 0;
-          const yInfo = this.computeFieldHarvestYield(f, rt);
+          rt.harvestVariantIdx = pickNextHarvestVariantIdx(f.cropId, this.farm.season, idx, f.lastHarvestVariant);
           rt.diag = tr(
             `Autunno! Raccolto pronto (${yInfo.yieldPct}%): tocca il campo per raccogliere!`,
             `Autumn! Harvest ready (${yInfo.yieldPct}%) — tap the field to harvest!`,
           );
         }
       });
+
+      this.renderTipBar();
       this.renderDock();
+      if (zeroFields > 0 && readyFields === 0) {
+        this.app.toast(
+          tr('Stagione conclusa senza semina: 0 raccolto!', 'Season over without sowing: 0 harvest!'),
+          2600,
+        );
+        this.checkAllFieldsHarvested();
+      }
     }
 
     this.renderStatusBar();
@@ -1663,22 +1720,23 @@ export class FarmGame {
   openFungusForField(fieldIdx) {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
-    if (!f || !rt || !rt.fungus || rt.fungus.autoStage || rt.fungusPending || rt.ruined || rt.harvested) return;
+    if (!f || !rt || this.seasonEnded || !rt.fungus || rt.fungus.autoStage || rt.fungusPending || rt.ruined || rt.harvested) return;
     if (f.upgrades.fungusLab < 2 && this.farmer?.job) {
       this.flashFarmerBusy();
       return;
     }
     if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+    this.overlayKind = 'fungus';
     openFungusLab(this.el.overlay, {
       field: f,
       fieldIdx,
       outbreak: rt.fungus,
       onSprayed: (killRate) => {
         const curRt = this.runtime?.[fieldIdx];
-        if (!curRt || curRt.ruined || curRt.harvested || !curRt.fungus) return;
+        if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
 
         const applyFungicideResult = () => {
-          if (curRt.ruined || curRt.harvested || !curRt.fungus) return;
+          if (this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
           curRt.fungusPending = false;
           // Manual backpack spraying (up.fungusLab === 0) still loses a plant & some vigor to initial spores even when solved well!
           if (killRate < 0.85) {
@@ -1740,15 +1798,21 @@ export class FarmGame {
           applyFungicideResult();
         }
       },
-      onOpenShop: (trackId) => this.openShop(fieldIdx, trackId),
-      onClose: () => this.renderUI(),
+      onOpenShop: (trackId) => {
+        this.overlayKind = null;
+        this.openShop(fieldIdx, trackId);
+      },
+      onClose: () => {
+        this.overlayKind = null;
+        this.renderUI();
+      },
     });
   }
 
   openSoilForField(fieldIdx, kind) {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
-    if (!f || !rt || rt.ruined || rt.harvested) return;
+    if (!f || !rt || this.seasonEnded || rt.ruined || rt.harvested) return;
     const isWater = kind === 'dry';
     if ((isWater && (rt.dryPending || rt.autoDry)) || (!isWater && (rt.nutPending || rt.autoNut))) return;
     const sysLv = isWater ? f.upgrades.irrigation : f.upgrades.fertilizer;
@@ -1758,6 +1822,7 @@ export class FarmGame {
     }
 
     if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+    this.overlayKind = 'soil';
     this.stopSubModal = openSoilSampler(this.el.overlay, {
       field: f,
       fieldIdx,
@@ -1766,15 +1831,15 @@ export class FarmGame {
       seed: this.farm.season * 37 + fieldIdx * 11 + (isWater ? 1 + rt.dryWavesDone : 5 + rt.nutWavesDone),
       onApplied: (ev) => {
         const curRt = this.runtime?.[fieldIdx];
-        if (!curRt || curRt.ruined || curRt.harvested) return;
+        if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested) return;
         if (this.coins >= ev.cost) this.spendCoins(ev.cost);
 
         const finishSoilWork = () => {
-          if (curRt.ruined || curRt.harvested) return;
-          // Putting too much water or too much fertilizer onto healthy soil makes a few plants droop & adds mild stress!
+          if (this.seasonEnded || curRt.ruined || curRt.harvested) return;
+          // Putting too much water or too much fertilizer onto healthy soil around islands/waves makes plants droop & adds stress!
           let sickCount = 0;
-          if (ev.wasteFrac > 0.14) {
-            const toSicken = Math.max(1, Math.min(4, Math.round(ev.wasteFrac * 6)));
+          if (ev.wasteFrac > 0.10) {
+            const toSicken = Math.max(1, Math.min(4, Math.round(ev.wasteFrac * 6.5)));
             sickCount = this.sickenPlantSpots(
               curRt,
               toSicken,
@@ -1784,7 +1849,7 @@ export class FarmGame {
                 return !!(ev.inRegion && ev.truth && ev.inRegion(sc.u, sc.v) && !ev.truth(sc.u, sc.v));
               },
             );
-            curRt.stress += ev.wasteFrac * 0.36;
+            curRt.stress += ev.wasteFrac * 0.38;
           }
 
           // Manual watering-can / spreader incurs a mild delay toll compared to automated AI drip/rover!
@@ -1792,7 +1857,7 @@ export class FarmGame {
 
           if (isWater) {
             curRt.dryPending = false;
-            if (ev.coverage >= 0.52) {
+            if (ev.coverage >= 0.58) {
               if (manualToll > 0) {
                 curRt.stress += manualToll;
                 if (curRt.lossByCause) curRt.lossByCause.dry += manualToll;
@@ -1800,14 +1865,14 @@ export class FarmGame {
               curRt.autoDry = { stage: 'treating', timer: 1.4, dur: 1.4 };
               curRt.waterFx = 2.0;
               curRt.diag = sickCount > 0
-                ? tr(`Irrigato, ma troppa acqua ha appesantito ${sickCount} piante (-raccolto)!`, `Watered, though excess water made ${sickCount} plants feel soggy (-harvest)!`)
-                : tr('Irrigazione completata: chiazze secche idratate!', 'Irrigation complete: parched patches quenched!');
+                ? tr(`Irrigato, ma troppa acqua fuori dall'isola/curva ha appesantito ${sickCount} piante (-raccolto)!`, `Watered, though excess water outside the dry shape made ${sickCount} plants soggy (-harvest)!`)
+                : tr('Irrigazione di precisione completata: chiazze secche idratate!', 'Precision irrigation complete: parched patches quenched!');
             } else {
-              curRt.diag = tr('Zona secca mancata: pianta altri sensori e riprova!', 'Dry zone missed — place more sensors & try again!');
+              curRt.diag = tr('Isola/curva secca mancata: pianta più sensori e riprova!', 'Dry island/wave missed — place more sensors & try again!');
             }
           } else {
             curRt.nutPending = false;
-            if (ev.coverage >= 0.52) {
+            if (ev.coverage >= 0.58) {
               if (manualToll > 0) {
                 curRt.stress += manualToll;
                 if (curRt.lossByCause) curRt.lossByCause.nut += manualToll;
@@ -1815,10 +1880,10 @@ export class FarmGame {
               curRt.autoNut = { stage: 'treating', timer: 1.4, dur: 1.4 };
               curRt.fertFx = 2.0;
               curRt.diag = sickCount > 0
-                ? tr(`Concimato, ma troppo concime ha affaticato ${sickCount} piante (-raccolto)!`, `Fertilized, though excess fertilizer stressed ${sickCount} plants (-harvest)!`)
-                : tr('Concimazione completata: terreno rigenerato!', 'Fertilization complete: soil nutrients restored!');
+                ? tr(`Concimato, ma troppo concime sulle zone sane ha affaticato ${sickCount} piante (-raccolto)!`, `Fertilized, though excess fertilizer on healthy soil stressed ${sickCount} plants (-harvest)!`)
+                : tr('Concimazione di precisione completata: terreno rigenerato!', 'Precision fertilization complete: soil nutrients restored!');
             } else {
-              curRt.diag = tr('Zona carente mancata: riprova con i sensori!', 'Hungry zone missed — try again with sensors!');
+              curRt.diag = tr('Zona carente mancata: pianta più sensori e riprova!', 'Hungry zone missed — place more sensors & try again!');
             }
           }
           this.updateFieldSummaryStats(curRt);
@@ -1851,10 +1916,12 @@ export class FarmGame {
       },
       onOpenShop: (trackId) => {
         this.stopSubModal = null;
+        this.overlayKind = null;
         this.openShop(fieldIdx, trackId);
       },
       onClose: () => {
         this.stopSubModal = null;
+        this.overlayKind = null;
         this.renderUI();
       },
     });
@@ -1864,19 +1931,23 @@ export class FarmGame {
     const f = this.farm.fields[fieldIdx];
     if (!f || f.upgrades.camera < 2) return;
     if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+    this.overlayKind = 'bird';
     openBirdTrainer(this.el.overlay, {
       field: f,
       fieldIdx,
       onSaved: () => {
         this.app.save();
         const rt = this.runtime?.[fieldIdx];
-        if (rt) {
+        if (rt && !this.seasonEnded) {
           for (const b of rt.birds) {
             this.tryAutoBirdDefense(f, rt, b, b.state === 'fly' ? 'sky' : 'earth');
           }
         }
       },
-      onClose: () => this.renderUI(),
+      onClose: () => {
+        this.overlayKind = null;
+        this.renderUI();
+      },
     });
   }
 
@@ -1892,6 +1963,7 @@ export class FarmGame {
     const penaltyCoins = 12 + (ownedCount - 1) * 4;
 
     if (this.stopSubModal) this.stopSubModal();
+    this.overlayKind = 'email';
     this.stopSubModal = openConsultingModal(this.el.overlay, {
       email,
       rewardCoins,
@@ -1911,12 +1983,21 @@ export class FarmGame {
       },
       onClose: () => {
         this.stopSubModal = null;
+        this.overlayKind = null;
+        if (this.phase === 'prep') {
+          if (this.winterDoneForSeason !== this.farm.season) {
+            this.openWinterBriefing();
+          } else {
+            this.startSeason();
+          }
+          return;
+        }
         this.renderUI();
       },
     });
   }
 
-  // ------------------------------------------------------------------ Harvest Yield (<50% on un-upgraded manual play, up to 100% with automation!)
+  // ------------------------------------------------------------------ Harvest Yield (<50% on un-upgraded manual play, 0% if unsown/last-second, 100% with automation!)
   computeFieldHarvestYield(f, rt) {
     const crop = CROP_BY_ID[rt.cropId || f.cropId] || CROP_BY_ID.wheat;
     const plantedCount = rt.planted.filter(Boolean).length;
@@ -1939,17 +2020,24 @@ export class FarmGame {
       const g = rt.spotGrowth[k];
       if (g < 0.94) immature += 1;
       if (rt.spotState[k] === 'waterlogged' || rt.spotState[k] === 'burned') sick += 1;
-      matSum += g >= 0.94 ? 1.0 : (0.35 + 0.65 * (g / 0.94));
+      // Seeds dropped right at the end of the season (g < 0.22) never sprouted into harvestable crop!
+      if (g >= 0.22) {
+        matSum += g >= 0.94 ? 1.0 : (0.20 + 0.80 * ((g - 0.22) / (0.94 - 0.22)));
+      }
     }
 
-    const aliveFrac = clampVal(matSum / PLANT_SPOTS, 0.15, 1.0);
+    if (matSum < 0.22) {
+      return { crop, yieldFrac: 0, yieldPct: 0, rawCoins: 0, yieldBreakdownHTML: '' };
+    }
+
+    const aliveFrac = clampVal(matSum / PLANT_SPOTS, 0.05, 1.0);
     const hpFactor = healthFromStress(rt.stress);
     const yieldFrac = (rt.stress <= 0.005 && unsown === 0 && dead === 0 && sick === 0 && immature === 0)
       ? 1.0
-      : clampVal(hpFactor * aliveFrac, 0.15, 1.0);
+      : clampVal(hpFactor * aliveFrac, 0.05, 1.0);
     const yieldPct = Math.round(yieldFrac * 100);
     const winterBoost = 1 + this.winterSpeedBonus * 0.45;
-    const rawCoins = Math.max(12, Math.round(crop.baseYield * yieldFrac * winterBoost));
+    const rawCoins = Math.max(4, Math.round(crop.baseYield * yieldFrac * winterBoost));
 
     let yieldBreakdownHTML = '';
     if (yieldPct >= 99 && dead === 0 && sick === 0 && unsown === 0) {
@@ -1983,32 +2071,45 @@ export class FarmGame {
     if (!f || !f.owned || !rt || !rt.harvestReady || rt.harvested || rt.ruined) return;
 
     const yInfo = this.computeFieldHarvestYield(f, rt);
+    if (yInfo.rawCoins <= 0 || yInfo.yieldPct <= 0) {
+      rt.harvested = true;
+      rt.harvestReady = false;
+      this.checkAllFieldsHarvested();
+      return;
+    }
+
     const crop = yInfo.crop;
+    const variantIdx = Number.isInteger(rt.harvestVariantIdx)
+      ? rt.harvestVariantIdx
+      : pickNextHarvestVariantIdx(crop.id, this.farm.season, fieldIdx, f.lastHarvestVariant);
+    f.lastHarvestVariant = variantIdx;
+    const tree = getHarvestTreeVariant(crop, variantIdx);
     const autoSorted = f.upgrades.autoSorter >= 1;
-    const board = Array.isArray(f.harvestBoard) && f.harvestBoard.length === crop.tree.gates.length
-      ? f.harvestBoard.slice()
-      : Array(crop.tree.gates.length).fill(null);
-    const preEv = !autoSorted && board.every(Boolean) ? evaluateHarvestTree(crop, board) : null;
+    // Start gates empty on manual harvests so you examine which buyer trucks arrived today and pick the matching filter!
+    const board = Array(tree.gates.length).fill(null);
 
     rt.harvestingNow = true;
     const report = {
       fieldIdx,
       field: f,
       crop,
+      tree,
       rawCoins: yInfo.rawCoins,
       yieldPct: yInfo.yieldPct,
       yieldBreakdownHTML: yInfo.yieldBreakdownHTML,
       autoSorted,
       board,
-      testedEv: preEv,
+      testedEv: null,
     };
 
     if (this.stopSubModal) this.stopSubModal();
+    this.overlayKind = 'harvest';
     this.stopSubModal = openHarvestModal(this.el.overlay, {
       seasonNo: this.farm.season,
       fieldReport: report,
       onFinishFieldHarvest: (payout) => {
         this.stopSubModal = null;
+        this.overlayKind = null;
         rt.harvestingNow = false;
         if (payout > 0) this.app.earn({ coins: payout });
         rt.harvested = true;
@@ -2024,6 +2125,7 @@ export class FarmGame {
       },
       onClose: () => {
         this.stopSubModal = null;
+        this.overlayKind = null;
         rt.harvestingNow = false;
         this.renderUI();
       },
@@ -2036,7 +2138,7 @@ export class FarmGame {
       .map((f, idx) => (f.owned ? this.runtime[idx] : null))
       .filter(Boolean);
     if (ownedRts.length > 0 && ownedRts.every((r) => r.harvested)) {
-      if (!this.el.overlay.hidden) {
+      if (!this.el.overlay.hidden || this.app.overlayOpen?.()) {
         this.pendingNextYear = true;
       } else {
         this.finishSeasonYear();
@@ -2052,6 +2154,8 @@ export class FarmGame {
     this.phase = 'prep';
     this.runtime = null;
     this.farmer = null;
+    this.pendingEmail = null;
+    this.winterResumeState = null;
     this.winterSpeedBonus = 0;
     this.infoTabOpen = false;
     this.app.save();
@@ -2287,7 +2391,7 @@ export class FarmGame {
           if (!next || !this.spendCoins(next.cost)) return;
           f.upgrades[tid] = lv + 1;
           if (this.farmer?.tip?.trackId === tid) this.farmer.tip = null;
-          if (rt && !rt.ruined && !rt.harvested) {
+          if (rt && !this.seasonEnded && !rt.ruined && !rt.harvested) {
             if (tid === 'seeder' && f.upgrades.seeder === 1 && rt.seededFrac < 1) {
               // Buying Seeder Tractor mid-season immediately sends the tractor down all 4 rows!
               if (this.farmer) this.farmer.sowQueue = this.farmer.sowQueue.filter((q) => q.fieldIdx !== fIdx);
@@ -2356,14 +2460,15 @@ export class FarmGame {
         : tr(`Anno ${this.farm.season} · Stagione ${calPct}%`, `Year ${this.farm.season} · Season ${calPct}%`);
 
     const anyAuto = this.farm.fields.some((f) => f.owned && fieldAutomationScore(f) > 0);
-    const sig = `${this.phase}|${this.seasonEnded}|${this.farm.season}|${!!this.pendingEmail}|${anyAuto}|${this.turbo}|${isEn()}`;
+    const showMail = this.phase === 'growing' && !this.seasonEnded && !!this.pendingEmail;
+    const sig = `${this.phase}|${this.seasonEnded}|${this.farm.season}|${showMail}|${anyAuto}|${this.turbo}|${isEn()}`;
 
     if (this._statusSig !== sig) {
       this._statusSig = sig;
-      const emailBtn = this.pendingEmail
+      const emailBtn = showMail
         ? `<button class="btn primary rl-mini fm-mail-pill" id="fm-open-mail">${tr('Email vicino!', 'Neighbor Email!')}</button>`
         : '';
-      const turboBtn = this.phase === 'growing' && anyAuto
+      const turboBtn = this.phase === 'growing' && !this.seasonEnded && anyAuto
         ? `<button class="btn rl-mini${this.turbo ? ' olive' : ''}" id="fm-turbo">${this.turbo ? '2×' : '1×'}</button>`
         : '';
 

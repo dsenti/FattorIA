@@ -1182,143 +1182,411 @@ export function drawSoilSensorPx(ctx, sx, sy, progress, probeLv = 0, t = 0) {
   }
 }
 
-// ================================================================== 5. CROP HARVEST ITEMS & SORTING TRUCKS
-// Draws a crop-specific harvested item at (cx, cy) inside the Lo smistamento-style Harvest Decision Tree!
+// ================================================================== 5. HD CROP HARVEST ITEMS & SORTING TRUCKS
+function hpx(ctx, x, y, w, h, c) {
+  ctx.fillStyle = c;
+  const rx = Math.round(x * 2) / 2;
+  const ry = Math.round(y * 2) / 2;
+  const rw = Math.max(0.5, Math.round(w * 2) / 2);
+  const rh = Math.max(0.5, Math.round(h * 2) / 2);
+  ctx.fillRect(rx, ry, rw, rh);
+}
+
+// Draws a crop-specific harvested item at (cx, cy) inside the HD Lo smistamento-style Harvest Decision Tree!
 export function drawCropHarvestItemPx(ctx, cropId, item, cx, cy, scale = 1) {
   const s = scale;
-  const p = (dx, dy, w, h, c) => px(ctx, cx + dx * s, cy + dy * s, w * s, h * s, c);
+  const p = (dx, dy, w, h, c) => hpx(ctx, cx + dx * s, cy + dy * s, w * s, h * s, c);
   const trt = item?.traits || {};
 
   if (cropId === 'wheat') {
     const big = trt.q_big !== false;
     const pale = !!trt.q_pale;
-    const gold = pale ? '#e8d999' : '#ebb438';
-    const hi = pale ? '#fff9db' : '#ffe382';
-    const sh = '#b57e22';
-    // Stalk
-    p(-1, 2, 2, 7, '#9e7428');
-    // Braided wheat ear (noticeably large & plump vs small thin grain!)
-    const hw = big ? 4 : 2.5;
-    const hh = big ? 8 : 5;
-    p(-hw - 1, -hh + 2, hw * 2 + 2, hh + 2, OL);
-    p(-hw, -hh + 3, hw * 2, hh, gold);
-    p(-hw + 1, -hh + 3, Math.max(1, hw - 1), hh - 1, hi);
-    p(0, -hh + 4, hw, hh - 1, sh);
-    // Awns / whiskers
-    p(-2, -hh, 1, 2, '#d4a23a');
-    p(1, -hh, 1, 2, '#d4a23a');
-    if (trt.q_twin) p(hw, -3, 2, 5, gold);
+    const shortStalk = !!trt.q_straw;
+    const dry = trt.q_dry !== false;
+    const gold = pale ? '#f0df96' : '#df9b28';
+    const hi = pale ? '#fffbe3' : '#ffd86b';
+    const sh = pale ? '#c4ae5e' : '#9e6214';
+    // Stalk (short trimmed vs tall stalk with side leaf)
+    const stalkLen = shortStalk ? 3.5 : 8.5;
+    p(-1, 2, 2, stalkLen, '#8c6520');
+    p(-0.5, 2, 1, stalkLen, '#b88a32');
+    if (!shortStalk) {
+      p(-3.5, 5.5, 2.5, 1.5, '#7da346');
+      p(1, 6.5, 2.5, 1.5, '#7da346');
+    }
+    // Braided wheat ear (large plump vs small compact, single vs V-twin double spike)
+    const hw = big ? 4.2 : 2.6;
+    const hh = big ? 8.5 : 5.2;
+    const drawEar = (ox, oy, wFactor = 1) => {
+      const ew = hw * wFactor;
+      p(ox - ew - 1, oy - hh + 2, ew * 2 + 2, hh + 2, OL);
+      p(ox - ew, oy - hh + 3, ew * 2, hh, gold);
+      p(ox - ew + 0.5, oy - hh + 3, Math.max(1, ew - 0.8), hh - 1, hi);
+      p(ox + 0.5, oy - hh + 3.5, Math.max(1, ew - 0.5), hh - 1, sh);
+      // Chevron kernel ribs
+      for (let ry = -hh + 4.5; ry < 1.5; ry += 2) {
+        p(ox - ew + 0.5, oy + ry, ew * 2 - 1, 0.5, sh);
+      }
+      // Awns / whiskers
+      p(ox - 1.5, oy - hh, 0.8, 2, '#c9972c');
+      p(ox + 0.8, oy - hh, 0.8, 2, '#c9972c');
+    };
+    if (trt.q_twin) {
+      drawEar(-2.8, 0.5, 0.78);
+      drawEar(2.8, 0.5, 0.78);
+    } else {
+      drawEar(0, 0, 1);
+    }
+    // Blue moisture dew droplet when damp (!q_dry)
+    if (!dry) {
+      p(hw - 0.5, -3.5, 3.5, 4, OL);
+      p(hw, -3, 2.5, 3, '#4cc9f0');
+      p(hw + 0.5, -2.5, 1, 1, '#ffffff');
+    }
   } else if (cropId === 'straw') {
     const intact = trt.q_intact !== false;
     const ripe = trt.q_ripe !== false;
     const big = trt.q_big !== false;
+    const hasLeaf = trt.q_leaf !== false;
+    const isRound = trt.q_round !== false;
     const col = ripe ? '#de352c' : '#8bbf4b';
-    const hi = ripe ? '#ff7b6b' : '#b8e376';
-    const sh = ripe ? '#9e1c18' : '#5e8c2a';
-    const rw = big ? 5 : 4;
-    // Berry body
-    p(-rw - 1, -4, rw * 2 + 2, 10, OL);
-    p(-rw, -3, rw * 2, 8, col);
-    p(-rw + 1, -2, 2, 4, hi);
-    p(1, -2, rw - 1, 7, sh);
-    p(-rw + 2, 5, rw * 2 - 4, 2, col);
+    const hi = ripe ? '#ff8578' : '#c2eb83';
+    const sh = ripe ? '#9e1c18' : '#588526';
+    const rw = (big ? 5.2 : 3.6) * (isRound ? 1.05 : 0.85);
+    const rh = isRound ? 7.5 : 9.5;
+    // Berry body (plump round vs pointed conical)
+    p(-rw - 1, -3.5, rw * 2 + 2, rh + 1.5, OL);
+    p(-rw, -2.5, rw * 2, rh - 0.5, col);
+    p(-rw + 1, -2, 2, rh * 0.55, hi);
+    p(1, -2, Math.max(1, rw - 1), rh - 1.5, sh);
+    if (!isRound) {
+      p(-rw * 0.55, rh - 3, rw * 1.1, 2.5, col);
+      p(-1.5, rh - 1, 3, 2, col);
+    } else {
+      p(-rw + 1.5, rh - 3.5, rw * 2 - 3, 2, col);
+    }
     // Tiny achene seeds
     p(-2, 0, 1, 1, '#ffe680');
-    p(1, 2, 1, 1, '#ffe680');
-    p(0, -1, 1, 1, '#ffe680');
-    // Green leafy calyx cap
-    p(-4, -6, 8, 3, OL);
-    p(-3, -5, 6, 2, '#3d8a3e');
-    p(-1, -7, 2, 2, '#2d6330');
+    p(1.2, 2, 1, 1, '#ffe680');
+    p(-0.2, -1, 1, 1, '#ffe680');
+    // Green leafy calyx cap vs bare plucked stem
+    if (hasLeaf) {
+      p(-4.5, -5.5, 9, 3, OL);
+      p(-3.5, -4.5, 7, 2, '#3d8a3e');
+      p(-2, -4.5, 3, 1, '#7ad66f');
+      p(-1, -7, 2, 2.5, '#2d6330');
+    } else {
+      p(-1, -5.5, 2, 2, '#7a5a3a');
+    }
     // Bite / peck notch if damaged (!intact)
     if (!intact) {
-      p(rw - 2, -1, 4, 4, '#fbf7ef');
+      p(rw - 2.2, -1, 4, 4, '#fbf7ef');
       p(rw - 3, 0, 2, 2, '#6e3229');
     }
   } else if (cropId === 'grape') {
     const clean = trt.q_clean !== false;
-    const sweet = trt.q_sweet !== false;
+    const sweet = !!trt.q_sweet;
     const firm = trt.q_firm !== false;
-    const main = sweet ? '#6c3a9e' : '#589c7e';
-    const hi = sweet ? '#b384e6' : '#96d9b8';
-    const sh = sweet ? '#47216e' : '#396e56';
+    const dark = trt.q_dark !== false;
+    const big = !!trt.q_big;
+    const seedless = !!trt.q_seedless;
+    const main = dark ? '#6c3a9e' : '#7bbd52';
+    const hi = dark ? '#b98ef0' : '#c6f099';
+    const sh = dark ? '#451f6b' : '#4b822c';
     // Stem & vine leaf
-    p(-1, -8, 2, 4, '#5a3e2e');
-    p(-5, -7, 4, 3, '#4ca35b');
-    // Clustered round grape berries
-    const orbs = [[-3, -4], [1, -4], [-5, -1], [-1, -1], [3, -1], [-3, 2], [1, 2], [-1, 5]];
-    for (const [ox, oy] of orbs) {
-      const squish = firm ? 4 : 3;
-      p(ox - 1, oy - 1, 5, squish + 1, OL);
-      p(ox, oy, 3, squish - 1, main);
-      p(ox, oy, 1, 1, hi);
-      p(ox + 2, oy + 1, 1, 1, sh);
+    p(-1, -8.5, 2, 4, '#5a3e2e');
+    p(-5, -7.5, 4, 2.8, '#4ca35b');
+    // Golden sugar-brix drop badge when high-sugar (q_sweet)
+    if (sweet) {
+      p(2.5, -8, 3.5, 3.5, OL);
+      p(3, -7.5, 2.5, 2.5, '#ffd43b');
+      p(3, -7.5, 1, 1, '#ffffff');
     }
+    // Clustered grape berries (long 4-row cluster if q_big, compact 2-row if !q_big)
+    const orbs = big
+      ? [[-3.2, -4.5], [0.8, -4.5], [-5.2, -1.5], [-1.2, -1.5], [2.8, -1.5], [-3.2, 1.5], [0.8, 1.5], [-1.2, 4.5], [-0.8, 7.0]]
+      : [[-3.2, -3.5], [1.0, -3.5], [-4.5, -0.5], [-0.8, -0.5], [2.6, -0.5], [-1.0, 2.4]];
+    orbs.forEach(([ox, oy], oi) => {
+      const squish = firm ? 3.8 : 2.6;
+      p(ox - 1, oy - 1, 4.8, squish + 1.2, OL);
+      p(ox, oy, 3, squish - 0.6, main);
+      if (firm) p(ox + 0.3, oy + 0.3, 1.1, 1.1, hi);
+      p(ox + 1.8, oy + 1, 1, 1, sh);
+      if (!seedless && oi % 2 === 1) {
+        p(ox + 1.1, oy + 1.1, 1, 1, '#23160e');
+      }
+    });
     // Mold / rot spots if !clean
     if (!clean) {
-      p(-2, -1, 3, 3, '#c8d1be');
-      p(1, 2, 3, 2, '#8b997e');
+      p(-2.5, -1.5, 3.2, 3, '#d5decb');
+      p(1, 1.5, 3, 2.2, '#8b997e');
     }
   } else {
-    // Alpine Saffron: lilac crocus / crimson 3-thread stigma bundle (q_pure, q_long, q_dry, q_aroma)!
+    // Alpine Saffron: crimson 3-thread stigma bundle (q_pure, q_long, q_dry, q_aroma, q_petal, q_thick)
     const pure = trt.q_pure !== false;
     const dry = trt.q_dry !== false;
     const longT = trt.q_long !== false;
-    const aroma = trt.q_aroma !== false;
-    const len = longT ? 8 : 4;
-    // Lilac crocus cup at base
-    p(-4, 2, 9, 5, OL);
-    p(-3, 3, 7, 3, '#8f62c9');
-    p(-2, 3, 3, 2, '#bfa0eb');
+    const aroma = !!trt.q_aroma;
+    const hasPetal = trt.q_petal !== false;
+    const thick = !!trt.q_thick;
+    const len = longT ? 8.5 : 4.5;
+    const tw = thick ? 2.0 : 1.0;
+    // Lilac crocus petal cup at base (only when q_petal is true; otherwise golden twine tie!)
+    if (hasPetal) {
+      p(-4.5, 2, 9.5, 5, OL);
+      p(-3.5, 3, 7.5, 3, '#8f62c9');
+      p(-2.5, 3, 3, 2, '#cbb0f5');
+    } else {
+      p(-2.5, 2.5, 5.5, 2.5, OL);
+      p(-2, 3, 4.5, 1.5, '#c99738');
+    }
     // 3 precious crimson saffron stigma threads fanning upward
-    p(-4, 2 - len, 3, len + 1, OL);
-    p(-1, 1 - len, 3, len + 2, OL);
-    p(2, 2 - len, 3, len + 1, OL);
-    p(-3, 3 - len, 1, len, '#d92323');
-    p(0, 2 - len, 1, len + 1, '#ff6b57');
-    p(3, 3 - len, 1, len, '#d92323');
+    p(-4.2, 2 - len, tw + 1.8, len + 1, OL);
+    p(-1.0, 1 - len, tw + 1.8, len + 2, OL);
+    p(2.2, 2 - len, tw + 1.8, len + 1, OL);
+    p(-3.4, 2.8 - len, tw, len, '#d92323');
+    p(-0.2, 1.8 - len, tw, len + 1, '#ff5e4d');
+    p(3.0, 2.8 - len, tw, len, '#d92323');
     // Yellow pollen dust clump if impure (!q_pure)
-    if (!pure) p(-2, 0, 5, 3, '#f5d442');
+    if (!pure) {
+      p(-2.5, -0.5, 5.5, 3, OL);
+      p(-2, 0, 4.5, 2, '#ffd43b');
+    }
     // Dew droplet if not dried (!q_dry)
     if (!dry) {
-      p(3, -3, 3, 3, '#4cc9f0');
-      p(3, -3, 1, 1, '#ffffff');
+      p(3.2, -3.5, 3.2, 3.5, OL);
+      p(3.7, -3, 2.2, 2.5, '#4cc9f0');
+      p(3.9, -2.8, 0.9, 0.9, '#ffffff');
     }
-    // Warm golden aroma wave pixel if rich aroma (q_aroma)
-    if (aroma) p(0, -len - 2, 2, 2, '#ffe066');
+    // Warm golden aroma wave pixels if rich aroma (q_aroma)
+    if (aroma) {
+      p(-2, -len - 2.5, 1.4, 2, '#ffb703');
+      p(0.8, -len - 3.2, 1.4, 2.4, '#ffe066');
+    }
   }
 }
 
-// ================================================================== 5B. LO SMISTAMENTO HARVEST TRUCK & GATE NODE PIXEL ICONS
-// Draws a crisp pixel-art product/category icon (used inside truck cargo emblems AND hopper item label pills!).
+// ================================================================== 5B. HD LO SMISTAMENTO HARVEST TRUCK & GATE NODE ICONS
+// Draws a crisp HD product/category icon (used inside truck cargo emblems AND hopper item label pills!).
 export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1) {
   const s = scale;
-  const p = (dx, dy, w, h, col) => px(ctx, cx + dx * s, cy + dy * s, Math.max(1, w * s), Math.max(1, h * s), col);
+  const p = (dx, dy, w, h, col) => hpx(ctx, cx + dx * s, cy + dy * s, w * s, h * s, col);
 
-  if (outId === 'compost') {
-    // Reject / Compost wooden bin with dark soil & bright green recycling sprout
-    p(-5, -1, 11, 7, OL);
-    p(-4, 0, 9, 5, '#8a6240');
-    p(-4, 2, 9, 1, '#5e4028');
-    p(-3, -2, 7, 2, '#4a382b');
-    p(-1, -5, 2, 4, '#3c8a45');
-    p(-3, -5, 2, 2, '#6fd468');
-    p(1, -6, 2, 2, '#6fd468');
-    return;
+  switch (outId) {
+    case 'compost':
+      p(-5, -1, 11, 7, OL);
+      p(-4, 0, 9, 5, '#8a6240');
+      p(-4, 2, 9, 1, '#5e4028');
+      p(-3, -2, 7, 2, '#4a382b');
+      p(-1, -5, 2, 4, '#3c8a45');
+      p(-3, -5, 2, 2, '#6fd468');
+      p(1, -6, 2, 2, '#6fd468');
+      return;
+    case 'silo':
+      // Tall silver-blue Dry Grain Silo tower with conical dome
+      p(-4, -3, 8, 9, OL);
+      p(-3, -2, 6, 7, '#5c9ec4');
+      p(-2, -2, 2, 7, '#9fd4f0');
+      p(-5, -5, 10, 3, OL);
+      p(-4, -4, 8, 2, '#d8e6ee');
+      p(-2, -6, 4, 2, '#d8e6ee');
+      return;
+    case 'dryer':
+      // Warm orange Thermal Dryer drum with heat waves
+      p(-5, -2, 10, 8, OL);
+      p(-4, -1, 8, 6, '#d97236');
+      p(-2, 0, 4, 4, '#ffd166');
+      p(-3, -5, 1.5, 2.5, '#e63946');
+      p(0, -6, 1.5, 3, '#ff7b29');
+      p(3, -5, 1.5, 2.5, '#e63946');
+      return;
+    case 'semolina':
+      // Golden pasta / semolina sheaf bowl
+      p(-5, 0, 10, 5, OL);
+      p(-4, 1, 8, 3, '#3b719f');
+      p(-4, -3, 8, 4, OL);
+      p(-3, -2, 6, 2.5, '#f5d76e');
+      p(-2, -3, 4, 1.5, '#fff6cc');
+      return;
+    case 'rustic':
+      // Scored dark-crust Rustic Country Loaf
+      p(-5.5, -1, 11, 6, OL);
+      p(-4.5, -3, 9, 7, OL);
+      p(-3.5, -2, 7, 5, '#9c6234');
+      p(-2.5, -1.5, 2, 1.5, '#e8c28e');
+      p(0.5, -1.5, 2, 1.5, '#e8c28e');
+      return;
+    case 'seedbank':
+      // Emerald Seed Packet with golden double sprout emblem
+      p(-4.5, -4.5, 9, 10, OL);
+      p(-3.5, -3.5, 7, 8, '#3f9658');
+      p(-2.5, -2, 5, 5, '#f5f0dc');
+      p(-1.5, -1, 1.2, 3.2, '#d49a2a');
+      p(0.5, -1, 1.2, 3.2, '#d49a2a');
+      return;
+    case 'compact':
+      // Golden grain crate with compact down-arrow stamp
+      p(-5, -2, 10, 7.5, OL);
+      p(-4, -1, 8, 5.5, '#d99b38');
+      p(-3, 0, 6, 1, '#fff0b8');
+      p(-1, -5, 2, 3, '#2f8a52');
+      return;
+    case 'bale':
+      // Tied cylindrical golden Straw Bale
+      p(-5.5, -3, 11, 8, OL);
+      p(-4.5, -2, 9, 6, '#cbb35c');
+      p(-4.5, -1, 9, 1.5, '#e8d682');
+      p(-2.5, -2, 1, 6, '#8c5828');
+      p(1.5, -2, 1, 6, '#8c5828');
+      return;
+    case 'pastry':
+      // White cream cake slice topped with giant ruby strawberry
+      p(-5, 0, 10, 5.5, OL);
+      p(-4, 1, 8, 3.5, '#fff6eb');
+      p(-4, 2.5, 8, 1, '#e66c84');
+      p(-2, -4.5, 4.5, 5, OL);
+      p(-1, -3.5, 2.5, 3, '#e03131');
+      return;
+    case 'mini':
+      // Light-blue Mini Berry Cup with petite berries
+      p(-4, 0, 8, 5.5, OL);
+      p(-3, 1, 6, 3.5, '#64b5f6');
+      p(-3, -2.5, 2.5, 2.5, '#e6392f');
+      p(0.5, -2.5, 2.5, 2.5, '#ff6b6b');
+      return;
+    case 'gift':
+      // Woven Gift Basket with ribbon bow & capped berries
+      p(-5, 0, 10, 5.5, OL);
+      p(-4, 1, 8, 3.5, '#c28b4e');
+      p(-1, 0, 2, 4.5, '#d93829');
+      p(-3.5, -3.5, 7, 3.5, '#e03131');
+      p(-2.5, -4.5, 5, 1.2, '#4ca362');
+      return;
+    case 'smoothie':
+      // Pink Smoothie glass with straw
+      p(-3.5, -3, 7, 8.5, OL);
+      p(-2.5, -2, 5, 6.5, '#f071a8');
+      p(-1.5, -1.5, 1.5, 5, '#ffb3d1');
+      p(1, -6, 1.5, 4, '#4cc9f0');
+      return;
+    case 'pickle':
+      // Green Preserve glass jar
+      p(-4, -3, 8.5, 8.5, OL);
+      p(-3, -2, 6.5, 6.5, '#72ad44');
+      p(-2, 0, 4.5, 2.5, '#f7f3e3');
+      p(-4.5, -5, 9.5, 2.5, OL);
+      p(-3.5, -4, 7.5, 1.2, '#d4a359');
+      return;
+    case 'gelato':
+      // Waffle cone with pink strawberry gelato scoop
+      p(-3, 1, 6, 5, OL);
+      p(-2, 1.5, 4, 3.5, '#d4944a');
+      p(-4, -4, 8, 5.5, OL);
+      p(-3, -3, 6, 4, '#f2648d');
+      p(-2, -2.5, 2, 1.5, '#ffc2d4');
+      return;
+    case 'slice':
+      // Fruit Salad bowl with orange/red berry cuts
+      p(-5.5, 0, 11, 5.5, OL);
+      p(-4.5, 1, 9, 3.5, '#ffffff');
+      p(-3.5, -2.5, 3, 2.5, '#e6392f');
+      p(0, -3, 3.5, 3, '#f59f00');
+      return;
+    case 'table':
+      // Wooden market crate overflowing with fresh green/purple table grapes
+      p(-5.5, 0, 11, 5.5, OL);
+      p(-4.5, 1, 9, 3.5, '#c99b5e');
+      p(-3.5, -3.5, 7, 4, OL);
+      p(-2.5, -2.5, 5, 2.8, '#57ab62');
+      p(-1.5, -2, 2, 1.5, '#a3eb9d');
+      return;
+    case 'grappa':
+      // Copper alembic Pomace Still flask
+      p(-4, -1, 8, 6.5, OL);
+      p(-3, 0, 6, 4.5, '#c87a4b');
+      p(-2, 0.5, 2, 3, '#f2b183');
+      p(-1.5, -5, 3, 4, OL);
+      p(-0.5, -4.5, 1.2, 3.5, '#c87a4b');
+      p(1.5, -4.5, 3, 1.5, '#c87a4b');
+      return;
+    case 'export':
+      // Blue Export Shipping Crate with globe/arrow stripe
+      p(-5.5, -3, 11, 8.5, OL);
+      p(-4.5, -2, 9, 6.5, '#3a7ca5');
+      p(-4.5, 0.5, 9, 1.5, '#ffd43b');
+      p(-1.5, -1.5, 3, 5.5, '#8ecae6');
+      return;
+    case 'raisin':
+      // Sun-dried Raisins pouch with top seal, golden sun & dark raisins
+      p(-4.5, -3.5, 9, 9, OL);
+      p(-3.5, -2.5, 7, 7, '#d98c2b');
+      p(-3.5, -2.5, 7, 1.5, '#f2b84b');
+      p(-1.5, -0.8, 3, 2.5, '#fff3b0');
+      p(-2.5, 2, 1.8, 1.8, '#4a2511');
+      p(0.8, 2, 1.8, 1.8, '#4a2511');
+      return;
+    case 'youngred':
+      // Ruby Wine Glass
+      p(-3.5, -4.5, 7, 6, OL);
+      p(-2.5, -3.5, 5, 4, '#c9345a');
+      p(-2.5, -4, 5, 1.2, '#f0e6ef');
+      p(-0.8, 1.5, 1.6, 3, OL);
+      p(-2.5, 4, 5, 1.5, OL);
+      return;
+    case 'whitewine':
+      // Tall golden Crisp White Wine bottle
+      p(-3, -2, 6.5, 8, OL);
+      p(-2, -1, 4.5, 6, '#b89e28');
+      p(-1.2, -1, 1.2, 5, '#f2df74');
+      p(-1, -6, 2.5, 4.5, OL);
+      p(-2, 1, 4.5, 2.5, '#fff9db');
+      return;
+    case 'risotto':
+      // Saffron Risotto skillet with golden rice mound
+      p(-5.5, 0.5, 10, 4.5, OL);
+      p(-4.5, 1.5, 8, 2.5, '#3b4852');
+      p(4.5, 1, 3, 1.5, OL);
+      p(-4, -2.5, 7, 3.5, OL);
+      p(-3, -1.8, 5, 2.5, '#f7c948');
+      p(-1, -2.2, 2, 1, '#d92323');
+      return;
+    case 'extract':
+      // Amber glass Spice Extract dropper bottle
+      p(-3.5, -1.5, 7, 7, OL);
+      p(-2.5, -0.5, 5, 5, '#c94a38');
+      p(-1.5, 0.5, 3, 2.5, '#ffe8cc');
+      p(-1.5, -5.5, 3, 4, OL);
+      p(-0.8, -4.8, 1.6, 2.5, '#495057');
+      return;
+    case 'floral':
+      // Blossom Infusion / Saffron Honey jar with violet petal
+      p(-4, -2.5, 8, 8, OL);
+      p(-3, -1.5, 6, 6, '#e0a82e');
+      p(-1.5, 0, 3, 2.5, '#8e5ce6');
+      p(-3.5, -4.5, 7, 2, '#6c45b8');
+      return;
+    case 'elixir':
+      // Faceted magenta Apothecary Elixir potion vial
+      p(-4.5, -0.5, 9, 6, OL);
+      p(-3.5, 0.5, 7, 4, '#c22984');
+      p(-2, 1, 2, 2.5, '#ff85ca');
+      p(-1.5, -5, 3, 4.5, OL);
+      p(-0.8, -5.8, 1.6, 1.5, '#e0a82e');
+      return;
+    default:
+      break;
   }
 
   if (cropId === 'wheat') {
     if (outId === 'prime') {
-      // Tied cream Prime Flour sack with golden wheat emblem
       p(-4, -3, 9, 9, OL);
       p(-3, -2, 7, 7, '#f5ebd6');
       p(-2, -5, 5, 2, OL);
       p(-1, -5, 3, 2, '#e8d5b0');
-      p(-3, -3, 7, 1, '#c93f32'); // red tie string
-      p(-1, 0, 3, 3, '#e8b948');  // golden grain stamp
+      p(-3, -3, 7, 1, '#c93f32');
+      p(-1, 0, 3, 3, '#e8b948');
       p(0, -1, 1, 5, '#c48f24');
     } else {
-      // Animal Feed wooden trough heaped with brown bran pellets
       p(-6, 0, 12, 5, OL);
       p(-5, 1, 10, 3, '#a87544');
       p(-4, -2, 8, 3, '#7a5230');
@@ -1326,7 +1594,6 @@ export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1)
     }
   } else if (cropId === 'straw') {
     if (outId === 'prime') {
-      // Blue market punnet overflowing with bright red strawberries & green leaves
       p(-5, 0, 11, 6, OL);
       p(-4, 1, 9, 4, '#4b8ec2');
       p(-3, 2, 7, 2, '#7bc0eb');
@@ -1337,10 +1604,9 @@ export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1)
       p(-2, -4, 2, 1, '#4ca362');
       p(2, -5, 2, 1, '#4ca362');
     } else {
-      // Glass Berry Jam jar with red gingham lid & ruby jam glow
       p(-4, -3, 9, 9, OL);
       p(-3, -2, 7, 7, '#d94136');
-      p(-2, 0, 5, 3, '#fff6e0'); // jar label
+      p(-2, 0, 5, 3, '#fff6e0');
       p(-1, 1, 3, 1, '#e6392f');
       p(-5, -5, 11, 3, OL);
       p(-4, -4, 9, 2, '#f26a5e');
@@ -1349,41 +1615,35 @@ export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1)
     }
   } else if (cropId === 'grape') {
     if (outId === 'reserve') {
-      // Dark emerald DOC Reserve wine bottle with crimson foil capsule & gold label
       p(-3, -2, 7, 8, OL);
       p(-2, -1, 5, 6, '#274c35');
       p(-1, -1, 1, 5, '#598c68');
       p(-1, -6, 3, 5, OL);
-      p(0, -5, 1, 3, '#c93429'); // foil neck
-      p(-2, 1, 5, 3, '#f5d47e'); // DOC gold label
+      p(0, -5, 1, 3, '#c93429');
+      p(-2, 1, 5, 3, '#f5d47e');
     } else if (outId === 'juice') {
-      // Clear glass Grape Juice pitcher with violet juice & handle
       p(-4, -4, 8, 10, OL);
       p(-3, -3, 6, 3, '#d9f0ff');
       p(-3, 0, 6, 5, '#6b4ca8');
       p(-2, 0, 2, 4, '#9b7be0');
       p(4, -2, 2, 5, OL);
     } else {
-      // Banded rustic oak Vinegar barrel
       p(-4, -4, 9, 10, OL);
       p(-3, -3, 7, 8, '#b86843');
       p(-2, -3, 2, 8, '#d98a64');
-      p(-4, -2, 9, 1, '#3b4852'); // iron hoops
+      p(-4, -2, 9, 1, '#3b4852');
       p(-4, 2, 9, 1, '#3b4852');
     }
   } else {
-    // Alpine Saffron outputs
     if (outId === 'gold') {
-      // Ornate crimson & gold DOP Red Gold tin with 3 saffron stigma threads
       p(-5, -4, 11, 10, OL);
       p(-4, -3, 9, 8, '#d93829');
-      p(-4, -3, 9, 2, '#ffd43b'); // gold lid rim
+      p(-4, -3, 9, 2, '#ffd43b');
       p(-4, 3, 9, 2, '#ffd43b');
       p(-2, -1, 5, 4, '#fff3c4');
       p(-1, -1, 1, 3, '#d92323');
       p(1, -1, 1, 3, '#d92323');
     } else if (outId === 'culinary') {
-      // Copper chef's cooking pot with handles & golden saffron steam
       p(-5, -1, 11, 7, OL);
       p(-4, 0, 9, 5, '#d9822b');
       p(-3, 1, 3, 3, '#f7b257');
@@ -1393,7 +1653,6 @@ export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1)
       p(-2, -5, 1, 2, '#e59a38');
       p(1, -6, 1, 3, '#e59a38');
     } else {
-      // Porcelain Alpine Herbal Teacup on saucer with lilac steam
       p(-5, 3, 11, 2, OL);
       p(-4, 3, 9, 1, '#ffffff');
       p(-4, -2, 8, 6, OL);
@@ -1406,30 +1665,27 @@ export function drawHarvestCategoryIconPx(ctx, cropId, outId, cx, cy, scale = 1)
   }
 }
 
-// Helper: Lo smistamento-style paint bucket + dipped paintbrush icon (matches 44_sort_palette_hd.png!)
+// Helper: Lo smistamento-style paint bucket + dipped paintbrush icon
 function drawPaintBucketBrushPx(p, paintCol, hiCol) {
-  // Metal bucket on left
   p(-7, -3, 7, 9, OL);
   p(-6, -1, 5, 6, '#cfd8dc');
   p(-5, 0, 2, 5, '#eef3f5');
-  // Dripping colored paint rim on bucket
   p(-7, -4, 7, 3, OL);
   p(-6, -3, 5, 2, paintCol);
   p(-4, -1, 2, 2, paintCol);
   p(-5, -3, 2, 1, hiCol);
-  // Wooden paintbrush on right with colored bristles
   p(3, -6, 3, 7, OL);
   p(4, -5, 1, 5, '#c9935b');
-  p(2, 0, 5, 2, '#90a4ae'); // ferrule
+  p(2, 0, 5, 2, '#90a4ae');
   p(2, 2, 5, 4, OL);
   p(3, 2, 3, 3, paintCol);
   p(3, 2, 1, 2, hiCol);
 }
 
-// Draws a crisp pixel-art question icon for every decision-tree gate & picker tile!
+// Draws a crisp HD pixel-art question icon for every decision-tree gate & picker tile!
 export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
   const s = scale;
-  const p = (dx, dy, w, h, col) => px(ctx, cx + dx * s, cy + dy * s, Math.max(1, w * s), Math.max(1, h * s), col);
+  const p = (dx, dy, w, h, col) => hpx(ctx, cx + dx * s, cy + dy * s, w * s, h * s, col);
 
   switch (qId) {
     case 'q_pale':
@@ -1442,17 +1698,15 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       drawPaintBucketBrushPx(p, '#5b2e91', '#a57be0');
       break;
     case 'q_big':
-      // Balance scale / large-caliper comparison (heavy/large on left pan, small on right, matching 44_sort_palette_hd!)
       p(-1, -6, 2, 12, OL);
       p(-5, 5, 10, 2, OL);
       p(-6, -4, 12, 2, OL);
       p(-8, -1, 5, 5, OL);
-      p(-7, 0, 3, 3, '#e8b948'); // big golden weight down
+      p(-7, 0, 3, 3, '#e8b948');
       p(4, -3, 3, 3, OL);
       p(5, -2, 1, 1, '#9db1bd');
       break;
     case 'q_straw':
-      // Short golden stalk with vertical ruler ticks + trim mark
       p(-5, -6, 3, 12, OL);
       p(-4, -5, 1, 10, '#fff3c4');
       p(-3, -4, 2, 1, OL);
@@ -1460,10 +1714,9 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(-3, 4, 2, 1, OL);
       p(2, -1, 3, 7, OL);
       p(3, 0, 1, 5, '#e8b948');
-      p(0, -3, 7, 1, '#c93429'); // short height cap line
+      p(0, -3, 7, 1, '#c93429');
       break;
     case 'q_twin':
-      // Twin side-by-side golden wheat spikes ('II')
       for (const ox of [-4, 2]) {
         p(ox, -5, 4, 8, OL);
         p(ox + 1, -4, 2, 6, '#f2c94c');
@@ -1471,7 +1724,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       }
       break;
     case 'q_intact':
-      // Whole glossy red berry with green checkmark badge (no peck marks!)
       p(-6, -4, 8, 8, OL);
       p(-5, -3, 6, 6, '#e6392f');
       p(-4, -2, 2, 2, '#ff9e94');
@@ -1482,7 +1734,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(4, 2, 2, 1, '#ffffff');
       break;
     case 'q_leaf':
-      // Vivid 3-pointed green calyx leaf crown
       p(-6, 0, 13, 4, OL);
       p(-3, -4, 7, 5, OL);
       p(-1, -6, 3, 3, OL);
@@ -1491,24 +1742,21 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(0, -5, 1, 3, '#9be89d');
       break;
     case 'q_round':
-      // Crisp geometric ring / circle gauge with center crosshair
       p(-5, -5, 10, 10, OL);
       p(-4, -4, 8, 8, '#7cc6e8');
       p(-2, -2, 4, 4, '#fff8e6');
       p(-1, -1, 2, 2, OL);
       break;
     case 'q_clean':
-      // Magnifying glass inspecting a sparkling clean surface (matching 44_sort_palette_hd lens!)
       p(-6, -6, 9, 9, OL);
       p(-5, -5, 7, 7, '#d8f3ff');
-      p(-3, -4, 1, 5, '#2b9348'); // sparkle cross
+      p(-3, -4, 1, 5, '#2b9348');
       p(-5, -2, 5, 1, '#2b9348');
       p(2, 2, 2, 2, OL);
       p(3, 3, 4, 4, OL);
       p(4, 4, 2, 2, '#8c5e32');
       break;
     case 'q_sweet':
-      // Stacked white sugar cubes + golden honey drop
       p(-6, -1, 6, 6, OL);
       p(-5, 0, 4, 4, '#ffffff');
       p(-1, -5, 6, 6, OL);
@@ -1517,7 +1765,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(3, 2, 2, 3, '#f5b700');
       break;
     case 'q_firm':
-      // Downward press arrow bouncing off a firm purple grape sphere
       p(-4, -1, 8, 7, OL);
       p(-3, 0, 6, 5, '#7a49a5');
       p(-2, 1, 2, 2, '#c8a6eb');
@@ -1525,7 +1772,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(-3, -4, 6, 2, '#c93429');
       break;
     case 'q_seedless':
-      // Pale seed teardrop crossed out by a bold red diagonal slash
       p(-3, -5, 6, 9, OL);
       p(-2, -4, 4, 7, '#d9c59a');
       for (let i = -5; i <= 4; i++) {
@@ -1533,7 +1779,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       }
       break;
     case 'q_pure':
-      // Magnifying lens with yellow pollen dots crossed out (pollen-free!)
       p(-6, -6, 9, 9, OL);
       p(-5, -5, 7, 7, '#fff6e0');
       p(-4, -4, 2, 2, '#f5c400');
@@ -1542,7 +1787,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(2, 2, 4, 4, OL);
       break;
     case 'q_long':
-      // Tall ruler beside a long vivid crimson saffron stigma thread
       p(-5, -6, 3, 12, OL);
       p(-4, -5, 1, 10, '#fff3c4');
       p(-3, -4, 2, 1, OL);
@@ -1552,7 +1796,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(2, -5, 2, 10, '#e02828');
       break;
     case 'q_dry':
-      // Radiant golden sun + crossed-out water droplet (perfectly dried!)
       p(-7, -5, 6, 6, OL);
       p(-6, -4, 4, 4, '#ffd43b');
       p(1, -2, 5, 7, OL);
@@ -1560,7 +1803,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       for (let i = 0; i <= 5; i++) p(i, -2 + i, 2, 2, '#d92b2b');
       break;
     case 'q_aroma':
-      // Cloud/aroma waves + warm red heart (matching 44_sort_palette_hd aroma icon!)
       p(-6, 0, 9, 5, OL);
       p(-5, 1, 7, 3, '#f5e8cf');
       p(-5, -4, 2, 3, '#e09f1f');
@@ -1569,7 +1811,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       p(3, -2, 3, 2, '#e63946');
       break;
     case 'q_petal':
-      // Royal violet crocus petal chalice
       p(-5, -4, 10, 8, OL);
       p(-4, -3, 8, 6, '#8e5ce6');
       p(-2, -2, 3, 3, '#d4bfff');
@@ -1577,7 +1818,6 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
       break;
     case 'q_thick':
     default:
-      // Wide bold crimson saffron ribbon thread with horizontal width arrows
       p(-3, -6, 6, 12, OL);
       p(-2, -5, 4, 10, '#d92323');
       p(-1, -5, 1, 10, '#ff7b6b');
@@ -1587,52 +1827,75 @@ export function drawHarvestQuestionIconPx(ctx, qId, cx, cy, scale = 1) {
   }
 }
 
-// Draws a mini Lo smistamento-style delivery truck at (x, y, w, h) with a white rounded icon emblem plate!
+// Draws an HD Lo smistamento-style delivery truck at (x, y, w, h) with ribbed cargo box, buyer livery stripe,
+// white rounded emblem badge, detailed cab, rubber tires + alloy hubs, and sharp vector destination plate!
 export function drawHarvestTruckPx(ctx, x, y, w, h, color, label, cropId = null, outId = null) {
-  const cabW = Math.max(12, Math.round(w * 0.25));
+  const cabW = Math.max(14, Math.round(w * 0.27));
   const boxW = w - cabW - 1;
-  // Ground shadow
-  px(ctx, x + 2, y + h - 2, w - 2, 3, 'rgba(20,30,36,0.28)');
-  // Tan cargo box (matching 43_sort_house_harvest.png!)
-  px(ctx, x, y, boxW, h - 4, OL);
-  px(ctx, x + 2, y + 2, boxW - 4, h - 8, '#dfc292');
-  px(ctx, x + 2, y + 2, boxW - 4, 2, '#f2dec0');
-  px(ctx, x + 2, y + h - 8, boxW - 4, 2, '#c2a270');
+  // Ground contact shadow
+  hpx(ctx, x + 2, y + h - 2, w - 2, 3.5, 'rgba(15, 25, 32, 0.32)');
 
-  // Crisp white rounded emblem square centered on cargo box with category icon inside!
-  const ew = Math.min(boxW - 8, 22);
-  const eh = Math.min(h - 10, 18);
-  const ex = Math.round(x + (boxW - ew) / 2);
-  const ey = Math.round(y + (h - 4 - eh) / 2);
-  px(ctx, ex - 1, ey - 1, ew + 2, eh + 2, OL);
-  px(ctx, ex, ey, ew, eh, '#ffffff');
-  px(ctx, ex, ey + eh - 2, ew, 2, color); // colored category underline bar inside plate
+  // Ribbed cargo container with buyer-colored top livery stripe & roof cap
+  hpx(ctx, x, y, boxW, h - 4, OL);
+  hpx(ctx, x + 1.5, y + 1.5, boxW - 3, h - 7, '#e4c797');
+  hpx(ctx, x + 1.5, y + 1.5, boxW - 3, 3.5, color); // buyer livery header band!
+  hpx(ctx, x + 1.5, y + 1.5, boxW - 3, 1, 'rgba(255,255,255,0.35)');
+  hpx(ctx, x + 1.5, y + h - 7.5, boxW - 3, 2, '#bfa06e');
+  // Subtle vertical cargo ribs
+  for (let rx = x + 6; rx < x + boxW - 5; rx += 7) {
+    hpx(ctx, rx, y + 5.5, 1, h - 13.5, 'rgba(130, 96, 54, 0.28)');
+  }
+
+  // Crisp white rounded emblem badge centered on cargo box with HD category icon inside
+  const ew = Math.min(boxW - 6, 25);
+  const eh = Math.min(h - 9, 20);
+  const ex = Math.round((x + (boxW - ew) / 2) * 2) / 2;
+  const ey = Math.round((y + 2 + (h - 7 - eh) / 2) * 2) / 2;
+  hpx(ctx, ex - 1, ey - 1, ew + 2, eh + 2, OL);
+  hpx(ctx, ex, ey, ew, eh, '#ffffff');
+  hpx(ctx, ex, ey + eh - 2.5, ew, 2.5, color);
   if (cropId && outId) {
-    drawHarvestCategoryIconPx(ctx, cropId, outId, Math.round(ex + ew / 2), Math.round(ey + eh / 2 - 1), 1);
+    drawHarvestCategoryIconPx(ctx, cropId, outId, ex + ew / 2, ey + eh / 2 - 1, 1.05);
   } else {
-    px(ctx, ex + 3, ey + 3, ew - 6, eh - 6, color);
+    hpx(ctx, ex + 3, ey + 3, ew - 6, eh - 6, color);
   }
 
-  // Blue-slate truck cab on right
+  // Detailed truck cab on right (roof visor, panoramic windshield + sky reflection, door handle & headlight)
   const cx0 = x + boxW;
-  px(ctx, cx0, y + 4, cabW, h - 8, OL);
-  px(ctx, cx0 + 1, y + 5, cabW - 2, h - 10, '#4c778a');
-  px(ctx, cx0 + 3, y + 7, Math.max(4, cabW - 5), 6, '#cfeaf2'); // windshield
-  px(ctx, x, y + h - 6, w, 3, '#2d3b42'); // dark bumper / chassis rail
+  hpx(ctx, cx0, y + 3.5, cabW, h - 7.5, OL);
+  hpx(ctx, cx0 + 1, y + 4.5, cabW - 2.5, h - 9.5, '#49798f');
+  hpx(ctx, cx0 + 1, y + 4.5, cabW - 3, 2, '#71a3ba'); // cab roof highlight
+  // Windshield with diagonal reflection
+  const ww = Math.max(5, cabW - 5.5);
+  hpx(ctx, cx0 + 2.5, y + 7, ww + 1, 7, OL);
+  hpx(ctx, cx0 + 3, y + 7.5, ww, 6, '#d4eff7');
+  hpx(ctx, cx0 + 4, y + 8, 2, 5, '#ffffff');
+  // Door seam + handle + warm headlight + chrome bumper
+  hpx(ctx, cx0 + 3, y + 15.5, 3, 1, '#dce8ed');
+  hpx(ctx, cx0 + cabW - 2.5, y + h - 10, 2, 2.5, '#ffe066');
+  hpx(ctx, x - 0.5, y + h - 6, w + 1.5, 2.5, '#26343b');
+  hpx(ctx, cx0 + cabW - 2, y + h - 5.5, 2.5, 1.5, '#cfd8dc');
 
-  // Wheels
-  for (const wx of [x + 6, x + w - 12]) {
-    px(ctx, wx, y + h - 7, 7, 7, OL);
-    px(ctx, wx + 2, y + h - 5, 3, 3, '#e8e0cf');
+  // Smooth round rubber wheels + alloy hubs
+  for (const wx of [x + 8.5, x + w - 8.5]) {
+    ctx.fillStyle = OL;
+    ctx.beginPath(); ctx.arc(wx, y + h - 3.5, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3b464d';
+    ctx.beginPath(); ctx.arc(wx, y + h - 3.5, 3.0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ece4d3';
+    ctx.beginPath(); ctx.arc(wx, y + h - 3.5, 1.5, 0, Math.PI * 2); ctx.fill();
   }
+
+  // Razor-sharp vector buyer nameplate below truck
   if (label) {
-    ctx.font = '700 9px "Chakra Petch", system-ui, sans-serif';
+    ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const tw = Math.min(w + 8, Math.ceil(ctx.measureText(label).width) + 6);
-    const lx = Math.round(x + w / 2 - tw / 2);
-    px(ctx, lx, y + h + 1, tw, 12, '#1c272e');
-    ctx.fillStyle = '#fff7e6';
-    ctx.fillText(label, x + w / 2, y + h + 10, w + 6);
+    const tw = Math.min(w + 10, Math.ceil(ctx.measureText(label).width) + 8);
+    const lx = x + w / 2 - tw / 2;
+    hpx(ctx, lx, y + h + 1.5, tw, 13, '#18232a');
+    hpx(ctx, lx, y + h + 1.5, tw, 2, color);
+    ctx.fillStyle = '#fff9eb';
+    ctx.fillText(label, x + w / 2, y + h + 11.2, w + 8);
   }
 }
 

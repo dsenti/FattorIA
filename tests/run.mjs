@@ -32,6 +32,7 @@ import {
   CROPS, FIELD_COSTS, MAX_FIELDS, BIRD_TYPES, UPGRADE_TRACKS, CONSULTING_EMAILS,
   SOIL_PROBE_SPECS, canUnlockAdditionalFields,
   bestDefenseForBird, fieldAutomationScore, seasonDurationSec, evaluateHarvestTree,
+  HARVEST_TREE_VARIANTS, getHarvestTreeVariant, pickNextHarvestVariantIdx,
   defaultFarm, sanitizeFarm,
 } from '../js/farm/data.js';
 import {
@@ -1382,9 +1383,48 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.ok(seasonDurationSec(manualFarm, 0) >= 115, `manual base season is longer (${seasonDurationSec(manualFarm, 0)}s >= 115s)`);
   assert.ok(seasonDurationSec(autoFarm, 0.24) < 60, `automated season speeds up (${seasonDurationSec(autoFarm, 0.24)}s < 60s)`);
   assert.ok(seasonDurationSec(autoFarm, 0.24) < seasonDurationSec(manualFarm, 0), 'automation + winter fit makes season much faster');
-  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => false }, el: { overlay: { hidden: true } } }), false, 'runs when no window is open');
-  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => true }, el: { overlay: { hidden: true } } }), true, 'pauses when shop/profile/settings/modal is open');
-  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => false }, el: { overlay: { hidden: false } } }), true, 'pauses when farm minigame/email/harvest overlay is open');
+  const mkFg = (sheetOpen, overlayHidden, turbo = false) => ({
+    turbo,
+    app: { overlayOpen: () => sheetOpen },
+    el: { overlay: { hidden: overlayHidden } },
+    isPopupOpen: FarmGame.prototype.isPopupOpen,
+  });
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, true, false)), 1.0, 'normal 1.0x speed when no popup is open');
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, true, true)), 1.85, 'turbo 1.85x speed when no popup is open');
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(true, true, false)), 0.5, 'half-speed 0.5x when shop/profile/settings/modal is open');
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, false, true)), 0.5, 'half-speed 0.5x when farm minigame/email/harvest popup is open');
+
+  // Non-linear wavy / contained-island soil patterns & multi-circle / multi-line precision
+  for (let comp = 1; comp <= 4; comp++) {
+    for (let sd = 1; sd <= 6; sd++) {
+      const st = makeSoilTruth(comp, sd);
+      let dryCells = 0;
+      for (let iy = 0; iy < 16; iy++) {
+        for (let ix = 0; ix < 16; ix++) {
+          if (st((ix + 0.5) / 16, (iy + 0.5) / 16)) dryCells++;
+        }
+      }
+      assert.ok(dryCells >= 16 && dryCells <= 215, `soil truth c=${comp} s=${sd} has realistic pocket size (${dryCells}/256)`);
+      // Verify no single vertical or horizontal straight line achieves <4% total error (never a trivial straight line!)
+      let bestSingleAxisErr = 1;
+      for (const cut of [0.25, 0.35, 0.45, 0.55, 0.65, 0.75]) {
+        for (const vert of [true, false]) {
+          for (const inv of [false, true]) {
+            const line = vert ? { type: 'line', x1: cut, y1: 0.1, x2: cut, y2: 0.9 } : { type: 'line', x1: 0.1, y1: cut, x2: 0.9, y2: cut };
+            const ev = evaluateSoilPlan(st, [line], inv, 0);
+            bestSingleAxisErr = Math.min(bestSingleAxisErr, (1 - ev.coverage) + ev.wasteFrac);
+          }
+        }
+      }
+      assert.ok(bestSingleAxisErr > 0.06, `soil truth c=${comp} s=${sd} must not be a trivial single straight line (err=${bestSingleAxisErr.toFixed(3)})`);
+    }
+  }
+  const twinIslandTruth = (u, v) => Math.hypot(u - 0.25, v - 0.28) <= 0.16 || Math.hypot(u - 0.74, v - 0.72) <= 0.16;
+  const twinCirclesEv = evaluateSoilPlan(twinIslandTruth, [
+    { type: 'circle', cx: 0.25, cy: 0.28, r: 0.17 },
+    { type: 'circle', cx: 0.74, cy: 0.72, r: 0.17 },
+  ], false, 1);
+  assert.ok(twinCirclesEv.coverage >= 0.95 && twinCirclesEv.wasteFrac < 0.05, '2 circles union cleanly to wrap twin contained islands');
 
   const cleanedFarm = sanitizeFarm({ unlocked: true, season: 4, fields: [{ owned: true, cropId: 'straw', unlockedCrops: ['wheat', 'straw'], upgrades: { seeder: 99 } }, { owned: true, cropId: 'bogus' }] });
   assert.equal(cleanedFarm.unlocked, true);
@@ -1400,7 +1440,7 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.ok(f0.nx < 0.5 && f1.nx > 0.5, 'Fields 1 and 2 straddle central farm lane nx=0.50');
   assert.ok(f2.ny > f0.ny && f3.ny > f1.ny, 'Fields 3 and 4 sit below Fields 1 and 2');
 
-  // 8. Harvest Decision Tree category & gate question icons + Neighbor Problem Dioramas render cleanly
+  // 8. Harvest Decision Tree variants (varying waiting trucks per harvest!), icons & Neighbor Dioramas
   const makeMockCtx = () => {
     let draws = 0;
     return {
@@ -1416,11 +1456,38 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
     };
   };
   for (const crop of CROPS) {
-    for (const out of crop.tree.outputs) {
-      const m = makeMockCtx();
-      drawHarvestCategoryIconPx(m, crop.id, out.id, 14, 14, 1);
-      assert.ok(m.count >= 4, `${crop.id}/${out.id}: category icon draws pixels`);
-    }
+    const variants = HARVEST_TREE_VARIANTS[crop.id];
+    assert.ok(Array.isArray(variants) && variants.length >= 4, `${crop.id}: at least 4 waiting-truck harvest variants`);
+    const vIdx1 = pickNextHarvestVariantIdx(crop.id, 1, 0, -1);
+    const vIdx2 = pickNextHarvestVariantIdx(crop.id, 2, 0, vIdx1);
+    assert.notEqual(vIdx1, vIdx2, `${crop.id}: consecutive seasons always present different waiting trucks`);
+
+    variants.forEach((rawV, vi) => {
+      const vt = getHarvestTreeVariant(crop, vi);
+      for (const out of vt.outputs) {
+        assert.ok(out.label && out.labelEn && out.rule && out.ruleEn, `${crop.id}/${rawV.id}/${out.id}: bilingual truck labels`);
+        const m = makeMockCtx();
+        drawHarvestCategoryIconPx(m, crop.id, out.id, 14, 14, 1);
+        assert.ok(m.count >= 4, `${crop.id}/${rawV.id}/${out.id}: truck category icon draws pixels`);
+      }
+      const solBoard = vt.gates.map((g) => g.sol);
+      const solEv = evaluateHarvestTree(vt, solBoard);
+      assert.equal(solEv.acc, 1, `${crop.id}/${rawV.id}: exact solution sorts 100% into waiting trucks`);
+      assert.equal(solEv.mult, 1.5);
+
+      // Every single wrong filter in any gate must score < 100%!
+      const qIds = vt.questions.map((q) => q.id);
+      for (let gi = 0; gi < vt.gates.length; gi++) {
+        for (const candQ of qIds) {
+          if (candQ === solBoard[gi]) continue;
+          const wrongBoard = solBoard.slice();
+          wrongBoard[gi] = candQ;
+          const wrongEv = evaluateHarvestTree(vt, wrongBoard);
+          assert.ok(wrongEv.acc < 1, `${crop.id}/${rawV.id} gate ${gi}=${candQ} must score < 100% (got ${wrongEv.acc})`);
+        }
+      }
+    });
+
     for (const q of crop.tree.questions) {
       const m = makeMockCtx();
       drawHarvestQuestionIconPx(m, q.id, 14, 14, 1);

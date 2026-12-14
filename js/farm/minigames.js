@@ -79,16 +79,17 @@ export function scoreWinterCurve(curve, splits) {
   return { ...mine, bestCap: best.cap, pass, perfect, verdict, coins, speedBonus };
 }
 
-export function openWinterAnalytics(overlay, { seasonNo, getProfile, onEarn, onDone }) {
+export function openWinterAnalytics(overlay, { seasonNo, getProfile, initialState = null, onProgress = null, onEarn, onDone }) {
   const curves = makeWinterCurves(seasonNo);
-  let idx = 0;
+  let idx = Number.isInteger(initialState?.idx) ? clamp(initialState.idx, 0, curves.length - 1) : 0;
   let splits = 0;
   let tested = null;
-  let totalCoins = 0;
-  let totalSpeed = 0;
+  let totalCoins = Number(initialState?.totalCoins) || 0;
+  let totalSpeed = Number(initialState?.totalSpeed) || 0;
   let raf = 0;
 
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+  const emitProgress = () => { onProgress?.({ seasonNo, idx, totalCoins, totalSpeed }); };
 
   const drawPlot = (cv, cur, ev) => {
     if (!cv) return;
@@ -133,6 +134,7 @@ export function openWinterAnalytics(overlay, { seasonNo, getProfile, onEarn, onD
   };
 
   const render = () => {
+    emitProgress();
     const cur = curves[idx];
     const ev = splits > 0 ? scoreWinterCurve(cur, splits) : null;
     const title = isEn() ? cur.titleEn : cur.title;
@@ -191,6 +193,7 @@ export function openWinterAnalytics(overlay, { seasonNo, getProfile, onEarn, onD
       totalCoins += tested.coins;
       totalSpeed += tested.speedBonus;
       onEarn(tested.coins);
+      emitProgress();
       render();
     });
 
@@ -548,40 +551,106 @@ export function clipLineToBox(x1, y1, x2, y2, w, h) {
 
 export function makeSoilTruth(complexity = 1, seed = 1) {
   const r = rng(seed * 7331 + 19);
-  if (complexity <= 1) {
+  const modesCount = complexity >= 2 ? 5 : 4;
+  const mode = Math.floor(r() * modesCount);
+  const ph1 = r() * Math.PI * 2;
+  const ph2 = r() * Math.PI * 2;
+
+  if (mode === 0) {
+    // Contained wobbling organic island surrounded by healthy soil on all sides
+    const cx = 0.28 + r() * 0.44;
+    const cy = 0.28 + r() * 0.44;
+    const rx = 0.22 + r() * 0.06;
+    const ry = 0.21 + r() * 0.06;
+    return (u, v) => {
+      const dx = (u - cx) / rx;
+      const dy = (v - cy) / ry;
+      const ang = Math.atan2(dy, dx);
+      const wobble = 1 + 0.17 * Math.sin(2 * ang + ph1) + 0.11 * Math.cos(3 * ang - ph2);
+      return Math.hypot(dx, dy) <= wobble;
+    };
+  }
+
+  if (mode === 1) {
+    // Deep wavy S-curve / C-bend front (never a single straight line!)
     const vertical = r() < 0.5;
-    const cut = 0.42 + r() * 0.18;
+    const cut = 0.43 + r() * 0.14;
+    const amp = 0.19 + Math.min(0.06, complexity * 0.015);
+    const freq = 1.45 + r() * 0.55;
     const flip = r() < 0.5;
     return (u, v) => {
-      const val = vertical ? u < cut : v < cut;
-      return flip ? !val : val;
+      const t = vertical ? v : u;
+      const coord = vertical ? u : v;
+      const wave = cut + amp * Math.sin(t * Math.PI * freq + ph1) + 0.08 * Math.cos(t * Math.PI * 2.5 + ph2);
+      const inside = coord < wave;
+      return flip ? !inside : inside;
     };
   }
-  if (complexity === 2) {
-    const a = (r() - 0.5) * 1.2;
-    const cut = 0.48 + (r() - 0.5) * 0.14;
-    const flip = r() < 0.5;
+
+  if (mode === 2) {
+    // Undulating curved corridor / valley band across the middle (healthy soil on BOTH sides!)
+    const vertical = r() < 0.5;
+    const slope = (r() - 0.5) * 0.85;
+    const center = 0.46 + (r() - 0.5) * 0.14;
+    const halfW = 0.16 + r() * 0.035;
     return (u, v) => {
-      const val = (v - 0.5) > a * (u - 0.5) + (cut - 0.5);
-      return flip ? !val : val;
+      const t = vertical ? v : u;
+      const coord = vertical ? u : v;
+      const spine = center + slope * (t - 0.5) + 0.12 * Math.sin(t * Math.PI * 1.8 + ph1);
+      return Math.abs(coord - spine) <= halfW;
     };
   }
-  const cx = 0.35 + r() * 0.3, cy = 0.35 + r() * 0.3, rad = 0.27;
-  return (u, v) => Math.hypot(u - cx, v - cy) <= rad;
+
+  if (mode === 3) {
+    // Twin contained islands / kidney pockets in two different regions of the plot
+    const sideFlip = r() < 0.5;
+    const c1x = sideFlip ? 0.28 + r() * 0.12 : 0.60 + r() * 0.12;
+    const c1y = 0.27 + r() * 0.16;
+    const c2x = sideFlip ? 0.60 + r() * 0.14 : 0.26 + r() * 0.14;
+    const c2y = 0.58 + r() * 0.16;
+    const r1 = 0.18 + r() * 0.035;
+    const r2 = 0.16 + r() * 0.035;
+    return (u, v) => {
+      const a1 = Math.atan2(v - c1y, u - c1x);
+      const a2 = Math.atan2(v - c2y, u - c2x);
+      const d1 = Math.hypot(u - c1x, v - c1y) <= r1 * (1 + 0.13 * Math.sin(2 * a1 + ph1));
+      const d2 = Math.hypot(u - c2x, v - c2y) <= r2 * (1 + 0.13 * Math.cos(2 * a2 + ph2));
+      return d1 || d2;
+    };
+  }
+
+  // mode 4 (complexity >= 2): Healthy moist/fertile oasis in the middle surrounded by a curved dry/hungry ring!
+  const cx = 0.38 + r() * 0.24;
+  const cy = 0.38 + r() * 0.24;
+  const innerR = 0.25 + r() * 0.04;
+  const cutAngle = ph1;
+  return (u, v) => {
+    const dx = u - cx, dy = v - cy;
+    const ang = Math.atan2(dy, dx);
+    const dist = Math.hypot(dx, dy);
+    const oasis = dist <= innerR * (1 + 0.12 * Math.sin(3 * ang + ph2));
+    // Leave one small side open so it forms a realistic horseshoe/ring around the oasis
+    const openGap = Math.cos(ang - cutAngle) > 0.78 && dist > innerR * 0.85;
+    return !oasis && !openGap && u > 0.05 && u < 0.95 && v > 0.05 && v < 0.95;
+  };
 }
 
 export function evaluateSoilPlan(truth, shapes, invert, sysLv) {
+  const lines = shapes.filter((sh) => sh.type !== 'circle');
+  const circles = shapes.filter((sh) => sh.type === 'circle');
+
   const inRegion = (u, v) => {
     if (!shapes.length) return invert;
-    let side = true;
-    for (const sh of shapes) {
-      if (sh.type === 'circle') {
-        side = side && (Math.hypot(u - sh.cx, v - sh.cy) <= sh.r);
-      } else {
-        const cross = (sh.x2 - sh.x1) * (v - sh.y1) - (sh.y2 - sh.y1) * (u - sh.x1);
-        side = side && (cross >= 0);
-      }
-    }
+    const inLines = lines.every((sh) => {
+      const cross = (sh.x2 - sh.x1) * (v - sh.y1) - (sh.y2 - sh.y1) * (u - sh.x1);
+      return cross >= 0;
+    });
+    const inCircles = circles.some((sh) => Math.hypot(u - sh.cx, v - sh.cy) <= sh.r);
+    const side = lines.length && circles.length
+      ? (inLines && inCircles)
+      : lines.length
+        ? inLines
+        : inCircles;
     return invert ? !side : side;
   };
 
@@ -618,8 +687,9 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   const maxSamples = spec.count;
   const revealRad = spec.radius;
   const readMs = spec.readMs; // ~2800ms at Lv 0 -> ~1000ms at Lv 1 -> ~140ms (nearly instant!) at Lv 2
-  const maxLines = sysLv >= 1 ? 2 : 1;
-  const allowCircle = sysLv >= 1;
+  const maxLines = sysLv >= 1 ? 3 : 1;
+  const maxCircles = sysLv >= 1 ? 2 : 0;
+  const allowCircle = maxCircles > 0;
 
   const samples = []; // { u, v, placedAt, readMs }
   const shapes = [];  // { type:'line', x1,y1,x2,y2 } | { type:'circle', cx,cy,r }
@@ -636,16 +706,40 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   const makeLiveShape = (d) => {
     if (!d || Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 0.02) return null;
     if (d.type === 'circle') {
-      return { type: 'circle', cx: d.x1, cy: d.y1, r: clamp(Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0.07, 0.48) };
+      return { type: 'circle', cx: d.x1, cy: d.y1, r: clamp(Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0.06, 0.48) };
     }
     return { type: 'line', x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 };
+  };
+
+  // Orient the first line using ONLY already-completed sensor readings (never peeking at unprobed soil!)
+  const pickInvertFromReadSensors = (candShapes, now = performance.now()) => {
+    const readSensors = samples.filter((s) => now - s.placedAt >= s.readMs);
+    if (!readSensors.length) return invert;
+    const scoreInv = (invFlag) => {
+      const ev = evaluateSoilPlan(truth, candShapes, invFlag, sysLv);
+      let sc = 0;
+      for (const s of readSensors) {
+        const needs = truth(s.u, s.v);
+        const hit = ev.inRegion(s.u, s.v);
+        if (hit) sc += needs ? 1.2 : -1.0;
+      }
+      return sc;
+    };
+    const scFalse = scoreInv(false);
+    const scTrue = scoreInv(true);
+    if (scFalse === scTrue) return invert;
+    return scTrue > scFalse;
   };
 
   const getActiveShapes = () => {
     const dragShape = makeLiveShape(liveDrag);
     if (!dragShape) return shapes;
     if (dragShape.type === 'circle') {
-      return [...shapes.filter((s) => s.type !== 'circle'), dragShape];
+      const circles = shapes.filter((s) => s.type === 'circle');
+      const base = circles.length >= maxCircles
+        ? shapes.filter((s, idx) => idx !== shapes.findIndex((x) => x.type === 'circle'))
+        : shapes;
+      return [...base, dragShape];
     }
     if (maxLines === 1) {
       return [...shapes.filter((s) => s.type !== 'line'), dragShape];
@@ -702,9 +796,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     if (activeShapes.length > 0) {
       let previewInv = invert;
       if (liveDrag && shapes.length === 0 && activeShapes.length === 1 && activeShapes[0].type === 'line') {
-        const evA = evaluateSoilPlan(truth, activeShapes, false, sysLv);
-        const evB = evaluateSoilPlan(truth, activeShapes, true, sysLv);
-        previewInv = evB.coverage - evB.wasteFrac > evA.coverage - evA.wasteFrac;
+        previewInv = pickInvertFromReadSensors(activeShapes, now);
       }
       const ev = evaluateSoilPlan(truth, activeShapes, previewInv, sysLv);
       const step = 8;
@@ -758,6 +850,16 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     if (sampleBtn) {
       sampleBtn.textContent = `${tr('Sensore', 'Sensor')} (${samples.length}/${maxSamples})`;
     }
+    const lineBtn = overlay.querySelector('[data-stool="line"]');
+    if (lineBtn) {
+      const lc = shapes.filter((s) => s.type === 'line').length;
+      lineBtn.textContent = `${tr('Linea', 'Line')} (${lc}/${maxLines})`;
+    }
+    const circBtn = overlay.querySelector('[data-stool="circle"]');
+    if (circBtn) {
+      const cc = shapes.filter((s) => s.type === 'circle').length;
+      circBtn.textContent = `${tr('Cerchio', 'Circle')} (${cc}/${maxCircles})`;
+    }
     overlay.querySelectorAll('[data-stool]').forEach((b) => {
       b.classList.toggle('on', b.dataset.stool === tool);
       b.disabled = !!applied;
@@ -779,25 +881,31 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
       const activeShapes = getActiveShapes();
       if (applied) {
         noteEl.hidden = false;
-        const tooMuch = applied.wasteFrac > 0.08;
-        noteEl.className = `fm-note ${applied.coverage >= 0.7 && !tooMuch ? 'ok' : 'warn'}`;
+        const tooMuch = applied.wasteFrac > 0.10;
+        noteEl.className = `fm-note ${applied.coverage >= 0.68 && !tooMuch ? 'ok' : 'warn'}`;
+        const overHint = sysLv === 0
+          ? tr('Potenzia per Cerchi e 3 Linee!', 'Upgrade to Circles & Multi-Lines!')
+          : tr('Pianta più sensori o passa all\'IA autonoma!', 'Place more sensors or upgrade to Auto AI!');
         const overTxt = tooMuch
           ? `<br><b>${isWater
-            ? tr(`Troppa acqua sulle zone già umide (${Math.round(applied.wasteFrac * 100)}% eccesso): alcune piante sono fradice e daranno meno raccolto!`, `Too much water on moist soil (${Math.round(applied.wasteFrac * 100)}% excess): waterlogged plants feel sick and give less harvest!`)
-            : tr(`Troppo concime sulle zone già ricche (${Math.round(applied.wasteFrac * 100)}% eccesso): alcune piante sono stressate e daranno meno raccolto!`, `Too much fertilizer on rich soil (${Math.round(applied.wasteFrac * 100)}% excess): stressed plants feel sick and give less harvest!`)}</b>`
+            ? `${tr(`Troppa acqua sul suolo già umido (${Math.round(applied.wasteFrac * 100)}% eccesso): piante fradice (-raccolto)!`, `Too much water on moist soil (${Math.round(applied.wasteFrac * 100)}% excess): soggy plants (-harvest)!`)} ${overHint}`
+            : `${tr(`Troppo concime sul suolo già ricco (${Math.round(applied.wasteFrac * 100)}% eccesso): piante stressate (-raccolto)!`, `Too much fertilizer on rich soil (${Math.round(applied.wasteFrac * 100)}% excess): stressed plants (-harvest)!`)} ${overHint}`}</b>`
           : '';
         noteEl.innerHTML = `<b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo:', 'Cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}${overTxt}`;
       } else if (activeShapes.length > 0) {
         const previewEv = evaluateSoilPlan(truth, activeShapes, invert, sysLv);
         noteEl.hidden = false;
         noteEl.className = 'fm-note';
-        noteEl.innerHTML = `${tr('Costo stimato:', 'Estimated cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)} · ${tr('Attenzione: non bagnare/concimare le zone già sane!', 'Careful: avoid over-treating healthy soil!')}`;
+        const upgTip = sysLv === 0
+          ? tr('1 sola linea bagna anche zone sane sulle isole/curve: potenzia per Cerchi e 3 Linee!', '1 straight line oversprays islands & curves — upgrade for Circles & 3 Lines!')
+          : tr('Combina fino a 3 linee o 2 cerchi per isolare isole e curve!', 'Combine up to 3 lines or 2 circles to wrap islands & curves!');
+        noteEl.innerHTML = `${tr('Costo stimato:', 'Est. cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)} · ${upgTip}`;
       } else {
         const pending = samples.some((s) => performance.now() - s.placedAt < s.readMs);
         if (pending && probeLv === 0) {
           noteEl.hidden = false;
           noteEl.className = 'fm-note';
-          noteEl.innerHTML = tr('Sensore in lettura (~2.8s)... Potenzia "Sensori del suolo" nel negozio per letture istantanee!', 'Sensor measuring (~2.8s)... Upgrade "Soil Sensors" in the shop for instant readings!');
+          noteEl.innerHTML = tr('Sensore in lettura (~2.8s)... Potenzia "Sensori del suolo" per mappare isole e curve all\'istante!', 'Sensor measuring (~2.8s)... Upgrade "Soil Sensors" to map islands & curves fast!');
         } else {
           noteEl.hidden = true;
         }
@@ -824,13 +932,13 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         '</div>' +
       '</div>' +
       `<div class="fm-hint">${isWater
-        ? tr(`1. Tocca per piantare sensori nel suolo (${speedHint}; ocra = secco, scuro = umido). 2. Trascina una linea per irrigare solo la zona secca!`, `1. Tap to plant soil sensors (${speedHint}; tan = dry, dark = moist). 2. Drag a line to water only the dry zone!`)
-        : tr(`1. Tocca per piantare sensori dei nutrienti (${speedHint}; giallo = carente, verde = ricco). 2. Trascina un confine per concimare con precisione!`, `1. Tap to plant nutrient sensors (${speedHint}; yellow = hungry, green = rich). 2. Drag a boundary to fertilize precisely!`)}</div>` +
+        ? tr(`1. Pianta sensori (${speedHint}; ocra = secco, scuro = umido) per scovare isole o onde secche. 2. Delimita la zona senza allagare il suolo sano!`, `1. Plant sensors (${speedHint}; tan = dry, dark = moist) to map wavy zones or dry islands. 2. Enclose the dry area without flooding healthy soil!`)
+        : tr(`1. Pianta sensori (${speedHint}; giallo = carente, verde = ricco) per scovare isole o fasce povere. 2. Concima con precisione!`, `1. Plant sensors (${speedHint}; yellow = hungry, green = rich) to map wavy bands or islands. 2. Fertilize with precision!`)}</div>` +
       '<div class="rl-pills" style="margin-bottom:4px">' +
         `<button class="btn rl-pill on" data-stool="sample">${tr('Sensore', 'Sensor')} (0/${maxSamples})</button>` +
-        `<button class="btn rl-pill" data-stool="line">${tr('Linea', 'Line')} (${maxLines})</button>` +
-        (allowCircle ? `<button class="btn rl-pill" data-stool="circle">${tr('Cerchio', 'Circle')}</button>` : '') +
-        `<button class="btn rl-pill" id="sm-flip" disabled>${tr('Inverti zona', 'Flip side')}</button>` +
+        `<button class="btn rl-pill" data-stool="line">${tr('Linea', 'Line')} (0/${maxLines})</button>` +
+        (allowCircle ? `<button class="btn rl-pill" data-stool="circle">${tr('Cerchio', 'Circle')} (0/${maxCircles})</button>` : '') +
+        `<button class="btn rl-pill" id="sm-flip" disabled>${tr('Inverti', 'Flip side')}</button>` +
         `<button class="btn rl-pill" id="sm-clear" disabled>${tr('Reset', 'Reset')}</button>` +
       '</div>' +
       '<canvas class="fm-plot-can" id="sm-can" width="280" height="175"></canvas>' +
@@ -858,12 +966,12 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
       if (samples.length < maxSamples) {
         samples.push({ u: p.u, v: p.v, placedAt: performance.now(), readMs });
         if (samples.length >= maxSamples) {
-          tool = allowCircle && crop.soilComplexity >= 3 ? 'circle' : 'line';
+          tool = allowCircle ? 'circle' : 'line';
         }
         syncUI();
         drawSoil();
       } else {
-        tool = allowCircle && crop.soilComplexity >= 3 ? 'circle' : 'line';
+        tool = allowCircle ? 'circle' : 'line';
         syncUI();
       }
       return;
@@ -888,8 +996,11 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     liveDrag = null;
     if (sh) {
       if (sh.type === 'circle') {
-        const existing = shapes.findIndex((s) => s.type === 'circle');
-        if (existing >= 0) shapes.splice(existing, 1);
+        const circleCount = shapes.filter((s) => s.type === 'circle').length;
+        if (circleCount >= maxCircles) {
+          const firstCirc = shapes.findIndex((s) => s.type === 'circle');
+          if (firstCirc >= 0) shapes.splice(firstCirc, 1);
+        }
         shapes.push(sh);
       } else {
         const lineCount = shapes.filter((s) => s.type === 'line').length;
@@ -899,9 +1010,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         }
         shapes.push(sh);
         if (shapes.length === 1) {
-          const evA = evaluateSoilPlan(truth, shapes, false, sysLv);
-          const evB = evaluateSoilPlan(truth, shapes, true, sysLv);
-          invert = evB.coverage - evB.wasteFrac > evA.coverage - evA.wasteFrac;
+          invert = pickInvertFromReadSensors(shapes);
         }
       }
     }
@@ -1022,11 +1131,11 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
   return stop;
 }
 
-// ================================================================== 6. VISUAL LO SMISTAMENTO-STYLE PER-FIELD HARVEST DECISION TREE
-// Computes gate coordinates, flared colored chute funnel heights & truck slots for 1..4-gate crop trees on a 328x268 canvas.
+// ================================================================== 6. HD VISUAL LO SMISTAMENTO-STYLE PER-FIELD HARVEST DECISION TREE
+// Computes gate coordinates, flared colored chute funnel heights & truck slots for 1..4-gate trees on a 360x286 logical HD canvas.
 // Matches Lo smistamento convention: NO (✗) branches LEFT, YES (✓) branches RIGHT!
-function computeVisualTreeLayout(crop, W = 328, H = 268) {
-  const tree = crop.tree;
+function computeVisualTreeLayout(treeOrCrop, W = 360, H = 286) {
+  const tree = treeOrCrop?.tree || treeOrCrop;
   const outs = tree.outputs;
   const nOut = outs.length;
   const nGates = tree.gates.length;
@@ -1036,46 +1145,47 @@ function computeVisualTreeLayout(crop, W = 328, H = 268) {
   const orderedOuts = outs.slice().reverse();
   const leafX = {};
   const funnelYByLeaf = {};
-  const baseFunnelY = nGates === 1 ? 152 : nGates === 2 ? 182 : nGates === 3 ? 182 : 190;
+  const baseFunnelY = nGates === 1 ? 162 : nGates === 2 ? 192 : nGates === 3 ? 192 : 200;
 
   const trucks = orderedOuts.map((o, i) => {
     const cx = Math.round(padX + slotW * (i + 0.5));
     leafX[o.id] = cx;
-    const fy = (nGates === 2 && i === 0) ? 148 : baseFunnelY;
+    const fy = (nGates === 2 && i === 0) ? 156 : baseFunnelY;
     funnelYByLeaf[o.id] = fy;
-    const tw = Math.round(Math.min(76, slotW - 4));
-    return { ...o, cx, funnelY: fy, x: Math.round(cx - tw / 2), y: H - 44, w: tw, h: 28 };
+    const tw = Math.round(Math.min(84, slotW - 5));
+    return { ...o, cx, funnelY: fy, x: Math.round(cx - tw / 2), y: H - 48, w: tw, h: 31 };
   });
 
   let gateCoords = [];
   if (nGates === 1) {
-    gateCoords = [{ x: Math.round(W / 2), y: 108 }];
+    gateCoords = [{ x: Math.round(W / 2), y: 114 }];
   } else if (nGates === 2) {
     gateCoords = [
-      { x: 130, y: 98 },
-      { x: 212, y: 146 },
+      { x: 142, y: 102 },
+      { x: 234, y: 152 },
     ];
   } else if (nGates === 3) {
     gateCoords = [
-      { x: Math.round(W / 2), y: 94 },
-      { x: 242, y: 143 }, // gate 1 (YES from 0)
-      { x: 86, y: 143 },  // gate 2 (NO from 0)
+      { x: Math.round(W / 2), y: 98 },
+      { x: 266, y: 150 }, // gate 1 (YES from 0)
+      { x: 94, y: 150 },  // gate 2 (NO from 0)
     ];
   } else {
     // 4 gates (Alpine Saffron: 0 -> NO:compost, YES:1; 1 -> NO:3, YES:2)
     gateCoords = [
-      { x: 114, y: 88 },
-      { x: 196, y: 124 },
-      { x: 250, y: 160 },
-      { x: 144, y: 160 },
+      { x: 124, y: 92 },
+      { x: 214, y: 130 },
+      { x: 274, y: 168 },
+      { x: 158, y: 168 },
     ];
   }
-  const gateSize = nGates >= 4 ? 30 : 34;
+  const gateSize = nGates >= 4 ? 32 : 36;
   return { trucks, leafX, funnelYByLeaf, gateCoords, gateSize };
 }
 
-function traceHarvestItem(crop, board, item) {
-  const gates = crop.tree.gates;
+function traceHarvestItem(treeOrCrop, board, item) {
+  const tree = treeOrCrop?.tree || treeOrCrop;
+  const gates = tree.gates;
   const path = [{ kind: 'gate', idx: 0 }];
   let cur = 0;
   for (let step = 0; step < 8; step++) {
@@ -1100,7 +1210,11 @@ export function openHarvestModal(overlay, opts) {
   const onDone = opts.onFinishFieldHarvest || opts.onFinishHarvest;
   const onClose = opts.onClose || (() => {});
 
-  const tree = rep.crop.tree;
+  const tree = rep.tree || rep.crop.tree;
+  const LOG_W = 360;
+  const LOG_H = 286;
+  const dpr = Math.max(2, Math.min(3, Math.ceil((typeof window !== 'undefined' && window.devicePixelRatio) || 2)));
+
   if (rep.autoSorted) {
     rep.board = tree.gates.map((g) => g.sol);
     rep.testedEv = { ready: true, acc: 1, mult: 1.5, right: tree.batch.length, total: tree.batch.length };
@@ -1119,120 +1233,151 @@ export function openHarvestModal(overlay, opts) {
   const drawTreeCanvas = () => {
     const cv = overlay.querySelector('#hm-tree-can');
     if (!cv) return;
+    if (cv.width !== LOG_W * dpr || cv.height !== LOG_H * dpr) {
+      cv.width = LOG_W * dpr;
+      cv.height = LOG_H * dpr;
+    }
     const ctx = cv.getContext('2d');
-    const W = cv.width, H = cv.height;
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const W = LOG_W, H = LOG_H;
 
-    // 1. Lo smistamento Sorting Barn cream wood-plank wall + little paned windows & asphalt road
-    ctx.fillStyle = '#efe5d2';
+    // 1. HD Sorting Barn timber wall, vertical studs, warm sconce glow, framed multi-pane windows & asphalt loading bay
+    ctx.fillStyle = '#f1e7d4';
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#e2d5be';
-    for (let y = 18; y < H - 30; y += 18) ctx.fillRect(0, y, W, 1);
-    // Asphalt road strip along bottom for trucks
-    ctx.fillStyle = '#475259';
-    ctx.fillRect(0, H - 27, W, 27);
-    ctx.fillStyle = '#22313a';
-    ctx.fillRect(0, H - 28, W, 2);
-    ctx.fillStyle = 'rgba(232, 224, 207, 0.55)';
-    for (let rx = 8; rx < W; rx += 22) ctx.fillRect(rx, H - 19, 10, 2);
+    ctx.fillStyle = '#e5d8c0';
+    for (let y = 16; y < H - 32; y += 16) ctx.fillRect(0, y, W, 1);
+    ctx.fillStyle = 'rgba(176, 146, 104, 0.14)';
+    for (const sx of [54, 180, 306]) ctx.fillRect(sx, 0, 3, H - 32);
 
-    // Little sorting-barn windows flanking the tree
-    for (const wx of [10, W - 28]) {
-      ctx.fillStyle = '#9e7852'; ctx.fillRect(wx - 1, 76, 19, 21);
-      ctx.fillStyle = '#cfeaf2'; ctx.fillRect(wx + 1, 78, 15, 17);
-      ctx.fillStyle = '#9e7852';
-      ctx.fillRect(wx + 8, 78, 1, 17);
-      ctx.fillRect(wx + 1, 86, 15, 1);
+    // Asphalt road strip + stone curb along bottom for waiting buyer trucks
+    ctx.fillStyle = '#434f57';
+    ctx.fillRect(0, H - 31, W, 31);
+    ctx.fillStyle = '#6c7982';
+    ctx.fillRect(0, H - 33, W, 2.5);
+    ctx.fillStyle = '#22313a';
+    ctx.fillRect(0, H - 31, W, 1.5);
+    ctx.fillStyle = 'rgba(238, 230, 212, 0.55)';
+    for (let rx = 8; rx < W; rx += 22) ctx.fillRect(rx, H - 21, 11, 2);
+
+    // Framed multi-pane sorting-barn windows flanking the tree
+    for (const wx of [10, W - 30]) {
+      ctx.fillStyle = '#7d5c3c'; ctx.fillRect(wx - 1.5, 78, 23, 25);
+      ctx.fillStyle = '#a8815a'; ctx.fillRect(wx, 79.5, 20, 22);
+      ctx.fillStyle = '#d3eef7'; ctx.fillRect(wx + 1.5, 81, 17, 19);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath(); ctx.moveTo(wx + 2, 82); ctx.lineTo(wx + 9, 82); ctx.lineTo(wx + 3, 94); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#8b6643';
+      ctx.fillRect(wx + 9.5, 81, 1.2, 19);
+      ctx.fillRect(wx + 1.5, 90, 17, 1.2);
+      ctx.fillRect(wx - 2.5, 102, 25, 2.5);
     }
 
-    const lay = computeVisualTreeLayout(rep.crop, W, H);
+    const lay = computeVisualTreeLayout(tree, W, H);
     const outById = Object.fromEntries(tree.outputs.map((o) => [o.id, o]));
     const halfG = Math.round(lay.gateSize / 2);
     gateHitBoxes = [];
     itemHitBoxes = [];
 
-    // 2. Top Hopper Tray + Crop-Specific Harvested Items & White Rounded Category-Icon Pills!
-    const hx = 12, hy = 5, hw = W - 24, hh = 52;
+    // 2. HD Top Hopper Tray + Crop-Specific Harvested Items & White Rounded Target-Truck Emblem Pills
+    const hx = 12, hy = 5, hw = W - 24, hh = 56;
     const g0 = lay.gateCoords[0];
-    ctx.fillStyle = '#d9c098';
-    ctx.strokeStyle = '#7d6547';
+    ctx.fillStyle = '#d8be94';
+    ctx.strokeStyle = '#6f583c';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(hx + 20, hy + hh);
-    ctx.lineTo(hx + hw - 20, hy + hh);
-    ctx.lineTo(g0.x + 8, g0.y - halfG - 6);
-    ctx.lineTo(g0.x - 8, g0.y - halfG - 6);
+    ctx.moveTo(hx + 22, hy + hh);
+    ctx.lineTo(hx + hw - 22, hy + hh);
+    ctx.lineTo(g0.x + 9, g0.y - halfG - 6);
+    ctx.lineTo(g0.x - 9, g0.y - halfG - 6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Vertical neck into Gate 0
-    ctx.fillStyle = '#c8aa7e';
-    ctx.fillRect(g0.x - 6, g0.y - halfG - 7, 12, 8);
-    ctx.strokeStyle = '#22313a';
-    ctx.strokeRect(g0.x - 6, g0.y - halfG - 7, 12, 8);
 
-    // Rounded cream hopper box
+    // Vertical feed collar into Gate 0
+    ctx.fillStyle = '#c5a678';
+    ctx.fillRect(g0.x - 6.5, g0.y - halfG - 7, 13, 8);
+    ctx.strokeStyle = '#22313a';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(g0.x - 6.5, g0.y - halfG - 7, 13, 8);
+
+    // Hopper inspection box with subtle inner shadow & corner rivets
+    ctx.fillStyle = 'rgba(34, 49, 58, 0.10)';
+    ctx.fillRect(hx + 2, hy + 2, hw, hh);
     ctx.fillStyle = '#fbf7ef';
-    ctx.strokeStyle = '#7d6547';
+    ctx.strokeStyle = '#6f583c';
     ctx.lineWidth = 2;
     ctx.fillRect(hx, hy, hw, hh);
     ctx.strokeRect(hx, hy, hw, hh);
+    ctx.fillStyle = '#efe5d2';
+    ctx.fillRect(hx + 1, hy + 1, hw - 2, 3);
+    for (const [rx, ry] of [[hx + 4, hy + 4], [hx + hw - 4, hy + 4], [hx + 4, hy + hh - 4], [hx + hw - 4, hy + hh - 4]]) {
+      ctx.fillStyle = '#8c6d48';
+      ctx.beginPath(); ctx.arc(rx, ry, 1.5, 0, Math.PI * 2); ctx.fill();
+    }
 
     const nItems = tree.batch.length;
-    const cellW = (hw - 10) / nItems;
+    const cellW = (hw - 12) / nItems;
     tree.batch.forEach((it, idx) => {
-      const ix = Math.round(hx + 5 + cellW * (idx + 0.5));
-      const iy = hy + 16;
+      const ix = hx + 6 + cellW * (idx + 0.5);
+      const iy = hy + 18;
       if (inspectedIdx === idx) {
         ctx.fillStyle = '#fff0b3';
-        ctx.fillRect(ix - cellW * 0.45, hy + 2, cellW * 0.9, hh - 4);
+        ctx.fillRect(ix - cellW * 0.46, hy + 2, cellW * 0.92, hh - 4);
+        ctx.strokeStyle = '#d99116';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(ix - cellW * 0.46, hy + 2, cellW * 0.92, hh - 4);
       }
-      drawCropHarvestItemPx(ctx, rep.crop.id, it, ix, iy, 1.1);
+      drawCropHarvestItemPx(ctx, rep.crop.id, it, ix, iy, 1.2);
 
-      // Lo smistamento white rounded label pill containing the category icon!
+      // Crisp white rounded emblem pill showing which waiting truck this item belongs to!
       const out = outById[it.target];
-      const pw = 22, ph = 16;
-      const px0 = ix - Math.round(pw / 2), py0 = hy + 32;
-      ctx.fillStyle = '#5a656d';
+      const pw = 24, ph = 17;
+      const px0 = ix - pw / 2, py0 = hy + 35;
+      ctx.fillStyle = '#3b4850';
       ctx.fillRect(px0 - 1, py0 - 1, pw + 2, ph + 2);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(px0, py0, pw, ph);
       if (out) {
         ctx.fillStyle = out.color;
-        ctx.fillRect(px0, py0 + ph - 2, pw, 2);
+        ctx.fillRect(px0, py0 + ph - 2.5, pw, 2.5);
       }
-      drawHarvestCategoryIconPx(ctx, rep.crop.id, it.target, ix, py0 + 8, 1);
+      drawHarvestCategoryIconPx(ctx, rep.crop.id, it.target, ix, py0 + 8, 1.02);
       itemHitBoxes.push({ x: ix - cellW / 2, y: hy, w: cellW, h: hh, idx });
     });
 
-    // 3A. Grey Diagonal Branch Pipes from Gates (NO ✗ -> Left, YES ✓ -> Right)
+    // 3A. HD Metallic Diagonal Branch Pipes from Gates (NO ✗ -> Left, YES ✓ -> Right)
     const drawGreyBranch = (x1, y1, x2, y2, isYes) => {
-      ctx.strokeStyle = '#22313a';
-      ctx.lineWidth = 6.2;
       ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-
-      ctx.strokeStyle = '#b7c4c8';
-      ctx.lineWidth = 3.4;
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-
-      // Circular white badge with red ✗ (NO left) or green ✓ (YES right)
-      const mx = Math.round(x1 + (x2 - x1) * 0.47);
-      const my = Math.round(y1 + (y2 - y1) * 0.47);
-      ctx.fillStyle = '#fbf7ef';
       ctx.strokeStyle = '#22313a';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(mx, my, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = isYes ? '#2f8f46' : '#c93429';
-      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.lineWidth = 7.0;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      ctx.strokeStyle = '#aebdc2';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(x1 - 0.6, y1 - 0.6); ctx.lineTo(x2 - 0.6, y2 - 0.6); ctx.stroke();
+
+      // Crisp high-DPI circular badge with red ✗ (NO left) or green ✓ (YES right)
+      const mx = x1 + (x2 - x1) * 0.47;
+      const my = y1 + (y2 - y1) * 0.47;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#22313a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(mx, my, 7.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isYes ? '#248a3d' : '#c92a2a';
+      ctx.font = '800 9.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(isYes ? '✓' : '✗', mx, my + 3);
+      ctx.fillText(isYes ? '✓' : '✗', mx, my + 3.3);
     };
 
     tree.gates.forEach((g, gi) => {
       const gp = lay.gateCoords[gi];
       for (const [isYes, br] of [[false, g.no], [true, g.yes]]) {
-        const startX = gp.x + (isYes ? 9 : -9);
+        const startX = gp.x + (isYes ? 10 : -10);
         const startY = gp.y + halfG - 1;
         if (br.leaf) {
           const tx = lay.leafX[br.leaf];
@@ -1245,38 +1390,38 @@ export function openHarvestModal(overlay, opts) {
       }
     });
 
-    // 3B. Flared Colored Chute Funnels & Vertical Colored Pipes above each Truck (exact 43_sort_house_harvest.png look!)
+    // 3B. Flared Colored Chute Funnels & Vertical Buyer-Colored Pipes above each Waiting Truck
     for (const trk of lay.trucks) {
       const cx = trk.cx;
       const topY = trk.funnelY;
       const botY = trk.y - 5;
-      // Vertical colored chute tube
+      // Vertical colored chute tube + specular highlight + collar ring
       ctx.fillStyle = '#22313a';
-      ctx.fillRect(cx - 5, topY + 6, 10, Math.max(8, botY - topY - 6));
-      ctx.beginPath(); ctx.arc(cx, botY, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(cx - 5.5, topY + 6.5, 11, Math.max(8, botY - topY - 6.5));
+      ctx.beginPath(); ctx.arc(cx, botY, 5.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = trk.color;
-      ctx.fillRect(cx - 3, topY + 6, 6, Math.max(8, botY - topY - 6));
-      ctx.beginPath(); ctx.arc(cx, botY, 3.3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.32)';
-      ctx.fillRect(cx - 2, topY + 7, 2, Math.max(6, botY - topY - 8));
+      ctx.fillRect(cx - 3.6, topY + 6.5, 7.2, Math.max(8, botY - topY - 6.5));
+      ctx.beginPath(); ctx.arc(cx, botY, 3.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.36)';
+      ctx.fillRect(cx - 2.3, topY + 7.5, 2, Math.max(6, botY - topY - 8.5));
 
-      // Flared colored trapezoid funnel mouth at topY!
+      // Flared colored trapezoid funnel mouth at topY
       ctx.fillStyle = trk.color;
       ctx.strokeStyle = '#22313a';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.7;
       ctx.beginPath();
-      ctx.moveTo(cx - 9, topY);
-      ctx.lineTo(cx + 9, topY);
-      ctx.lineTo(cx + 5, topY + 7);
-      ctx.lineTo(cx - 5, topY + 7);
+      ctx.moveTo(cx - 10, topY);
+      ctx.lineTo(cx + 10, topY);
+      ctx.lineTo(cx + 5.5, topY + 7.5);
+      ctx.lineTo(cx - 5.5, topY + 7.5);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(cx - 7, topY + 1, 14, 1.5);
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      ctx.fillRect(cx - 8, topY + 1, 16, 1.5);
     }
 
-    // 4. Square Rounded Golden Gate Nodes ('?' when empty, or Pixel-Art Question Icon when assigned!)
+    // 4. HD Beveled Gate Nodes ('?' when empty, or HD Question Icon when assigned!)
     tree.gates.forEach((g, gi) => {
       const gp = lay.gateCoords[gi];
       const qid = rep.board[gi];
@@ -1285,43 +1430,47 @@ export function openHarvestModal(overlay, opts) {
       const gs = lay.gateSize;
       const gx = Math.round(gp.x - gs / 2), gy = Math.round(gp.y - gs / 2);
 
-      // Rounded-corner pixel frame for gate box
+      // Soft drop shadow
+      ctx.fillStyle = 'rgba(20, 32, 40, 0.22)';
+      ctx.fillRect(gx - 1, gy + 2, gs + 2, gs + 2);
+
+      // Rounded-corner dark frame + beveled interior
       ctx.fillStyle = '#22313a';
       ctx.fillRect(gx - 2, gy - 1, gs + 4, gs + 2);
       ctx.fillRect(gx - 1, gy - 2, gs + 2, gs + 4);
       ctx.fillStyle = isPick ? '#ffd43b' : qObj ? '#ffffff' : '#fce29c';
       ctx.fillRect(gx, gy, gs, gs);
       if (qObj && !isPick) {
-        ctx.strokeStyle = '#e8c167';
+        ctx.strokeStyle = '#e5bc5c';
         ctx.lineWidth = 2;
         ctx.strokeRect(gx + 1, gy + 1, gs - 2, gs - 2);
       } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
         ctx.fillRect(gx, gy, gs, 3);
       }
 
       if (qObj) {
-        drawHarvestQuestionIconPx(ctx, qObj.id, gp.x, gp.y, lay.gateSize >= 34 ? 1.35 : 1.15);
+        drawHarvestQuestionIconPx(ctx, qObj.id, gp.x, gp.y, lay.gateSize >= 36 ? 1.45 : 1.25);
       } else {
         ctx.fillStyle = '#22313a';
         ctx.textAlign = 'center';
-        ctx.font = '700 17px "Chakra Petch", system-ui, sans-serif';
-        ctx.fillText('?', gp.x, gp.y + 6);
+        ctx.font = '800 18px "Chakra Petch", system-ui, sans-serif';
+        ctx.fillText('?', gp.x, gp.y + 6.2);
       }
-      gateHitBoxes.push({ x: gx - 5, y: gy - 5, w: gs + 10, h: gs + 10, gateIdx: gi });
+      gateHitBoxes.push({ x: gx - 6, y: gy - 6, w: gs + 12, h: gs + 12, gateIdx: gi });
     });
 
-    // 5. Bottom Crop-Specific Delivery Trucks with White Cargo Icon Emblem Plates!
+    // 5. Waiting HD Delivery Trucks at the bottom of the pipes!
     for (const trk of lay.trucks) {
       drawHarvestTruckPx(ctx, trk.x, trk.y, trk.w, trk.h, trk.color, isEn() ? trk.labelEn : trk.label, rep.crop.id, trk.id);
     }
 
-    // 6. Animated Harvested Crop Items sliding down through the gates & colored chutes into trucks!
+    // 6. Animated Harvested Crop Items sliding down through the gates & colored chutes into waiting trucks!
     if (rep.testedEv && animStart > 0) {
       const countsPerLeaf = {};
       tree.batch.forEach((it, idx) => {
-        const trc = traceHarvestItem(rep.crop, rep.board, it);
-        const pts = [[hx + 5 + cellW * (idx + 0.5), hy + 18]];
+        const trc = traceHarvestItem(tree, rep.board, it);
+        const pts = [[hx + 6 + cellW * (idx + 0.5), hy + 19]];
         for (const step of trc.path) {
           if (step.kind === 'gate') {
             const gp = lay.gateCoords[step.idx];
@@ -1330,9 +1479,9 @@ export function openHarvestModal(overlay, opts) {
             const slot = countsPerLeaf[step.leaf] || 0;
             countsPerLeaf[step.leaf] = slot + 1;
             const lx = lay.leafX[step.leaf] || W / 2;
-            const fy = lay.funnelYByLeaf[step.leaf] || (H - 80);
+            const fy = lay.funnelYByLeaf[step.leaf] || (H - 84);
             pts.push([lx, fy + 3]);
-            pts.push([lx + ((slot % 3) - 1) * 7, H - 50]);
+            pts.push([lx + ((slot % 3) - 1) * 7.5, H - 54]);
           }
         }
         const localP = clamp((animProgress * 1.35) - idx * 0.05, 0, 1);
@@ -1341,11 +1490,11 @@ export function openHarvestModal(overlay, opts) {
         const sf = segFloat - si;
         const ax = pts[si][0] + (pts[si + 1][0] - pts[si][0]) * sf;
         const ay = pts[si][1] + (pts[si + 1][1] - pts[si][1]) * sf;
-        drawCropHarvestItemPx(ctx, rep.crop.id, it, ax, ay, 0.95);
+        drawCropHarvestItemPx(ctx, rep.crop.id, it, ax, ay, 1.05);
         if (localP >= 0.99 && !trc.ok) {
           ctx.strokeStyle = '#d92b2b';
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(ax, ay, 9, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.arc(ax, ay, 9.5, 0, Math.PI * 2); ctx.stroke();
         }
       });
     }
@@ -1354,7 +1503,7 @@ export function openHarvestModal(overlay, opts) {
   const render = () => {
     const ev = rep.autoSorted
       ? rep.testedEv
-      : evaluateHarvestTree(rep.crop, rep.board);
+      : evaluateHarvestTree(tree, rep.board);
     const mult = rep.autoSorted ? 1.5 : (rep.testedEv ? rep.testedEv.mult : 1.0);
     const payout = Math.round(rep.rawCoins * mult);
 
@@ -1363,7 +1512,6 @@ export function openHarvestModal(overlay, opts) {
       const it = tree.batch[inspectedIdx];
       const out = tree.outputs.find((o) => o.id === it.target);
       const traitsTxt = tree.questions
-        .slice(0, 4)
         .map((q) => `${isEn() ? q.labelEn : q.label} <b>${it.traits[q.id] ? tr('SÌ', 'YES') : 'NO'}</b>`)
         .join(' · ');
       inspectHTML = `<div class="fm-note"><b>${tr('Pezzo', 'Item')} #${inspectedIdx + 1} → ${out ? (isEn() ? out.labelEn : out.label) : ''}:</b> ${traitsTxt}</div>`;
@@ -1374,12 +1522,12 @@ export function openHarvestModal(overlay, opts) {
       const curQ = rep.board[pickingGate] || '';
       pickerHTML =
         '<div class="fm-qpick-box">' +
-          `<div class="fm-gate-top"><b>${tr(`Che cosa chiede il Cancello ${pickingGate + 1}?`, `What does Gate ${pickingGate + 1} ask?`)}</b>` +
+          `<div class="fm-gate-top"><b>${tr(`Quale filtro applica il Cancello ${pickingGate + 1}?`, `Which filter goes in Gate ${pickingGate + 1}?`)}</b>` +
           `<span class="fm-gate-branches">✗ NO → ${tr('sinistra', 'left')} · ✓ ${tr('SÌ', 'YES')} → ${tr('destra', 'right')}</span></div>` +
           '<div class="fm-qpick-grid">' +
             tree.questions.map((q) => (
               `<button class="btn fm-qpick-btn${curQ === q.id ? ' olive' : ''}" data-pickq="${q.id}">` +
-                `<canvas class="fm-qpick-ic" width="28" height="28" data-qicon="${q.id}"></canvas>` +
+                `<canvas class="fm-qpick-ic" width="${28 * dpr}" height="${28 * dpr}" data-qicon="${q.id}"></canvas>` +
                 `<span>${isEn() ? q.labelEn : q.label}</span>` +
               '</button>'
             )).join('') +
@@ -1394,12 +1542,12 @@ export function openHarvestModal(overlay, opts) {
     const emptyCount = rep.board.filter((x) => !x).length;
     const breakdownHTML = rep.yieldBreakdownHTML ? `<div class="fm-note ${rep.yieldPct >= 95 ? 'ok' : 'warn'}">${rep.yieldBreakdownHTML}</div>` : '';
     const statusHTML = rep.autoSorted
-      ? `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ${tr('Raccolto smistato al 100% automaticamente (×1.50)!', 'Harvest graded at 100% automatically (×1.50)!')}</div>`
+      ? `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ${tr('Raccolto smistato al 100% automaticamente per i camion in attesa (×1.50)!', 'Harvest graded at 100% automatically for the waiting trucks (×1.50)!')}</div>`
       : rep.testedEv
         ? `<div class="fm-note ${rep.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Accuratezza:', 'Sorting accuracy:')} ${rep.testedEv.right}/${rep.testedEv.total} (${Math.round(rep.testedEv.acc * 100)}%)</b> → <b>×${rep.testedEv.mult.toFixed(2)}</b> (+${payout} ${spriteImgHTML('u_coin', 13, 13)})</div>`
         : `<div class="fm-note">${emptyCount > 0
-          ? tr(`Tocca i cancelli ? sull'albero per scegliere l'icona della domanda (${emptyCount} vuoti). Tocca un frutto in alto per ispezionarlo!`, `Tap the ? gates on the tree to choose a question icon (${emptyCount} empty). Tap any item at the top to inspect it!`)
-          : tr('Tutti i cancelli sono impostati! Premi "Prova l\'albero" per vedere i pezzi scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the trucks.')}</div>`;
+          ? tr(`Guarda quali camion aspettano in basso e scegli il filtro giusto nei cancelli ? (${emptyCount} vuoti)! Tocca un pezzo in alto per ispezionarlo.`, `Check which trucks are waiting below and pick the matching filter in the ? gates (${emptyCount} empty)! Tap any item above to inspect it.`)
+          : tr('Tutti i cancelli sono impostati! Premi "Prova l\'albero" per vedere il raccolto scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the waiting trucks.')}</div>`;
 
     overlay.innerHTML =
       '<div class="fm-card">' +
@@ -1411,7 +1559,7 @@ export function openHarvestModal(overlay, opts) {
         '<div class="fm-out-chips">' +
           tree.outputs.map((o) => `<span class="fm-out-chip" style="border-left:4px solid ${o.color}"><b>${isEn() ? o.labelEn : o.label}:</b> ${isEn() ? o.ruleEn : o.rule}</span>`).join('') +
         '</div>' +
-        '<canvas class="fm-htree-can" id="hm-tree-can" width="328" height="268"></canvas>' +
+        `<canvas class="fm-htree-can" id="hm-tree-can" width="${LOG_W * dpr}" height="${LOG_H * dpr}"></canvas>` +
         pickerHTML +
         inspectHTML +
         statusHTML +
@@ -1427,19 +1575,20 @@ export function openHarvestModal(overlay, opts) {
     const cv = overlay.querySelector('#hm-tree-can');
     drawTreeCanvas();
 
-    // Render pixel-art question icons into each Question Picker button canvas!
+    // Render High-DPI question icons into each Question Picker button canvas!
     overlay.querySelectorAll('[data-qicon]').forEach((ic) => {
       const c2 = ic.getContext('2d');
-      c2.imageSmoothingEnabled = false;
+      c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c2.imageSmoothingEnabled = true;
       c2.fillStyle = '#ffffff';
-      c2.fillRect(0, 0, ic.width, ic.height);
-      drawHarvestQuestionIconPx(c2, ic.dataset.qicon, 14, 14, 1.35);
+      c2.fillRect(0, 0, 28, 28);
+      drawHarvestQuestionIconPx(c2, ic.dataset.qicon, 14, 14, 1.38);
     });
 
     cv?.addEventListener('pointerdown', (e) => {
       const r = cv.getBoundingClientRect();
-      const x = ((e.clientX - r.left) / Math.max(1, r.width)) * cv.width;
-      const y = ((e.clientY - r.top) / Math.max(1, r.height)) * cv.height;
+      const x = ((e.clientX - r.left) / Math.max(1, r.width)) * LOG_W;
+      const y = ((e.clientY - r.top) / Math.max(1, r.height)) * LOG_H;
       const gHit = gateHitBoxes.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
       if (gHit && !rep.autoSorted) {
         pickingGate = pickingGate === gHit.gateIdx ? null : gHit.gateIdx;
@@ -1456,7 +1605,6 @@ export function openHarvestModal(overlay, opts) {
     overlay.querySelectorAll('[data-pickq]').forEach((b) => b.addEventListener('click', () => {
       if (pickingGate === null) return;
       rep.board[pickingGate] = b.dataset.pickq;
-      rep.field.harvestBoard = rep.board.slice();
       rep.testedEv = null;
       animStart = 0;
       const nextEmpty = rep.board.findIndex((v) => !v);
@@ -1466,7 +1614,6 @@ export function openHarvestModal(overlay, opts) {
     overlay.querySelector('#hm-qclear')?.addEventListener('click', () => {
       if (pickingGate === null) return;
       rep.board[pickingGate] = null;
-      rep.field.harvestBoard = rep.board.slice();
       rep.testedEv = null;
       animStart = 0;
       render();
@@ -1478,8 +1625,7 @@ export function openHarvestModal(overlay, opts) {
 
     overlay.querySelector('#hm-test')?.addEventListener('click', () => {
       pickingGate = null;
-      rep.testedEv = evaluateHarvestTree(rep.crop, rep.board);
-      rep.field.harvestBoard = rep.board.slice();
+      rep.testedEv = evaluateHarvestTree(tree, rep.board);
       animStart = performance.now();
       animProgress = 0;
       render();

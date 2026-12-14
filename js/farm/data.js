@@ -32,6 +32,7 @@ export const CROPS = [
       ],
       questions: [
         { id: 'q_big', label: 'Chicco grande?', labelEn: 'Large grain?' },
+        { id: 'q_dry', label: 'Chicco asciutto?', labelEn: 'Dry kernel?' },
         { id: 'q_straw', label: 'Gambo corto?', labelEn: 'Short stalk?' },
         { id: 'q_pale', label: 'Colore pallido?', labelEn: 'Pale husk?' },
         { id: 'q_twin', label: 'Spiga doppia?', labelEn: 'Twin spike?' },
@@ -309,7 +310,7 @@ export const UPGRADE_TRACKS = [
     name: 'Impianto irrigazione', nameEn: 'Irrigation System',
     tiers: [
       { cost: 0, name: 'Tubo singolo (1 linea)', nameEn: 'Basic Hose (1 line)', desc: '1 confine rettilineo manuale per irrigare.', descEn: '1 straight boundary line for manual watering.' },
-      { cost: 150, name: 'Irrigatori a cerchio', nameEn: 'Circle & Dual Lines', desc: 'Fino a 2 linee + 1 cerchio di precisione (acqua -40% costo!).', descEn: 'Up to 2 lines + 1 precision circle (-40% water cost!).' },
+      { cost: 150, name: 'Irrigatori multi-zona', nameEn: 'Circles & Multi-Lines', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (acqua -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% water cost!).' },
       { cost: 720, name: 'Irrigazione IA autonoma', nameEn: 'Auto-Drip AI Irrigation', desc: 'Rileva e irriga solo le zone secche in totale autonomia!', descEn: 'Detects & waters dry pockets automatically with zero clicks!' },
     ],
   },
@@ -319,7 +320,7 @@ export const UPGRADE_TRACKS = [
     name: 'Spandiconcime', nameEn: 'Fertilizer System',
     tiers: [
       { cost: 0, name: 'Spaglio base (1 linea)', nameEn: 'Basic Spreader (1 line)', desc: '1 confine rettilineo manuale per concimare.', descEn: '1 straight boundary line for manual fertilizing.' },
-      { cost: 160, name: 'Micro-dosatore preciso', nameEn: 'Precision Micro-Doser', desc: 'Fino a 2 linee + 1 cerchio di precisione (concime -40% costo!).', descEn: 'Up to 2 lines + 1 precision circle (-40% fertilizer cost!).' },
+      { cost: 160, name: 'Micro-dosatore multi-zona', nameEn: 'Multi-Zone Micro-Doser', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (concime -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% fertilizer cost!).' },
       { cost: 750, name: 'Fertirrigazione IA autonoma', nameEn: 'Auto-Fertilizer Rover', desc: 'Nutre automaticamente solo le piante carenti senza clic!', descEn: 'Automatically feeds nutrient-poor zones with zero clicks!' },
     ],
   },
@@ -373,9 +374,287 @@ export function seasonDurationSec(farm, winterSpeedBonus = 0) {
   return Math.max(42, Math.round(124 / factor));
 }
 
-// Evaluate a player's gate assignment array `board` (length = tree.gates.length) on `crop.tree`
-export function evaluateHarvestTree(crop, board) {
-  const { gates, batch } = crop.tree;
+// ------------------------------------------------------------------ Dynamic Per-Harvest Waiting-Truck Variants
+// Every harvest brings slightly different buyer trucks to the sorting barn so players must inspect
+// which trucks are waiting at the chutes and choose the matching filter(s) for that batch!
+function buildHarvestVariantBatch(gates, questions) {
+  const paths = [];
+  const walk = (node, constraints) => {
+    if (node.leaf) {
+      paths.push({ leaf: node.leaf, constraints });
+      return;
+    }
+    const g = gates[node.gate];
+    walk(g.yes, [...constraints, { qid: g.sol, val: true }]);
+    walk(g.no, [...constraints, { qid: g.sol, val: false }]);
+  };
+  walk({ gate: 0 }, []);
+
+  const batch = [];
+  paths.forEach((p, pIdx) => {
+    const fixed = Object.fromEntries(p.constraints.map((c) => [c.qid, c.val]));
+    const count = paths.length === 2 ? 3 : (paths.length === 5 && p.leaf === 'compost' ? 1 : 2);
+    for (let k = 0; k < count; k++) {
+      const traits = {};
+      questions.forEach((q, qi) => {
+        if (Object.prototype.hasOwnProperty.call(fixed, q.id)) {
+          traits[q.id] = fixed[q.id];
+        } else if (k === 0) {
+          traits[q.id] = ((qi + pIdx) % 2) === 0;
+        } else if (k === 1) {
+          traits[q.id] = ((qi + pIdx) % 2) !== 0;
+        } else {
+          traits[q.id] = qi < 2;
+        }
+      });
+      batch.push({ traits, target: p.leaf, tag: `${p.leaf.slice(0, 2).toUpperCase()}${k + 1}` });
+    }
+  });
+  return batch;
+}
+
+export const HARVEST_TREE_VARIANTS = {
+  wheat: [
+    {
+      id: 'w_flour',
+      gates: [{ id: 0, yes: { leaf: 'prime' }, no: { leaf: 'feed' }, sol: 'q_big' }],
+      outputs: [
+        { id: 'prime', label: 'Farina Extra', labelEn: 'Prime Flour', color: '#e8b948', rule: 'Chicchi grandi', ruleEn: 'Large grains' },
+        { id: 'feed', label: 'Crusca', labelEn: 'Animal Feed', color: '#a87d4b', rule: 'Chicchi piccoli', ruleEn: 'Small grains' },
+      ],
+    },
+    {
+      id: 'w_silo',
+      gates: [{ id: 0, yes: { leaf: 'silo' }, no: { leaf: 'dryer' }, sol: 'q_dry' }],
+      outputs: [
+        { id: 'silo', label: 'Silo Stoccaggio', labelEn: 'Dry Grain Silo', color: '#3e8ab8', rule: 'Chicchi asciutti', ruleEn: 'Dry kernels' },
+        { id: 'dryer', label: 'Essiccatoio', labelEn: 'Thermal Dryer', color: '#d97236', rule: 'Chicchi umidi', ruleEn: 'Damp kernels' },
+      ],
+    },
+    {
+      id: 'w_pasta',
+      gates: [{ id: 0, yes: { leaf: 'semolina' }, no: { leaf: 'rustic' }, sol: 'q_pale' }],
+      outputs: [
+        { id: 'semolina', label: 'Semola Pasta', labelEn: 'Pasta Semolina', color: '#edd06b', rule: 'Chicchi chiari', ruleEn: 'Pale husk' },
+        { id: 'rustic', label: 'Pane Rustico', labelEn: 'Rustic Loaf', color: '#8f5b34', rule: 'Chicchi ambrati', ruleEn: 'Dark amber husk' },
+      ],
+    },
+    {
+      id: 'w_seed',
+      gates: [{ id: 0, yes: { leaf: 'seedbank' }, no: { leaf: 'prime' }, sol: 'q_twin' }],
+      outputs: [
+        { id: 'seedbank', label: 'Banca Semi', labelEn: 'Elite Seed Lot', color: '#4ca362', rule: 'Spiga doppia', ruleEn: 'Twin spike' },
+        { id: 'prime', label: 'Mulino Comune', labelEn: 'Standard Mill', color: '#c99b3b', rule: 'Spiga singola', ruleEn: 'Single spike' },
+      ],
+    },
+    {
+      id: 'w_straw',
+      gates: [{ id: 0, yes: { leaf: 'compact' }, no: { leaf: 'bale' }, sol: 'q_straw' }],
+      outputs: [
+        { id: 'compact', label: 'Granella Corta', labelEn: 'Short-Stalk Lot', color: '#d48c32', rule: 'Gambo corto', ruleEn: 'Short stalk' },
+        { id: 'bale', label: 'Balle Paglia', labelEn: 'Straw Bedding', color: '#988c42', rule: 'Gambo lungo', ruleEn: 'Long stalk' },
+      ],
+    },
+  ],
+  straw: [
+    {
+      id: 's_classic',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_intact' },
+        { id: 1, yes: { leaf: 'prime' }, no: { leaf: 'jam' }, sol: 'q_ripe' },
+      ],
+      outputs: [
+        { id: 'prime', label: 'Cestino Extra', labelEn: 'Prime Punnet', color: '#e0483a', rule: 'Integre e mature', ruleEn: 'Intact & ripe' },
+        { id: 'jam', label: 'Confettura', labelEn: 'Berry Jam', color: '#d88438', rule: 'Integre acerbe', ruleEn: 'Intact unripe' },
+        { id: 'compost', label: 'Compost', labelEn: 'Compost', color: '#708262', rule: 'Beccate / rovinate', ruleEn: 'Pecked / damaged' },
+      ],
+    },
+    {
+      id: 's_pastry',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_intact' },
+        { id: 1, yes: { leaf: 'pastry' }, no: { leaf: 'mini' }, sol: 'q_big' },
+      ],
+      outputs: [
+        { id: 'pastry', label: 'Pasticceria XL', labelEn: 'Pastry XL Box', color: '#d6335c', rule: 'Integre e giganti', ruleEn: 'Intact & giant' },
+        { id: 'mini', label: 'Coppetta Baby', labelEn: 'Mini Berry Cup', color: '#4b8ec2', rule: 'Integre piccole', ruleEn: 'Intact & small' },
+        { id: 'compost', label: 'Compost', labelEn: 'Compost', color: '#708262', rule: 'Beccate / rovinate', ruleEn: 'Pecked / damaged' },
+      ],
+    },
+    {
+      id: 's_gift',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'pickle' }, sol: 'q_ripe' },
+        { id: 1, yes: { leaf: 'gift' }, no: { leaf: 'smoothie' }, sol: 'q_leaf' },
+      ],
+      outputs: [
+        { id: 'gift', label: 'Cesto Regalo', labelEn: 'Gift Basket', color: '#c93b2b', rule: 'Mature con fogliolina', ruleEn: 'Ripe with green cap' },
+        { id: 'smoothie', label: 'Frullato Fresco', labelEn: 'Smoothie Puree', color: '#e06397', rule: 'Mature senza foglia', ruleEn: 'Ripe without cap' },
+        { id: 'pickle', label: 'Mostarda Verde', labelEn: 'Green Preserve', color: '#6fa843', rule: 'Acerbe verdi', ruleEn: 'Unripe green' },
+      ],
+    },
+    {
+      id: 's_gelato',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'jam' }, sol: 'q_ripe' },
+        { id: 1, yes: { leaf: 'gelato' }, no: { leaf: 'slice' }, sol: 'q_round' },
+      ],
+      outputs: [
+        { id: 'gelato', label: 'Gelateria DOP', labelEn: 'Artisan Gelato', color: '#de456a', rule: 'Mature e tonde', ruleEn: 'Ripe & round' },
+        { id: 'slice', label: 'Macedonia', labelEn: 'Fruit Salad Cut', color: '#e89438', rule: 'Mature a punta', ruleEn: 'Ripe & pointed' },
+        { id: 'jam', label: 'Confettura', labelEn: 'Tart Berry Jam', color: '#7b9e48', rule: 'Acerbe verdi', ruleEn: 'Unripe green' },
+      ],
+    },
+  ],
+  grape: [
+    {
+      id: 'g_winery',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { gate: 2 }, sol: 'q_clean' },
+        { id: 1, yes: { leaf: 'reserve' }, no: { leaf: 'juice' }, sol: 'q_sweet' },
+        { id: 2, yes: { leaf: 'vinegar' }, no: { leaf: 'compost' }, sol: 'q_firm' },
+      ],
+      outputs: [
+        { id: 'reserve', label: 'Riserva DOC', labelEn: 'DOC Reserve', color: '#7a49a5', rule: 'Sana e dolce', ruleEn: 'Clean & sweet' },
+        { id: 'juice', label: 'Succo d\'uva', labelEn: 'Grape Juice', color: '#4f86b8', rule: 'Sana poco dolce', ruleEn: 'Clean, mild sugar' },
+        { id: 'vinegar', label: 'Aceto rustico', labelEn: 'Rustic Vinegar', color: '#b86843', rule: 'Macchiata ma soda', ruleEn: 'Spotted but firm' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Macchiata e molle', ruleEn: 'Spotted & soft' },
+      ],
+    },
+    {
+      id: 'g_table',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { gate: 2 }, sol: 'q_clean' },
+        { id: 1, yes: { leaf: 'table' }, no: { leaf: 'juice' }, sol: 'q_seedless' },
+        { id: 2, yes: { leaf: 'grappa' }, no: { leaf: 'compost' }, sol: 'q_dark' },
+      ],
+      outputs: [
+        { id: 'table', label: 'Uva da Tavola', labelEn: 'Table Grapes', color: '#4ca362', rule: 'Sana senza semi', ruleEn: 'Clean & seedless' },
+        { id: 'juice', label: 'Mosto Pressato', labelEn: 'Pressed Must', color: '#4f86b8', rule: 'Sana con semi', ruleEn: 'Clean with seeds' },
+        { id: 'grappa', label: 'Distilleria', labelEn: 'Pomace Still', color: '#9c6644', rule: 'Macchiata scura', ruleEn: 'Spotted & dark' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Macchiata chiara', ruleEn: 'Spotted & pale' },
+      ],
+    },
+    {
+      id: 'g_export',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { gate: 2 }, sol: 'q_firm' },
+        { id: 1, yes: { leaf: 'export' }, no: { leaf: 'table' }, sol: 'q_big' },
+        { id: 2, yes: { leaf: 'raisin' }, no: { leaf: 'vinegar' }, sol: 'q_sweet' },
+      ],
+      outputs: [
+        { id: 'export', label: 'Cassetta Export', labelEn: 'Export Crate', color: '#3a7ca5', rule: 'Soda e grappolo lungo', ruleEn: 'Firm & long cluster' },
+        { id: 'table', label: 'Mercato Locale', labelEn: 'Local Basket', color: '#569862', rule: 'Soda e grappolo corto', ruleEn: 'Firm & short cluster' },
+        { id: 'raisin', label: 'Uva Passa', labelEn: 'Sun Raisins', color: '#c9822b', rule: 'Morbida ma dolce', ruleEn: 'Soft & high sugar' },
+        { id: 'vinegar', label: 'Aceto rustico', labelEn: 'Rustic Vinegar', color: '#b86843', rule: 'Morbida poco dolce', ruleEn: 'Soft & mild sugar' },
+      ],
+    },
+    {
+      id: 'g_varietal',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { gate: 2 }, sol: 'q_dark' },
+        { id: 1, yes: { leaf: 'reserve' }, no: { leaf: 'youngred' }, sol: 'q_sweet' },
+        { id: 2, yes: { leaf: 'whitewine' }, no: { leaf: 'compost' }, sol: 'q_clean' },
+      ],
+      outputs: [
+        { id: 'reserve', label: 'Passito Nero', labelEn: 'Dark Reserve', color: '#6c3a9e', rule: 'Scura e dolce', ruleEn: 'Dark & high sugar' },
+        { id: 'youngred', label: 'Rosso Giovane', labelEn: 'Young Red', color: '#c23b5e', rule: 'Scura poco dolce', ruleEn: 'Dark & mild sugar' },
+        { id: 'whitewine', label: 'Bianco Fresco', labelEn: 'Crisp White', color: '#c7a42e', rule: 'Chiara senza muffa', ruleEn: 'Pale & mold-free' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Chiara con muffa', ruleEn: 'Pale & moldy' },
+      ],
+    },
+  ],
+  saffron: [
+    {
+      id: 'z_classic',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_pure' },
+        { id: 1, yes: { gate: 2 }, no: { gate: 3 }, sol: 'q_long' },
+        { id: 2, yes: { leaf: 'gold' }, no: { leaf: 'culinary' }, sol: 'q_dry' },
+        { id: 3, yes: { leaf: 'tea' }, no: { leaf: 'compost' }, sol: 'q_aroma' },
+      ],
+      outputs: [
+        { id: 'gold', label: 'Oro Rosso DOP', labelEn: 'Red Gold Tin', color: '#d93829', rule: 'Puro, lungo, secco', ruleEn: 'Pure, long, dry' },
+        { id: 'culinary', label: 'Grado Cucina', labelEn: 'Culinary Grade', color: '#e59a38', rule: 'Puro, lungo, fresco', ruleEn: 'Pure, long, fresh' },
+        { id: 'tea', label: 'Tisana Alpina', labelEn: 'Herbal Tea', color: '#9c59b6', rule: 'Puro, corto, aromatico', ruleEn: 'Pure, short, aromatic' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Impuro o senza aroma', ruleEn: 'Impure or flat' },
+      ],
+    },
+    {
+      id: 'z_risotto',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_dry' },
+        { id: 1, yes: { gate: 2 }, no: { gate: 3 }, sol: 'q_thick' },
+        { id: 2, yes: { leaf: 'risotto' }, no: { leaf: 'extract' }, sol: 'q_pure' },
+        { id: 3, yes: { leaf: 'floral' }, no: { leaf: 'compost' }, sol: 'q_petal' },
+      ],
+      outputs: [
+        { id: 'risotto', label: 'Risotto Chef', labelEn: 'Chef Risotto Tin', color: '#e07a22', rule: 'Secco, spesso, puro', ruleEn: 'Dry, thick, pure' },
+        { id: 'extract', label: 'Estratto Spezie', labelEn: 'Spice Extract', color: '#c94a38', rule: 'Secco, spesso, polline', ruleEn: 'Dry, thick, pollen' },
+        { id: 'floral', label: 'Infuso Fiorito', labelEn: 'Petal Infusion', color: '#8e5ce6', rule: 'Secco, sottile, petalo', ruleEn: 'Dry, thin, petal' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Umido o senza petalo', ruleEn: 'Damp or no petal' },
+      ],
+    },
+    {
+      id: 'z_apothecary',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_pure' },
+        { id: 1, yes: { gate: 2 }, no: { gate: 3 }, sol: 'q_aroma' },
+        { id: 2, yes: { leaf: 'elixir' }, no: { leaf: 'tea' }, sol: 'q_thick' },
+        { id: 3, yes: { leaf: 'culinary' }, no: { leaf: 'compost' }, sol: 'q_dry' },
+      ],
+      outputs: [
+        { id: 'elixir', label: 'Elisir Alpino', labelEn: 'Alpine Elixir', color: '#b83280', rule: 'Puro, aromatico, spesso', ruleEn: 'Pure, aromatic, thick' },
+        { id: 'tea', label: 'Tisana Fine', labelEn: 'Delicate Tea', color: '#9c59b6', rule: 'Puro, aromatico, sottile', ruleEn: 'Pure, aromatic, thin' },
+        { id: 'culinary', label: 'Polvere Cucina', labelEn: 'Dry Powder', color: '#d9822b', rule: 'Puro, tenue, secco', ruleEn: 'Pure, mild, dry' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Impuro o umido', ruleEn: 'Impure or damp' },
+      ],
+    },
+    {
+      id: 'z_boutique',
+      gates: [
+        { id: 0, yes: { gate: 1 }, no: { leaf: 'compost' }, sol: 'q_long' },
+        { id: 1, yes: { gate: 2 }, no: { gate: 3 }, sol: 'q_pure' },
+        { id: 2, yes: { leaf: 'gold' }, no: { leaf: 'culinary' }, sol: 'q_aroma' },
+        { id: 3, yes: { leaf: 'floral' }, no: { leaf: 'compost' }, sol: 'q_petal' },
+      ],
+      outputs: [
+        { id: 'gold', label: 'Filo Imperiale', labelEn: 'Imperial Threads', color: '#d93829', rule: 'Lungo, puro, aromatico', ruleEn: 'Long, pure, aromatic' },
+        { id: 'culinary', label: 'Grado Cucina', labelEn: 'Culinary Grade', color: '#e59a38', rule: 'Lungo, puro, delicato', ruleEn: 'Long, pure, mild' },
+        { id: 'floral', label: 'Miele Zafferano', labelEn: 'Saffron Honey', color: '#d49a1a', rule: 'Lungo, polline e petalo', ruleEn: 'Long, pollen & petal' },
+        { id: 'compost', label: 'Scarto', labelEn: 'Reject', color: '#6b7768', rule: 'Corto o senza petalo', ruleEn: 'Short or no petal' },
+      ],
+    },
+  ],
+};
+
+export function pickNextHarvestVariantIdx(cropOrId, seasonNo = 1, fieldIdx = 0, prevIdx = -1) {
+  const cid = typeof cropOrId === 'string' ? cropOrId : cropOrId?.id || 'wheat';
+  const list = HARVEST_TREE_VARIANTS[cid] || HARVEST_TREE_VARIANTS.wheat;
+  if (list.length <= 1) return 0;
+  let idx = ((Math.max(1, seasonNo) - 1) * 3 + fieldIdx * 2) % list.length;
+  if (idx === prevIdx) idx = (idx + 1) % list.length;
+  return idx;
+}
+
+export function getHarvestTreeVariant(cropOrId, variantIdx = 0) {
+  const crop = typeof cropOrId === 'string' ? (CROP_BY_ID[cropOrId] || CROP_BY_ID.wheat) : (cropOrId || CROP_BY_ID.wheat);
+  const list = HARVEST_TREE_VARIANTS[crop.id];
+  if (!list || !list.length) return crop.tree;
+  const v = list[((variantIdx % list.length) + list.length) % list.length];
+  return {
+    variantId: v.id,
+    gates: v.gates,
+    questions: crop.tree.questions,
+    outputs: v.outputs,
+    batch: buildHarvestVariantBatch(v.gates, crop.tree.questions),
+  };
+}
+
+// Evaluate a player's gate assignment array `board` (length = tree.gates.length) on `crop` or a `tree` variant
+export function evaluateHarvestTree(cropOrTree, board) {
+  const tree = cropOrTree?.tree || cropOrTree;
+  const { gates, batch } = tree;
   if (!Array.isArray(board) || board.length < gates.length || board.some((q) => !q)) {
     return { ready: false, right: 0, total: batch.length, acc: 0, mult: 1.0, results: [] };
   }
@@ -531,6 +810,7 @@ export function defaultField(owned = false) {
       species: [],
     },
     harvestBoard: null, // Saved decision-tree gate choices for current crop
+    lastHarvestVariant: -1,
   };
 }
 
@@ -594,7 +874,8 @@ export function sanitizeFarm(raw) {
     if (Array.isArray(rf.harvestBoard) && rf.harvestBoard.length === cropObj.tree.gates.length) {
       harvestBoard = rf.harvestBoard.map((q) => (validQ.has(q) ? q : null));
     }
-    return { owned, cropId, unlockedCrops, upgrades, photos, birdModel, harvestBoard };
+    const lastHarvestVariant = Number.isInteger(rf.lastHarvestVariant) ? rf.lastHarvestVariant : -1;
+    return { owned, cropId, unlockedCrops, upgrades, photos, birdModel, harvestBoard, lastHarvestVariant };
   });
 
   return {
