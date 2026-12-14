@@ -6,6 +6,7 @@ import {
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer,
 } from './cloud.js';
 import { VALLEY_ITEMS, drawValleyPreview } from './valley.js';
+import { drawFarmerAvatarCanvas } from './profile.js';
 import {
   tr, isEn, getLang, setLang, onLangChange, applyStaticDOM,
   FLAG_IT_SVG, FLAG_EN_SVG, VALLEY_EN,
@@ -164,7 +165,7 @@ function renderDashboard() {
     return;
   }
 
-  box.innerHTML = '<ol class="board admin-board">' + shown.map((p) => {
+  box.innerHTML = '<ol class="board admin-board">' + shown.map((p, idx) => {
     const rCls = p.rank === 1 ? ' r1' : p.rank === 2 ? ' r2' : p.rank === 3 ? ' r3' : '';
     const vIcons = p.valley.length
       ? '<div class="board-vlist">' + p.valley.map((vid) => {
@@ -175,6 +176,7 @@ function renderDashboard() {
     return '<li class="board-row admin-row">' +
       '<div class="admin-row-top">' +
         `<span class="rank${rCls}">${p.rank}</span>` +
+        `<canvas class="adm-face" data-aface="${idx}" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>` +
         '<div class="admin-who-col">' +
           `<div class="who">${p.nameLabel}</div>` +
           '<div class="admin-metrics">' +
@@ -189,6 +191,10 @@ function renderDashboard() {
     '</li>';
   }).join('') + '</ol>';
 
+  for (const c of box.querySelectorAll('canvas.adm-face')) {
+    const p = shown[Number(c.dataset.aface)];
+    drawFarmerAvatarCanvas(c, p?.avatar);
+  }
   for (const c of box.querySelectorAll('canvas.board-vic')) {
     drawValleyPreview(c, c.dataset.vid, 0.35);
   }
@@ -212,7 +218,7 @@ function openEditModal(player) {
   const drawModal = () => {
     const loc = isEn() ? 'en-US' : 'it-IT';
     body.innerHTML =
-      `<h2>${tr('Modifica', 'Edit')} · ${player.nameLabel}</h2>` +
+      `<h2><canvas class="adm-face" id="ed-face" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>${tr('Modifica', 'Edit')} · ${player.nameLabel}</h2>` +
       '<div class="admin-edit-summary">' +
         `<div class="stat"><b>${draftTotal.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Guadagnate in tutto (classifica)', 'Total earned (ranking)')}</span></div>` +
         `<div class="stat"><b>${draftCoins.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Nel portafoglio (attuali)', 'In wallet (current)')}</span></div>` +
@@ -249,6 +255,7 @@ function openEditModal(player) {
       '</div>' +
       '<div class="code-err" id="ed-err" role="alert"></div>';
 
+    drawFarmerAvatarCanvas(body.querySelector('#ed-face'), player.avatar);
     for (const c of body.querySelectorAll('canvas.admin-vcan')) {
       drawValleyPreview(c, c.dataset.vid, 0.35);
     }
@@ -290,6 +297,7 @@ function openEditModal(player) {
         coins: draftCoins,
         totalEarned: draftTotal,
         valley: orderedValley,
+        avatar: player.avatar,
       });
       saveBtn.disabled = false;
       if (!res.ok) {

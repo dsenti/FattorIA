@@ -298,6 +298,7 @@ export class FarmGame {
     this.usedEmails = new Set();
 
     this.haulSteps = [];
+    this.haulingHasCrates = false;
     this.haulPickupWait = 0;
     this.haulElapsed = 0;
     this.houseEmailQueue = [];
@@ -404,7 +405,7 @@ export class FarmGame {
   }
 
   getTimeScale() {
-    if (this.isPopupOpen()) return 0.5;
+    if (this.isPopupOpen()) return 0.25;
     return this.turbo ? 1.85 : 1.0;
   }
 
@@ -428,6 +429,7 @@ export class FarmGame {
     this.emailCooldown = 12;
     this.pendingEmail = null;
     this.haulSteps = [];
+    this.haulingHasCrates = false;
     this.haulPickupWait = 0;
     this.haulElapsed = 0;
     this.houseEmailQueue = [];
@@ -454,15 +456,15 @@ export class FarmGame {
       if (!this.active) return;
       const dt = Math.min(0.1, Math.max(0, (now - this.lastTs) / 1000));
       this.lastTs = now;
-      // Time keeps passing at half speed (0.5x) whenever a popup/window is open during the growing season!
+      // Time keeps passing at quarter speed (0.25x) whenever a popup/window is open during the growing season!
       const popupOpen = this.isPopupOpen();
       const scale = this.getTimeScale();
-      this.sceneTime += dt * (popupOpen ? 0.5 : 1.0);
+      this.sceneTime += dt * (popupOpen ? 0.25 : 1.0);
       if (this.phase === 'growing') {
         if (!this.seasonEnded) {
           this.stepGrowing(dt * scale);
         } else {
-          this.stepGlobalFarmer(dt * (popupOpen ? 0.5 : (this.turbo ? 1.85 : 1.0)));
+          this.stepGlobalFarmer(dt * (popupOpen ? 0.25 : (this.turbo ? 1.85 : 1.0)));
         }
       } else if (this.phase === 'hauling' || this.phase === 'house_emails' || this.phase === 'emerging') {
         this.stepEndSeason(dt * (popupOpen ? 0 : (this.turbo ? 1.85 : 1.0)));
@@ -508,6 +510,10 @@ export class FarmGame {
     if (this.stopSubModal) this.stopSubModal();
     this.phase = 'prep';
     this.pendingEmail = null;
+    if (!this.el.overlay) {
+      this.renderStatusBar();
+      return;
+    }
     this.overlayKind = 'winter';
     this.renderStatusBar();
     const resume = this.winterResumeState?.seasonNo === this.farm.season ? this.winterResumeState : null;
@@ -622,6 +628,7 @@ export class FarmGame {
     this.emailCooldown = 12;
     this.pendingEmail = null;
     this.haulSteps = [];
+    this.haulingHasCrates = false;
     this.haulPickupWait = 0;
     this.haulElapsed = 0;
     this.houseEmailQueue = [];
@@ -715,7 +722,7 @@ export class FarmGame {
     bar.innerHTML =
       '<canvas class="fm-tip-avatar" id="fm-tip-av" width="28" height="28"></canvas>' +
       `<div class="fm-tip-txt">${tip.text}</div>` +
-      `<button type="button" class="btn olive rl-mini fm-tip-shop" id="fm-tip-shop">${tr('Negozio', 'Shop')}</button>` +
+      `<button type="button" class="btn olive rl-mini fm-tip-shop" id="fm-tip-shop">${tr('Potenzia', 'Upgrade')}</button>` +
       `<button type="button" class="fm-tip-close" id="fm-tip-close" aria-label="${tr('Chiudi consiglio', 'Dismiss hint')}">✕</button>`;
 
     const av = bar.querySelector('#fm-tip-av');
@@ -2213,7 +2220,7 @@ export class FarmGame {
       if (!curRt0 || this.seasonEnded || !curRt0.fungus || curRt0.fungus.autoStage || curRt0.fungusPending || curRt0.ruined || curRt0.harvested) return;
       if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
       this.overlayKind = 'fungus';
-      openFungusLab(this.el.overlay, {
+      this.stopSubModal = openFungusLab(this.el.overlay, {
         field: f,
         fieldIdx,
         outbreak: curRt0.fungus,
@@ -2284,15 +2291,19 @@ export class FarmGame {
             applyFungicideResult();
           }
         },
-        onOpenShop: (trackId) => {
+        onOpenShop: (trkId) => {
+          if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
           this.overlayKind = null;
-          this.openShop(fieldIdx, trackId);
+          if (this.el.overlay) this.el.overlay.hidden = true;
+          const targetTrack = typeof trkId === 'string' && trkId ? trkId : 'fungusLab';
+          this.openShop(fieldIdx, targetTrack);
         },
         onClose: () => {
+          this.stopSubModal = null;
           this.overlayKind = null;
           this.renderUI();
         },
-      });
+      }) || null;
     };
 
     this.runFarmerToComputerThen(fieldIdx, tr('PC Funghi…', 'Fungus PC…'), launchFungusModal);
@@ -2411,10 +2422,13 @@ export class FarmGame {
             finishSoilWork();
           }
         },
-        onOpenShop: (trackId) => {
-          this.stopSubModal = null;
+        onOpenShop: (trkId) => {
+          if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
           this.overlayKind = null;
-          this.openShop(fieldIdx, trackId);
+          if (this.el.overlay) this.el.overlay.hidden = true;
+          const fallbackTrack = isWater ? 'irrigation' : 'fertilizer';
+          const targetTrack = typeof trkId === 'string' && trkId ? trkId : fallbackTrack;
+          this.openShop(fieldIdx, targetTrack);
         },
         onClose: () => {
           this.stopSubModal = null;
@@ -2443,7 +2457,7 @@ export class FarmGame {
       if (this.phase !== 'growing' || !this.farm.fields[fieldIdx]) return;
       if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
       this.overlayKind = 'bird';
-      openBirdTrainer(this.el.overlay, {
+      this.stopSubModal = openBirdTrainer(this.el.overlay, {
         field: f,
         fieldIdx,
         capture,
@@ -2458,22 +2472,26 @@ export class FarmGame {
             }
           }
         },
-        onOpenShop: (trackId) => {
+        onOpenShop: (trkId) => {
+          if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
           this.overlayKind = null;
-          this.openShop(fieldIdx, trackId);
+          if (this.el.overlay) this.el.overlay.hidden = true;
+          const targetTrack = typeof trkId === 'string' && trkId ? trkId : 'birdDefense';
+          this.openShop(fieldIdx, targetTrack);
         },
         onClose: () => {
+          this.stopSubModal = null;
           this.overlayKind = null;
           this.renderUI();
         },
-      });
+      }) || null;
     };
 
     this.runFarmerToComputerThen(fieldIdx, tr('PC Uccelli…', 'Bird PC…'), launchBirdModal);
   }
 
   openEmail() {
-    if (!this.pendingEmail) return;
+    if (!this.pendingEmail || !this.el.overlay) return;
     const { email } = this.pendingEmail;
     let wasAnswered = false;
     let closedHandled = false;
@@ -2501,6 +2519,8 @@ export class FarmGame {
       }
 
       if (this.phase === 'house_emails') {
+        this.pendingEmail = null;
+        this.houseEmailQueue = [];
         this.beginEmergingFromFarmhouse();
         return;
       }
@@ -2665,6 +2685,7 @@ export class FarmGame {
     const launchHarvestModal = () => {
       const curRt = this.runtime?.[fieldIdx];
       if (!curRt || !curRt.harvestReady || curRt.harvested || curRt.ruined || curRt.harvestingNow) return;
+      const curAutoSorted = (this.farm.fields[fieldIdx]?.upgrades?.autoSorter || 0) >= 1;
       const crop = yInfo.crop;
       const variantIdx = Number.isInteger(curRt.harvestVariantIdx)
         ? curRt.harvestVariantIdx
@@ -2682,7 +2703,7 @@ export class FarmGame {
         rawCoins: yInfo.rawCoins,
         yieldPct: yInfo.yieldPct,
         yieldBreakdownHTML: yInfo.yieldBreakdownHTML,
-        autoSorted,
+        autoSorted: curAutoSorted,
         board,
         testedEv: null,
       };
@@ -2696,6 +2717,15 @@ export class FarmGame {
           this.stopSubModal = null;
           this.overlayKind = null;
           this.applyHarvestResult(fieldIdx, curRt, yInfo, payout);
+        },
+        onOpenShop: (trkId) => {
+          if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+          this.overlayKind = null;
+          if (this.el.overlay) this.el.overlay.hidden = true;
+          curRt.harvestingNow = false;
+          const targetTrack = typeof trkId === 'string' && trkId ? trkId : 'autoSorter';
+          this.openShop(fieldIdx, targetTrack);
+          this.renderUI();
         },
         onClose: () => {
           this.stopSubModal = null;
@@ -2762,6 +2792,7 @@ export class FarmGame {
       const rt = this.runtime?.[idx];
       return f?.owned && rt && (rt.fieldCrates || 0) > 0;
     });
+    this.haulingHasCrates = pickupOrder.length > 0;
 
     let curNy = fm.ny;
     for (const idx of pickupOrder) {
@@ -2940,6 +2971,7 @@ export class FarmGame {
     this.farmer = null;
     this.pendingEmail = null;
     this.haulSteps = [];
+    this.haulingHasCrates = false;
     this.haulPickupWait = 0;
     this.haulElapsed = 0;
     this.houseEmailQueue = [];
@@ -2980,7 +3012,16 @@ export class FarmGame {
     this.spendCoins(cost);
     this.farm.fields[idx] = defaultField(true);
     if (this.phase === 'growing' && this.runtime) {
-      this.runtime[idx] = this.makeFieldRuntime(this.farm.fields[idx], idx);
+      const rtNew = this.makeFieldRuntime(this.farm.fields[idx], idx);
+      if (this.seasonEnded) {
+        rtNew.harvested = true;
+        rtNew.harvestReady = false;
+        rtNew.fieldCrates = 0;
+        rtNew.planted.fill(false);
+        rtNew.seededFrac = 0;
+        rtNew.diag = tr('Campo pronto per essere seminato la prossima primavera!', 'Field ready to sow next spring!');
+      }
+      this.runtime[idx] = rtNew;
     }
     this.selectedField = idx;
     this.app.save();
@@ -3063,8 +3104,10 @@ export class FarmGame {
     return false;
   }
 
-  openShop(initialFieldIdx = this.selectedField, focusTrackId = null) {
-    let fIdx = this.farm.fields[initialFieldIdx]?.owned ? initialFieldIdx : 0;
+  openShop(focusFieldIdx = this.selectedField, focusTrackId = null) {
+    let fIdx = this.farm.fields[focusFieldIdx]?.owned ? focusFieldIdx : 0;
+    let activeFocusTrack = typeof focusTrackId === 'string' && focusTrackId ? focusTrackId : null;
+    let scrollPending = Boolean(activeFocusTrack);
 
     this.app.openSheet(tr('Negozio della Fattoria', 'Farm Upgrade Shop'), (body) => {
       const draw = () => {
@@ -3089,8 +3132,8 @@ export class FarmGame {
         '</div>';
 
         const orderedTracks = UPGRADE_TRACKS.slice().sort((a, b) => {
-          const aFocus = a.id === focusTrackId ? -2 : recs.has(a.id) ? -1 : 0;
-          const bFocus = b.id === focusTrackId ? -2 : recs.has(b.id) ? -1 : 0;
+          const aFocus = a.id === activeFocusTrack ? -2 : recs.has(a.id) ? -1 : 0;
+          const bFocus = b.id === activeFocusTrack ? -2 : recs.has(b.id) ? -1 : 0;
           return aFocus - bFocus;
         });
 
@@ -3103,9 +3146,10 @@ export class FarmGame {
               const curTier = trk.tiers[curLv];
               const nextTier = curLv < maxLv ? trk.tiers[curLv + 1] : null;
               const dots = trk.tiers.slice(1).map((_, di) => `<i class="fm-lvl-dot${di < curLv ? ' on' : ''}"></i>`).join('');
-              const recReason = nextTier ? recs.get(trk.id) : null;
-              const isHi = trk.id === focusTrackId || !!recReason;
-              return `<div class="fm-shop-item${isHi ? ' rec' : ''}" data-trkcard="${trk.id}">` +
+              const isFocus = trk.id === activeFocusTrack && !!nextTier;
+              const recReason = nextTier ? (recs.get(trk.id) || (isFocus ? tr('Potenzia questo!', 'Upgrade this!') : null)) : null;
+              const isHi = isFocus || !!recReason;
+              return `<div class="fm-shop-item${isHi ? ' rec' : ''}${isFocus ? ' fm-shop-highlight' : ''}" data-trkcard="${trk.id}">` +
                 `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${trk.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
                   `<div class="fm-shop-title-row"><b>${trackTitle(trk)}</b><span class="fm-dots">${dots}</span>` +
@@ -3129,7 +3173,8 @@ export class FarmGame {
               const unlocked = f.unlockedCrops.includes(c.id);
               const active = f.cropId === c.id;
               const gatesN = c.tree.gates.length;
-              return '<div class="fm-shop-item">' +
+              const isCropFocus = c.id === activeFocusTrack && !active;
+              return `<div class="fm-shop-item${isCropFocus ? ' rec fm-shop-highlight' : ''}" data-cropcard="${c.id}">` +
                 `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${c.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
                   `<b>${cropTitle(c)}</b> <span class="fm-chip">${tr('Base', 'Base')}: ~${c.baseYield} ${spriteImgHTML('u_coin', 12, 12)} · ${gatesN} ${gatesN === 1 ? tr('cancello', 'gate') : tr('cancelli', 'gates')}</span>` +
@@ -3145,15 +3190,21 @@ export class FarmGame {
         body.innerHTML = fieldTabs + upgSec + cropsSec;
         body.querySelectorAll('[data-shopicon]').forEach((cv) => drawShopItemIcon(cv, cv.dataset.shopicon));
 
-        if (focusTrackId) {
-          const targetEl = body.querySelector(`[data-trkcard="${focusTrackId}"]`);
-          targetEl?.scrollIntoView?.({ block: 'nearest' });
+        if (activeFocusTrack && scrollPending) {
+          scrollPending = false;
+          requestAnimationFrame(() => {
+            const targetEl =
+              body.querySelector(`[data-trkcard="${activeFocusTrack}"]`) ||
+              body.querySelector(`[data-cropcard="${activeFocusTrack}"]`);
+            targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+          });
         }
 
         body.querySelectorAll('[data-sfield]').forEach((b) => b.addEventListener('click', () => {
           fIdx = Number(b.dataset.sfield);
           this.selectedField = fIdx;
-          focusTrackId = null;
+          activeFocusTrack = null;
+          scrollPending = false;
           draw();
           this.renderUI();
         }));
@@ -3161,6 +3212,8 @@ export class FarmGame {
           const idx = Number(b.dataset.buyf);
           this.promptBuyField(idx);
           if (this.farm.fields[idx]?.owned) fIdx = idx;
+          activeFocusTrack = null;
+          scrollPending = false;
           draw();
         }));
         body.querySelectorAll('[data-buycrop]').forEach((b) => b.addEventListener('click', () => {
@@ -3168,11 +3221,14 @@ export class FarmGame {
           const c = CROP_BY_ID[cid];
           if (!c || !this.spendCoins(c.unlockCost)) return;
           if (!f.unlockedCrops.includes(cid)) f.unlockedCrops.push(cid);
+          if (activeFocusTrack === cid) activeFocusTrack = null;
           this.selectCropForField(fIdx, cid);
           draw();
         }));
         body.querySelectorAll('[data-pickcrop]').forEach((b) => b.addEventListener('click', () => {
-          this.selectCropForField(fIdx, b.dataset.pickcrop);
+          const cid = b.dataset.pickcrop;
+          if (activeFocusTrack === cid) activeFocusTrack = null;
+          this.selectCropForField(fIdx, cid);
           draw();
         }));
         body.querySelectorAll('[data-buyup]').forEach((b) => b.addEventListener('click', () => {
@@ -3183,8 +3239,14 @@ export class FarmGame {
           const next = trk.tiers[lv + 1];
           if (!next || !this.spendCoins(next.cost)) return;
           f.upgrades[tid] = lv + 1;
+          if (activeFocusTrack === tid) activeFocusTrack = null;
           if (tid === 'birdDefense') syncBirdModelSummary(f);
           if (this.farmer?.tip?.trackId === tid) this.farmer.tip = null;
+          if (rt && !rt.ruined && !rt.harvested) {
+            if (tid === 'autoSorter' && f.upgrades.autoSorter >= 1 && rt.harvestReady) {
+              rt.diag = tr('Smistatore ottico IA installato! Tocca il campo per raccogliere al 100% (×1.5)!', 'AI Optical Auto-Sorter installed! Tap the field to harvest at 100% (×1.5)!');
+            }
+          }
           if (rt && !this.seasonEnded && !rt.ruined && !rt.harvested) {
             if (tid === 'seeder' && f.upgrades.seeder === 1 && rt.seededFrac < 1) {
               if (this.farmer) this.farmer.sowQueue = this.farmer.sowQueue.filter((q) => q.fieldIdx !== fIdx);
@@ -3265,7 +3327,9 @@ export class FarmGame {
     const phaseLbl = this.phase === 'prep'
       ? tr(`Anno ${this.farm.season} · Inverno`, `Year ${this.farm.season} · Winter`)
       : this.phase === 'hauling'
-        ? tr(`Anno ${this.farm.season} · Consegna raccolto`, `Year ${this.farm.season} · Hauling harvest`)
+        ? (this.haulingHasCrates
+          ? tr(`Anno ${this.farm.season} · Consegna raccolto`, `Year ${this.farm.season} · Hauling harvest`)
+          : tr(`Anno ${this.farm.season} · Rientro in fattoria`, `Year ${this.farm.season} · Returning to farmhouse`))
         : this.phase === 'house_emails'
           ? tr(`Anno ${this.farm.season} · Email in fattoria`, `Year ${this.farm.season} · Farmhouse Emails`)
           : this.phase === 'emerging'
@@ -3277,7 +3341,7 @@ export class FarmGame {
     const anyAuto = this.farm.fields.some((f) => f.owned && fieldAutomationScore(f) > 0);
     const mailCount = (this.pendingEmail ? 1 : 0) + (this.houseEmailQueue?.length || 0);
     const showMail = (this.phase === 'house_emails' || this.phase === 'emerging') && !!this.pendingEmail;
-    const sig = `${this.phase}|${this.seasonEnded}|${this.farm.season}|${showMail}|${mailCount}|${anyAuto}|${this.turbo}|${isEn()}`;
+    const sig = `${this.phase}|${this.haulingHasCrates}|${this.seasonEnded}|${this.farm.season}|${showMail}|${mailCount}|${anyAuto}|${this.turbo}|${isEn()}`;
 
     if (this._statusSig !== sig) {
       this._statusSig = sig;
@@ -3335,7 +3399,9 @@ export class FarmGame {
       : '';
 
     const diagBody = this.phase === 'hauling'
-      ? tr('Il contadino raccoglie e impila le casse di raccolto verso la casa colonica…', 'Farmer stacking & hauling the harvest crates up to the farmhouse…')
+      ? (this.haulingHasCrates
+        ? tr('Il contadino raccoglie e impila le casse di raccolto verso la casa colonica…', 'Farmer stacking & hauling the harvest crates up to the farmhouse…')
+        : tr('Il contadino rientra alla casa colonica per controllare le email…', 'Farmer walking up to the farmhouse to check neighbor emails…'))
       : this.phase === 'house_emails'
         ? tr('Dentro la casa colonica: controlla le email di consulenza dei vicini!', 'Inside the farmhouse: checking neighbor consulting emails!')
         : this.phase === 'emerging'

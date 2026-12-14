@@ -935,7 +935,12 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
           `<b>${tr(`Campo #${fieldIdx + 1} · Laboratorio Funghi`, `Field #${fieldIdx + 1} · Fungus Lab`)}</b>` +
-          `<button class="btn rl-mini" id="flm-close">${tr('Chiudi', 'Close')}</button>` +
+          '<div style="display:flex;gap:4px">' +
+            ((labLv < 2 || fungLv < 2) && onOpenShop
+              ? `<button class="btn rl-mini" id="fl-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
+              : '') +
+            `<button class="btn rl-mini" id="flm-close">${tr('Chiudi', 'Close')}</button>` +
+          '</div>' +
         '</div>' +
         `<div class="fm-hint">${tr('Scegli gli assi X e Y che separano i cluster colorati del fungo, poi tocca il grafico per piazzare il fungicida del colore giusto!', 'Select X & Y axes that separate the colored spore clusters, then tap the plot to drop the matching fungicide!')}</div>` +
         (missingFung ? `<div class="fm-note warn">${tr(`Questo fungo ha ceppi extra! Compra "${neededName}" direttamente nel Negozio per eliminarli tutti.`, `This outbreak has extra fungal strains! Buy "${neededName}" in the Shop to cure them all.`)}</div>` : '') +
@@ -976,6 +981,11 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
       activeStrain = Number(b.dataset.strain);
       render();
     }));
+    overlay.querySelector('#fl-upg')?.addEventListener('click', () => {
+      const recTrack = (missingFung && fungLv < 2) ? 'fungicide' : (labLv < 2 ? 'fungusLab' : 'fungicide');
+      overlay.hidden = true;
+      onOpenShop?.(recTrack);
+    });
     overlay.querySelector('#flm-buy-fung')?.addEventListener('click', () => {
       overlay.hidden = true;
       onOpenShop?.('fungicide');
@@ -1102,303 +1112,321 @@ export function makeSoilTruth(complexity = 1, seed = 1) {
   };
 }
 
+function halfPlaneBoxPoly(L, wantPos, W, H) {
+  const box = [[0, 0], [W, 0], [W, H], [0, H]];
+  const sign = wantPos ? 1 : -1;
+  const evalSide = (px, py) => {
+    const u = px / W, v = py / H;
+    return ((L.x2 - L.x1) * (v - L.y1) - (L.y2 - L.y1) * (u - L.x1)) * sign;
+  };
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const A = box[i], B = box[(i + 1) % 4];
+    const fA = evalSide(A[0], A[1]);
+    const fB = evalSide(B[0], B[1]);
+    if (fA >= -1e-9) out.push(A);
+    if ((fA > 1e-9 && fB < -1e-9) || (fA < -1e-9 && fB > 1e-9)) {
+      const t = fA / (fA - fB);
+      out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]);
+    }
+  }
+  return out;
+}
+
 export function evaluateSoilPlan(truth, shapes, invert, sysLv, readSamples = null, revealRad = 0.14) {
   const safeShapes = Array.isArray(shapes) ? shapes : [];
-  const lines = safeShapes.filter((sh) => sh.type !== 'circle');
-  const circles = safeShapes.filter((sh) => sh.type === 'circle');
-
-  // Precompute deterministic sample points strictly inside completed sensor reveal circles (never peeking!)
-  const sensorPts = [];
-  if (Array.isArray(readSamples) && readSamples.length > 0) {
-    const rad = clamp(Number(revealRad) || 0.14, 0.04, 0.35);
-    const seen = new Set();
-    for (const s of readSamples) {
-      if (!s || typeof s.u !== 'number' || typeof s.v !== 'number') continue;
-      for (let iy = -2; iy <= 2; iy++) {
-        for (let ix = -2; ix <= 2; ix++) {
-          const du = ix * rad * 0.42;
-          const dv = iy * rad * 0.42;
-          if (Math.hypot(du, dv) > rad + 1e-6) continue;
-          const su = clamp(s.u + du, 0.01, 0.99);
-          const sv = clamp(s.v + dv, 0.01, 0.99);
-          const key = (Math.round(su * 40) << 7) | Math.round(sv * 40);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          sensorPts.push({ u: su, v: sv, needs: !!truth(su, sv) });
-        }
-      }
+  const activeShapes = [];
+  for (const sh of safeShapes) {
+    if (!sh) continue;
+    if (sh.type === 'circle') {
+      const cx = typeof sh.cx === 'number' ? sh.cx : Number(sh.mx) || 0;
+      const cy = typeof sh.cy === 'number' ? sh.cy : Number(sh.my) || 0;
+      const r = Number(sh.r) || 0;
+      if (r >= 0.025) activeShapes.push({ type: 'circle', cx, cy, r });
+    } else {
+      const x1 = Number(sh.x1) || 0, y1 = Number(sh.y1) || 0;
+      const x2 = Number(sh.x2) || 0, y2 = Number(sh.y2) || 0;
+      if (Math.hypot(x2 - x1, y2 - y1) >= 0.025) activeShapes.push({ type: 'line', x1, y1, x2, y2 });
     }
+    if (activeShapes.length >= 6) break;
   }
 
-  const evalSensorStats = (pred) => {
-    let nIn = 0, hIn = 0, nOut = 0, hOut = 0;
-    for (const pt of sensorPts) {
-      if (pred(pt.u, pt.v)) {
-        if (pt.needs) nIn++; else hIn++;
-      } else {
-        if (pt.needs) nOut++; else hOut++;
-      }
-    }
-    return {
-      nIn,
-      hIn,
-      nOut,
-      hOut,
-      scoreIn: nIn * 1.2 - hIn * 1.0,
-      scoreOut: nOut * 1.2 - hOut * 1.0,
-    };
-  };
-
+  const M = activeShapes.length;
   const rawCross = (L, u, v) => (L.x2 - L.x1) * (v - L.y1) - (L.y2 - L.y1) * (u - L.x1);
-
-  const lineMidInUnitBox = (L) => {
-    const seg = clipLineToBox(L.x1 * 1000, L.y1 * 1000, L.x2 * 1000, L.y2 * 1000, 1000, 1000);
-    if (seg) return { u: (seg.ax + seg.bx) / 2000, v: (seg.ay + seg.by) / 2000 };
-    return { u: clamp((L.x1 + L.x2) * 0.5, 0, 1), v: clamp((L.y1 + L.y2) * 0.5, 0, 1) };
+  const cellId = (u, v) => {
+    let cid = 0;
+    for (let k = 0; k < M; k++) {
+      const sh = activeShapes[k];
+      if (sh.type === 'circle') {
+        if (Math.hypot(u - sh.cx, v - sh.cy) <= sh.r) cid |= (1 << k);
+      } else if (rawCross(sh, u, v) >= 0) {
+        cid |= (1 << k);
+      }
+    }
+    return cid;
   };
 
-  const intersectLines = (A, B) => {
-    const dax = A.x2 - A.x1, day = A.y2 - A.y1;
-    const dbx = B.x2 - B.x1, dby = B.y2 - B.y1;
-    const det = dax * dby - day * dbx;
-    if (Math.abs(det) < 1e-7) return null;
-    const t = ((B.x1 - A.x1) * dby - (B.y1 - A.y1) * dbx) / det;
-    return { u: A.x1 + t * dax, v: A.y1 + t * day };
-  };
+  const numCells = 1 << M;
+  const selectedCell = new Uint8Array(numCells);
 
-  // 1. Circle composite zone: nested circles cancel into a donut/crescent ring; separate circles union for twin islands!
-  let circleZone = null;
-  if (circles.length === 1) {
-    const c0 = circles[0];
-    circleZone = (u, v) => Math.hypot(u - c0.cx, v - c0.cy) <= c0.r;
-  } else if (circles.length >= 2) {
-    const c0 = circles[0], c1 = circles[1];
-    const big = c0.r >= c1.r ? c0 : c1;
-    const small = c0.r >= c1.r ? c1 : c0;
-    const centerDist = Math.hypot(c0.cx - c1.cx, c0.cy - c1.cy);
-    const geomNested = centerDist < big.r * 0.8 && (big.r - small.r) > 0.035;
-    const ringFn = (u, v) => Math.hypot(u - big.cx, v - big.cy) <= big.r && Math.hypot(u - small.cx, v - small.cy) > small.r;
-    const unionFn = (u, v) => circles.some((c) => Math.hypot(u - c.cx, v - c.cy) <= c.r);
-    if (!geomNested) {
-      circleZone = unionFn;
-    } else if (sensorPts.length > 0) {
-      const stRing = evalSensorStats(ringFn);
-      const stUnion = evalSensorStats(unionFn);
-      circleZone = stUnion.scoreIn > stRing.scoreIn + 2.0 ? unionFn : ringFn;
-    } else {
-      circleZone = ringFn;
-    }
-  }
+  if (M > 0) {
+    const baseRad = clamp(Number(revealRad) || 0.14, 0.03, 0.45);
+    const doneSensors = Array.isArray(readSamples)
+      ? readSamples
+          .filter((s) => s && typeof s.u === 'number' && typeof s.v === 'number' && s.done !== false)
+          .map((s) => {
+            const effRad = clamp(Number(s.r || baseRad) || 0.14, 0.03, 0.45);
+            const rx = typeof s.rx === 'number' && s.rx > 0 ? s.rx : effRad;
+            const ry = typeof s.ry === 'number' && s.ry > 0 ? s.ry : effRad;
+            const hasExplicitDry = typeof s.dry === 'boolean';
+            const centerTruth = typeof truth === 'function' ? Boolean(truth(s.u, s.v)) : Boolean(s.dry);
+            const useTruthDisk = typeof truth === 'function' && (!hasExplicitDry || centerTruth === s.dry);
+            return { u: s.u, v: s.v, rx, ry, dryCenter: hasExplicitDry ? s.dry : centerTruth, useTruthDisk };
+          })
+      : [];
 
-  // 2. Build drag-direction-invariant autoZone from lines & circles
-  let autoZone = null;
-  if (!safeShapes.length) {
-    autoZone = () => false;
-  } else if (circles.length > 0 && lines.length === 0) {
-    if (sensorPts.length > 0) {
-      const st = evalSensorStats(circleZone);
-      autoZone = (st.nIn <= st.hIn && st.scoreOut > st.scoreIn)
-        ? (u, v) => !circleZone(u, v)
-        : circleZone;
-    } else {
-      autoZone = circleZone;
-    }
-  } else if (circles.length === 0 && lines.length === 1) {
-    const L0 = lines[0];
-    let sign0 = 1;
-    if (sensorPts.length > 0) {
-      const stPos = evalSensorStats((u, v) => rawCross(L0, u, v) >= 0);
-      if (stPos.scoreOut > stPos.scoreIn) sign0 = -1;
-    }
-    autoZone = sign0 >= 0
-      ? (u, v) => rawCross(L0, u, v) >= 0
-      : (u, v) => rawCross(L0, u, v) <= 0;
-  } else {
-    // Multi-line (k >= 2) or Circle + Line combinations:
-    // Enumerate cell sign signatures over [0,1]^2 (or restricted to circleZone) so EVERY line acts as an active canceling boundary!
-    const k = Math.min(lines.length, 6);
-    const activeLines = lines.slice(0, k);
-    const numSigs = 1 << k;
-    const allMask = numSigs - 1;
-    const counts = new Int32Array(numSigs);
-    const sumU = new Float64Array(numSigs);
-    const sumV = new Float64Array(numSigs);
+    const cellArea = new Float64Array(numCells);
+    const sumU = new Float64Array(numCells);
+    const sumV = new Float64Array(numCells);
+    const borderHits = new Int32Array(numCells);
+    const visNeed = new Float64Array(numCells);
+    const visOk = new Float64Array(numCells);
 
-    const recordPt = (u, v) => {
-      if (circleZone && !circleZone(u, v)) return;
-      let sig = 0;
-      for (let i = 0; i < k; i++) {
-        if (rawCross(activeLines[i], u, v) >= 0) sig |= (1 << i);
-      }
-      counts[sig] += 1;
-      sumU[sig] += u;
-      sumV[sig] += v;
-    };
+    // Sample a fine 40 x 28 grid over [0, 1]^2 (strictly evaluating ground truth ONLY inside completed sensor windows!)
+    const GX = 40, GY = 28;
+    for (let iy = 0; iy < GY; iy++) {
+      const v = (iy + 0.5) / GY;
+      const onBorderY = iy === 0 || iy === GY - 1;
+      for (let ix = 0; ix < GX; ix++) {
+        const u = (ix + 0.5) / GX;
+        const cid = cellId(u, v);
+        cellArea[cid] += 1;
+        sumU[cid] += u;
+        sumV[cid] += v;
+        if (onBorderY || ix === 0 || ix === GX - 1) borderHits[cid] += 1;
 
-    const G = 28;
-    for (let iy = 0; iy < G; iy++) {
-      const v = (iy + 0.5) / G;
-      for (let ix = 0; ix < G; ix++) {
-        recordPt((ix + 0.5) / G, v);
-      }
-    }
-
-    // Add exact analytic interior probe points so even razor-thin bands or tiny triangles/circles are always detected
-    const mids = activeLines.map(lineMidInUnitBox);
-    for (let i = 0; i < k; i++) {
-      for (let j = i + 1; j < k; j++) {
-        recordPt((mids[i].u + mids[j].u) * 0.5, (mids[i].v + mids[j].v) * 0.5);
-      }
-    }
-    if (k === 3) {
-      const p01 = intersectLines(activeLines[0], activeLines[1]);
-      const p12 = intersectLines(activeLines[1], activeLines[2]);
-      const p20 = intersectLines(activeLines[2], activeLines[0]);
-      if (p01 && p12 && p20) {
-        const tu = (p01.u + p12.u + p20.u) / 3;
-        const tv = (p01.v + p12.v + p20.v) / 3;
-        if (tu >= 0 && tu <= 1 && tv >= 0 && tv <= 1) recordPt(tu, tv);
-      }
-    }
-    for (const c of circles) {
-      recordPt(clamp(c.cx, 0.001, 0.999), clamp(c.cy, 0.001, 0.999));
-    }
-
-    // Find all non-empty sign signatures that maximize the number of active canceling boundary lines
-    let maxActiveBounds = -1;
-    const activeBoundsOf = new Int32Array(numSigs);
-    let totalRecorded = 0;
-    for (let sig = 0; sig < numSigs; sig++) {
-      totalRecorded += counts[sig];
-      if (counts[sig] <= 0) continue;
-      let act = 0;
-      for (let i = 0; i < k; i++) {
-        if (counts[sig ^ (1 << i)] > 0) act++;
-      }
-      activeBoundsOf[sig] = act;
-      if (act > maxActiveBounds) maxActiveBounds = act;
-    }
-
-    const validSigs = [];
-    for (let sig = 0; sig < numSigs; sig++) {
-      if (counts[sig] > 0 && activeBoundsOf[sig] === maxActiveBounds) {
-        validSigs.push(sig);
-      }
-    }
-
-    const regionOf = (sig) => (u, v) => {
-      if (circleZone && !circleZone(u, v)) return false;
-      for (let i = 0; i < k; i++) {
-        const cr = rawCross(activeLines[i], u, v);
-        if (((sig >> i) & 1) ? cr < 0 : cr > 0) return false;
-      }
-      return true;
-    };
-
-    if (!validSigs.length) {
-      autoZone = circleZone || (() => false);
-    } else if (circleZone) {
-      // Circle(s) sliced by line(s): geometric default keeps circle centroid side, sensors pick dry slice
-      const ccU = circles.reduce((a, c) => a + c.cx, 0) / circles.length;
-      const ccV = circles.reduce((a, c) => a + c.cy, 0) / circles.length;
-      const geomRank = (sig) => {
-        let match = 0;
-        for (let i = 0; i < k; i++) {
-          const cr = rawCross(activeLines[i], ccU, ccV);
-          if (Math.abs(cr) > 1e-4 && ((cr >= 0 ? 1 : 0) === ((sig >> i) & 1))) match++;
-        }
-        return match * 10000 + counts[sig];
-      };
-      const sortedGeom = [...validSigs].sort((a, b) => geomRank(b) - geomRank(a));
-      const geomSig = sortedGeom[0];
-
-      if (sensorPts.length === 0) {
-        autoZone = regionOf(geomSig);
-      } else {
-        let bestSig = geomSig;
-        let bestStats = evalSensorStats(regionOf(geomSig));
-        for (const sig of sortedGeom) {
-          const st = evalSensorStats(regionOf(sig));
-          if (st.scoreIn > bestStats.scoreIn + 1e-6) {
-            bestStats = st;
-            bestSig = sig;
+        if (doneSensors.length > 0) {
+          let seenBy = null;
+          for (let si = 0; si < doneSensors.length; si++) {
+            const s = doneSensors[si];
+            const dx = (u - s.u) / s.rx;
+            const dy = (v - s.v) / s.ry;
+            if (dx * dx + dy * dy <= 1.0) {
+              seenBy = s;
+              break;
+            }
+          }
+          if (seenBy) {
+            const needs = seenBy.useTruthDisk ? Boolean(truth(u, v)) : seenBy.dryCenter;
+            if (needs) visNeed[cid] += 1;
+            else visOk[cid] += 1;
           }
         }
-        const fn = regionOf(bestSig);
-        const margin = validSigs.length > 1 ? 4.5 : 0;
-        autoZone = (bestStats.nIn <= bestStats.hIn && bestStats.scoreOut > bestStats.scoreIn + margin)
-          ? (u, v) => !fn(u, v)
-          : fn;
+      }
+    }
+
+    // Add exact sensor center readings with weight 4 so point-sensor tests & tight corridors vote crisply
+    for (const s of doneSensors) {
+      const su = clamp(s.u, 0.001, 0.999), sv = clamp(s.v, 0.001, 0.999);
+      const cid = cellId(su, sv);
+      if (cellArea[cid] <= 0) {
+        cellArea[cid] += 0.05;
+        sumU[cid] += su * 0.05;
+        sumV[cid] += sv * 0.05;
+      }
+      if (s.dryCenter) visNeed[cid] += 4;
+      else visOk[cid] += 4;
+    }
+
+    // Add analytic interior probe points so thin bands, small circles, or tight triangles always register
+    const lineIdx = [];
+    const circIdx = [];
+    for (let k = 0; k < M; k++) {
+      if (activeShapes[k].type === 'circle') circIdx.push(k);
+      else lineIdx.push(k);
+    }
+    const probeInterior = (u, v) => {
+      if (u < 0 || u > 1 || v < 0 || v > 1) return;
+      const cid = cellId(u, v);
+      if (cellArea[cid] <= 0) {
+        cellArea[cid] += 0.05;
+        sumU[cid] += u * 0.05;
+        sumV[cid] += v * 0.05;
+      }
+    };
+    const lineMidInUnitBox = (L) => {
+      const seg = clipLineToBox(L.x1 * 1000, L.y1 * 1000, L.x2 * 1000, L.y2 * 1000, 1000, 1000);
+      if (seg) return { u: (seg.ax + seg.bx) / 2000, v: (seg.ay + seg.by) / 2000 };
+      return { u: clamp((L.x1 + L.x2) * 0.5, 0, 1), v: clamp((L.y1 + L.y2) * 0.5, 0, 1) };
+    };
+    const intersectLines = (A, B) => {
+      const dax = A.x2 - A.x1, day = A.y2 - A.y1;
+      const dbx = B.x2 - B.x1, dby = B.y2 - B.y1;
+      const det = dax * dby - day * dbx;
+      if (Math.abs(det) < 1e-7) return null;
+      const t = ((B.x1 - A.x1) * dby - (B.y1 - A.y1) * dbx) / det;
+      return { u: A.x1 + t * dax, v: A.y1 + t * day };
+    };
+    const mids = lineIdx.map((k) => lineMidInUnitBox(activeShapes[k]));
+    for (let i = 0; i < mids.length; i++) {
+      for (let j = i + 1; j < mids.length; j++) {
+        probeInterior((mids[i].u + mids[j].u) * 0.5, (mids[i].v + mids[j].v) * 0.5);
+      }
+    }
+    if (lineIdx.length === 3) {
+      const L0 = activeShapes[lineIdx[0]], L1 = activeShapes[lineIdx[1]], L2 = activeShapes[lineIdx[2]];
+      const p01 = intersectLines(L0, L1), p12 = intersectLines(L1, L2), p20 = intersectLines(L2, L0);
+      if (p01 && p12 && p20) probeInterior((p01.u + p12.u + p20.u) / 3, (p01.v + p12.v + p20.v) / 3);
+    }
+    for (const ck of circIdx) {
+      const c = activeShapes[ck];
+      probeInterior(clamp(c.cx, 0.001, 0.999), clamp(c.cy, 0.001, 0.999));
+    }
+
+    // Build clean geometric default selection mask (used before sensors finish reading, or when only wet sides were probed)
+    let geomNested = false;
+    let bigK = -1, smallK = -1;
+    if (circIdx.length >= 2) {
+      const k0 = circIdx[0], k1 = circIdx[1];
+      const c0 = activeShapes[k0], c1 = activeShapes[k1];
+      bigK = c0.r >= c1.r ? k0 : k1;
+      smallK = bigK === k0 ? k1 : k0;
+      const big = activeShapes[bigK], small = activeShapes[smallK];
+      const centerDist = Math.hypot(c0.cx - c1.cx, c0.cy - c1.cy);
+      geomNested = centerDist < big.r * 0.8 && (big.r - small.r) > 0.035;
+    }
+    const inCircleGeom = (cid) => {
+      if (!circIdx.length) return true;
+      if (circIdx.length === 1) return ((cid >> circIdx[0]) & 1) === 1;
+      if (geomNested) return ((cid >> bigK) & 1) === 1 && ((cid >> smallK) & 1) === 0;
+      return circIdx.some((ck) => ((cid >> ck) & 1) === 1);
+    };
+
+    const geomSelected = new Uint8Array(numCells);
+    if (lineIdx.length === 0) {
+      for (let cid = 0; cid < numCells; cid++) {
+        if (cellArea[cid] > 0 && inCircleGeom(cid)) geomSelected[cid] = 1;
+      }
+    } else if (lineIdx.length === 1 && circIdx.length === 0) {
+      const k0 = lineIdx[0];
+      for (let cid = 0; cid < numCells; cid++) {
+        if (cellArea[cid] > 0 && (((cid >> k0) & 1) === 1)) geomSelected[cid] = 1;
       }
     } else {
-      // Pure multi-line (2 or 3+ lines): enclosed band, wedge, bent corridor, or central triangle!
-      const isClosed = (sig) => counts[sig ^ allMask] === 0;
-      const geomScore = (sig) => {
-        const cu = sumU[sig] / counts[sig];
-        const cv = sumV[sig] / counts[sig];
-        const centerDist = Math.hypot(cu - 0.5, cv - 0.5);
-        const areaFrac = counts[sig] / Math.max(1, totalRecorded);
-        return (isClosed(sig) ? 100 : 0) - areaFrac * 2.0 - centerDist;
-      };
-      const sortedGeom = [...validSigs].sort((a, b) => geomScore(b) - geomScore(a));
-      const geomDefaultSig = sortedGeom[0];
+      const allLinesMask = lineIdx.reduce((m, lk) => m | (1 << lk), 0);
+      const cands = [];
+      let maxAct = -1;
+      const actBounds = new Int32Array(numCells);
+      for (let cid = 0; cid < numCells; cid++) {
+        if (cellArea[cid] <= 0 || !inCircleGeom(cid)) continue;
+        let act = 0;
+        for (const lk of lineIdx) {
+          const nb = cid ^ (1 << lk);
+          if (cellArea[nb] > 0 && inCircleGeom(nb)) act++;
+        }
+        actBounds[cid] = act;
+        if (act > maxAct) maxAct = act;
+        cands.push(cid);
+      }
+      const topCands = cands.filter((cid) => actBounds[cid] === maxAct);
+      if (topCands.length > 0) {
+        if (circIdx.length > 0) {
+          const ccU = circIdx.reduce((a, ck) => a + activeShapes[ck].cx, 0) / circIdx.length;
+          const ccV = circIdx.reduce((a, ck) => a + activeShapes[ck].cy, 0) / circIdx.length;
+          const rankCircSlice = (cid) => {
+            let match = 0;
+            for (const lk of lineIdx) {
+              const cr = rawCross(activeShapes[lk], ccU, ccV);
+              if (Math.abs(cr) > 1e-4 && ((cr >= 0 ? 1 : 0) === ((cid >> lk) & 1))) match++;
+            }
+            return match * 10000 + cellArea[cid];
+          };
+          topCands.sort((a, b) => rankCircSlice(b) - rankCircSlice(a));
+          geomSelected[topCands[0]] = 1;
+        } else {
+          const totalGrid = GX * GY;
+          const rankLineCell = (cid) => {
+            const enclosed = borderHits[cid] === 0 ? 1000 : 0;
+            const oppEmpty = cellArea[cid ^ allLinesMask] <= 0 ? 100 : 0;
+            const cu = sumU[cid] / cellArea[cid];
+            const cv = sumV[cid] / cellArea[cid];
+            return enclosed + oppEmpty - (cellArea[cid] / totalGrid) * 2.0 - Math.hypot(cu - 0.5, cv - 0.5);
+          };
+          topCands.sort((a, b) => rankLineCell(b) - rankLineCell(a));
+          geomSelected[topCands[0]] = 1;
+        }
+      }
+    }
 
-      if (sensorPts.length === 0) {
-        autoZone = regionOf(geomDefaultSig);
-      } else if (validSigs.length === 1) {
-        // Unique active band / corridor between the lines (e.g., 2 parallel/angled lines across the field!)
-        const bandFn = regionOf(validSigs[0]);
-        const st = evalSensorStats(bandFn);
-        autoZone = (st.nIn <= st.hIn && st.scoreOut > st.scoreIn)
-          ? (u, v) => !bandFn(u, v)
-          : bandFn;
-      } else {
-        // Crossing lines (wedges) or 3-line triangle + outer U-cups
-        let bestPosSig = geomDefaultSig;
-        let bestPosStats = evalSensorStats(regionOf(geomDefaultSig));
-        let bestPosAdj = bestPosStats.scoreIn - 1.2 * (counts[geomDefaultSig] / Math.max(1, totalRecorded));
+    if (doneSensors.length === 0) {
+      selectedCell.set(geomSelected);
+    } else {
+      // Case A: Select every partitioned cell whose visible sensor ground truth shows net water/fertilizer need!
+      let anySelected = false;
+      let maxDryRatio = 0;
+      for (let cid = 0; cid < numCells; cid++) {
+        if (cellArea[cid] <= 0) continue;
+        const tot = visNeed[cid] + visOk[cid];
+        if (tot > 0) {
+          if (visNeed[cid] > visOk[cid]) {
+            selectedCell[cid] = 1;
+            anySelected = true;
+          }
+          const ratio = visNeed[cid] / tot;
+          if (ratio > maxDryRatio) maxDryRatio = ratio;
+        }
+      }
 
-        for (const sig of sortedGeom) {
-          const st = evalSensorStats(regionOf(sig));
-          const adj = st.scoreIn - 1.2 * (counts[sig] / Math.max(1, totalRecorded));
-          if (adj > bestPosAdj + 1e-6) {
-            bestPosAdj = adj;
-            bestPosStats = st;
-            bestPosSig = sig;
+      // Subtle edge-clip fallback: if a sensor barely clipped a dry border (0 < visNeed <= visOk everywhere)
+      if (!anySelected && maxDryRatio >= 0.25) {
+        for (let cid = 0; cid < numCells; cid++) {
+          const tot = visNeed[cid] + visOk[cid];
+          if (cellArea[cid] > 0 && tot > 0 && (visNeed[cid] / tot) >= maxDryRatio - 0.05) {
+            selectedCell[cid] = 1;
+            anySelected = true;
           }
         }
+      }
 
-        // Check if the user enclosed a moist oasis/wedge so the complement (!region) should be irrigated instead
-        let bestCompSig = -1;
-        let bestCompScore = -Infinity;
-        for (const sig of sortedGeom) {
-          const st = evalSensorStats(regionOf(sig));
-          if (st.nIn <= st.hIn && st.scoreOut > st.scoreIn) {
-            const compAdj = st.scoreOut + (isClosed(sig) ? 0.25 : 0);
-            if (compAdj > bestCompScore) {
-              bestCompScore = compAdj;
-              bestCompSig = sig;
+      // If player drew 2 disjoint circles and ran out of sensors for the 2nd circle (not probed wet & not a donut cutout)
+      if (anySelected && !geomNested && circIdx.length >= 2 && lineIdx.length === 0) {
+        for (const ck of circIdx) {
+          let circVisTot = 0;
+          for (let cid = 0; cid < numCells; cid++) {
+            if (((cid >> ck) & 1) === 1) circVisTot += visNeed[cid] + visOk[cid];
+          }
+          if (circVisTot === 0) {
+            for (let cid = 0; cid < numCells; cid++) {
+              if (cellArea[cid] > 0 && ((cid >> ck) & 1) === 1) selectedCell[cid] = 1;
             }
           }
         }
+      }
 
-        if (bestCompSig >= 0 && (
-          bestPosStats.scoreIn <= 0 ||
-          evalSensorStats(regionOf(bestCompSig)).scoreOut > bestPosStats.scoreIn + 4.5
-        )) {
-          const fn = regionOf(bestCompSig);
-          autoZone = (u, v) => !fn(u, v);
-        } else {
-          autoZone = regionOf(bestPosSig);
+      // Case B: If ALL probed cells were healthy/wet (anySelected === false), automatically irrigate the unsampled opposite/interior zone!
+      if (!anySelected) {
+        let anyGeomUnsampled = false;
+        for (let cid = 0; cid < numCells; cid++) {
+          if (cellArea[cid] > 0 && (visNeed[cid] + visOk[cid]) === 0 && geomSelected[cid] === 1) {
+            anyGeomUnsampled = true;
+            break;
+          }
+        }
+        for (let cid = 0; cid < numCells; cid++) {
+          if (cellArea[cid] > 0 && (visNeed[cid] + visOk[cid]) === 0) {
+            if (!anyGeomUnsampled || geomSelected[cid] === 1) {
+              selectedCell[cid] = 1;
+            }
+          }
         }
       }
     }
   }
 
   const inRegion = (u, v) => {
-    if (!safeShapes.length) return !!invert;
-    const side = autoZone(u, v);
-    return invert ? !side : side;
+    if (!M) return Boolean(invert);
+    const raw = selectedCell[cellId(u, v)] === 1;
+    return invert ? !raw : raw;
   };
 
   let needTotal = 0, healed = 0, wasted = 0, totalCells = 0;
@@ -1420,7 +1448,7 @@ export function evaluateSoilPlan(truth, shapes, invert, sysLv, readSamples = nul
   const wasteFrac = totalCells ? wasted / totalCells : 0;
   const discount = sysLv >= 1 ? 0.6 : 1.0;
   const cost = Math.max(2, Math.round((2 + wasteFrac * 18) * discount));
-  return { coverage, wasteFrac, cost, inRegion, truth };
+  return { coverage, wasteFrac, cost, inRegion, truth, activeShapes, selectedCell };
 }
 
 export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCropId, onApplied, onOpenShop, onClose }) {
@@ -1438,7 +1466,13 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   const maxCircles = sysLv >= 1 ? 2 : 0;
   const allowCircle = maxCircles > 0;
 
-  const samples = []; // { u, v, placedAt, readMs }
+  const LOG_W = 280;
+  const LOG_H = 175;
+  const dpr = Math.max(2, Math.min(3, Math.ceil((typeof window !== 'undefined' && window.devicePixelRatio) || 2)));
+  const HI_W = LOG_W * dpr;
+  const HI_H = LOG_H * dpr;
+
+  const samples = []; // { u, v, placedAt, readMs, rx, ry }
   const shapes = [];  // { type:'line', x1,y1,x2,y2 } | { type:'circle', cx,cy,r }
   let tool = 'sample'; // 'sample' | 'line' | 'circle'
   let invert = false;
@@ -1447,11 +1481,35 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   let raf = 0;
 
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
-  const tintCol = isWater ? 'rgba(66, 188, 245, 0.28)' : 'rgba(164, 224, 68, 0.28)';
-  const pipeCol = isWater ? '#7ce8ff' : '#c8f560';
+  const shadeSolid = isWater ? '#38bdf8' : '#74c69d';
+  const shadeAlpha = isWater ? 0.31 : 0.30;
+  const pipeCore = isWater ? '#48cae4' : '#52b788';
+  const pipeGlow = isWater ? '#caf0f8' : '#d8f3dc';
+
+  // Pre-render crisp 1x pixel-art soil textures once so 2x/3x High-DPI blits stay razor-sharp & fast!
+  const mkOff = (w, h) => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  };
+  const coverBuf = mkOff(LOG_W, LOG_H);
+  const truthBuf = mkOff(LOG_W, LOG_H);
+  const shadeBuf = mkOff(HI_W, HI_H);
+  if (coverBuf) {
+    const cctx = coverBuf.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    drawSoilBackdropPx(cctx, LOG_W, LOG_H, truth, false, isWater);
+  }
+  if (truthBuf) {
+    const tctx = truthBuf.getContext('2d');
+    tctx.imageSmoothingEnabled = false;
+    drawSoilBackdropPx(tctx, LOG_W, LOG_H, truth, true, isWater);
+  }
 
   const makeLiveShape = (d) => {
-    if (!d || Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 0.02) return null;
+    if (!d || Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 0.025) return null;
     if (d.type === 'circle') {
       return { type: 'circle', cx: d.x1, cy: d.y1, r: clamp(Math.hypot(d.x2 - d.x1, d.y2 - d.y1), 0.06, 0.48) };
     }
@@ -1484,14 +1542,27 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   const drawSoil = (now = performance.now()) => {
     const cv = overlay.querySelector('#sm-can');
     if (!cv) return;
+    if (cv.width !== HI_W || cv.height !== HI_H) {
+      cv.width = HI_W;
+      cv.height = HI_H;
+    }
     const ctx = cv.getContext('2d');
-    const W = cv.width, H = cv.height;
+    const W = HI_W, H = HI_H;
+
+    // 1. Crisp pixel-art topsoil cover (or full revealed ground-truth map after applying!)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
+    const baseSrc = applied ? truthBuf : coverBuf;
+    if (baseSrc) {
+      ctx.drawImage(baseSrc, 0, 0, W, H);
+    } else {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      drawSoilBackdropPx(ctx, LOG_W, LOG_H, truth, !!applied, isWater);
+      ctx.restore();
+    }
 
-    // 1. Pixel-art topsoil cover (or full revealed truth map after applying!)
-    drawSoilBackdropPx(ctx, W, H, truth, !!applied, isWater);
-
-    // 2. Revealed circular soil reading windows around sensors whose reading timer has completed!
+    // 2. Revealed circular soil reading windows around completed sensors (crisp soil pixels inside smooth High-DPI ring!)
     if (!applied) {
       for (const s of samples) {
         const elapsed = now - s.placedAt;
@@ -1500,75 +1571,163 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         const cx = s.u * W, cy = s.v * H;
         const rad = revealRad * Math.min(W, H) * pop;
         ctx.save();
+        ctx.imageSmoothingEnabled = true;
         ctx.beginPath();
         ctx.arc(cx, cy, rad, 0, Math.PI * 2);
         ctx.clip();
-        const step = 4;
-        const x0 = Math.max(0, Math.floor((cx - rad) / step) * step);
-        const y0 = Math.max(0, Math.floor((cy - rad) / step) * step);
-        for (let py = y0; py < Math.min(H, cy + rad); py += step) {
-          for (let px0 = x0; px0 < Math.min(W, cx + rad); px0 += step) {
-            drawSoilCellPx(ctx, px0, py, step, truth((px0 + 2) / W, (py + 2) / H), isWater);
-          }
+        ctx.imageSmoothingEnabled = false;
+        if (truthBuf) {
+          ctx.drawImage(truthBuf, 0, 0, W, H);
+        } else {
+          ctx.scale(dpr, dpr);
+          drawSoilBackdropPx(ctx, LOG_W, LOG_H, truth, true, isWater);
         }
         ctx.restore();
-        ctx.strokeStyle = '#22313a';
-        ctx.lineWidth = 3;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.strokeStyle = '#1d2d36';
+        ctx.lineWidth = 3.0 * dpr;
         ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = '#f5ca63';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.5 * dpr;
         ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
       }
     }
 
-    // 3. Live shaded treatment zone tint (updates INSTANTANEOUSLY as you drag!)
+    // 3. Buttery-smooth anti-aliased vector treatment zone shading (zero blocky staircase edges!)
     const activeShapes = getActiveShapes();
     if (activeShapes.length > 0) {
       const effInvert = makeLiveShape(liveDrag) ? false : invert;
       const ev = evaluateSoilPlan(truth, activeShapes, effInvert, sysLv, getReadSamples(now), revealRad);
-      const step = 8;
-      ctx.fillStyle = tintCol;
-      for (let py = 0; py < H; py += step) {
-        for (let px0 = 0; px0 < W; px0 += step) {
-          if (ev.inRegion((px0 + 4) / W, (py + 4) / H)) {
-            ctx.fillRect(px0, py, step, step);
+      const parsed = ev.activeShapes || [];
+      const selMask = ev.selectedCell;
+      const M = parsed.length;
+
+      if (M > 0 && selMask) {
+        const targetCtx = shadeBuf ? shadeBuf.getContext('2d') : ctx;
+        if (shadeBuf) {
+          targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+          targetCtx.clearRect(0, 0, W, H);
+          targetCtx.imageSmoothingEnabled = true;
+        }
+        const totalCids = 1 << M;
+        for (let cid = 0; cid < totalCids; cid++) {
+          const isChosen = effInvert ? (selMask[cid] === 0) : (selMask[cid] === 1);
+          if (!isChosen) continue;
+          targetCtx.save();
+          let validPoly = true;
+          for (let k = 0; k < M; k++) {
+            const sh = parsed[k];
+            const bit = (cid >> k) & 1;
+            targetCtx.beginPath();
+            if (sh.type === 'circle') {
+              if (bit === 1) {
+                targetCtx.ellipse(sh.cx * W, sh.cy * H, sh.r * W, sh.r * H, 0, 0, Math.PI * 2);
+                targetCtx.clip();
+              } else {
+                targetCtx.rect(-8, -8, W + 16, H + 16);
+                targetCtx.ellipse(sh.cx * W, sh.cy * H, sh.r * W, sh.r * H, 0, 0, Math.PI * 2);
+                targetCtx.clip('evenodd');
+              }
+            } else {
+              const poly = halfPlaneBoxPoly(sh, bit === 1, W, H);
+              if (poly.length < 3) { validPoly = false; break; }
+              targetCtx.moveTo(poly[0][0], poly[0][1]);
+              for (let pi = 1; pi < poly.length; pi++) targetCtx.lineTo(poly[pi][0], poly[pi][1]);
+              targetCtx.closePath();
+              targetCtx.clip();
+            }
           }
+          if (validPoly) {
+            targetCtx.fillStyle = shadeSolid;
+            if (!shadeBuf) targetCtx.globalAlpha = shadeAlpha;
+            targetCtx.fillRect(0, 0, W, H);
+          }
+          targetCtx.restore();
+        }
+        if (shadeBuf) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.globalAlpha = shadeAlpha;
+          ctx.drawImage(shadeBuf, 0, 0);
+          ctx.restore();
         }
       }
     }
 
-    // 4. Physical IoT Soil Sensor stakes planted in the soil (with live progress bars while measuring!)
+    // 4. Crisp 2x/3x pixel-art IoT Soil Sensor stakes planted in the soil
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.scale(dpr, dpr);
     for (const s of samples) {
       const prog = clamp((now - s.placedAt) / Math.max(1, s.readMs), 0, 1);
-      drawSoilSensorPx(ctx, s.u * W, s.v * H, prog, probeLv, now / 1000);
+      drawSoilSensorPx(ctx, s.u * LOG_W, s.v * LOG_H, prog, probeLv, now / 1000);
     }
+    ctx.restore();
 
-    // 5. Orchard-style edge-to-edge clipped boundary pipes/fences with brass valve posts!
+    // 5. Silky-smooth High-DPI anti-aliased irrigation / fertilizer boundary lines & circles!
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const sh of activeShapes) {
       if (sh.type === 'circle') {
-        const rPx = sh.r * Math.min(W, H);
-        ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5.2;
-        ctx.beginPath(); ctx.arc(sh.cx * W, sh.cy * H, rPx, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = pipeCol; ctx.lineWidth = 2.4;
-        ctx.stroke();
+        const cx = sh.cx * LOG_W, cy = sh.cy * LOG_H;
+        const rx = sh.r * LOG_W, ry = sh.r * LOG_H;
+        ctx.strokeStyle = 'rgba(15, 28, 36, 0.25)';
+        ctx.lineWidth = 6.4;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = '#1d2d36';
+        ctx.lineWidth = 4.6;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = pipeCore;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = pipeGlow;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+
+        // Smooth circular brass coupling handle on the perimeter
+        const hx = cx + rx, hy = cy;
+        ctx.fillStyle = '#1d2d36';
+        ctx.beginPath(); ctx.arc(hx, hy, 3.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f5ca63';
+        ctx.beginPath(); ctx.arc(hx, hy, 1.9, 0, Math.PI * 2); ctx.fill();
       } else {
-        const seg = clipLineToBox(sh.x1 * W, sh.y1 * H, sh.x2 * W, sh.y2 * H, W, H);
+        const seg = clipLineToBox(sh.x1 * LOG_W, sh.y1 * LOG_H, sh.x2 * LOG_W, sh.y2 * LOG_H, LOG_W, LOG_H);
         if (!seg) continue;
-        ctx.strokeStyle = '#22313a'; ctx.lineWidth = 5.4;
+        ctx.strokeStyle = 'rgba(15, 28, 36, 0.25)';
+        ctx.lineWidth = 6.6;
         ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
-        ctx.strokeStyle = pipeCol; ctx.lineWidth = 2.5;
-        ctx.stroke();
-        const len = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
-        const posts = Math.max(2, Math.floor(len / 28));
-        for (let i = 1; i < posts; i++) {
-          const u = i / posts;
-          const vx = Math.round(seg.ax + (seg.bx - seg.ax) * u);
-          const vy = Math.round(seg.ay + (seg.by - seg.ay) * u);
-          ctx.fillStyle = '#22313a'; ctx.fillRect(vx - 3, vy - 3, 6, 6);
-          ctx.fillStyle = '#f5ca63'; ctx.fillRect(vx - 2, vy - 2, 4, 4);
+
+        ctx.strokeStyle = '#1d2d36';
+        ctx.lineWidth = 4.6;
+        ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
+
+        ctx.strokeStyle = pipeCore;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
+
+        ctx.strokeStyle = pipeGlow;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
+
+        // Smooth circular border valve couplings at clipped endpoints (no stair-stepped blocks along the line!)
+        for (const [vx, vy] of [[seg.ax, seg.ay], [seg.bx, seg.by]]) {
+          ctx.fillStyle = '#1d2d36';
+          ctx.beginPath(); ctx.arc(vx, vy, 3.3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f5ca63';
+          ctx.beginPath(); ctx.arc(vx, vy, 2.0, 0, Math.PI * 2); ctx.fill();
         }
       }
     }
+    ctx.restore();
   };
 
   // Update buttons & note IN PLACE without replacing <canvas>, keeping drags & sensor timers 100% instantaneous!
@@ -1627,7 +1786,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         noteEl.className = 'fm-note';
         const upgTip = sysLv === 0
           ? tr('1 sola linea bagna anche zone sane sulle isole/curve: potenzia per Cerchi e 3 Linee!', '1 straight line oversprays islands & curves — upgrade for Circles & 3 Lines!')
-          : tr('Combina fino a 3 linee o 2 cerchi per isolare isole e curve!', 'Combine up to 3 lines or 2 circles to wrap islands & curves!');
+          : tr('L\'IA seleziona in automatico i lati secchi/poveri visti dai sensori!', 'AI automatically selects the dry/hungry zones seen by your sensors!');
         noteEl.innerHTML = `${tr('Costo stimato:', 'Est. cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)} · ${upgTip}`;
       } else {
         const pending = samples.some((s) => now - s.placedAt < s.readMs);
@@ -1637,8 +1796,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
           noteEl.innerHTML = tr('Sensore in lettura (~2.8s)... Potenzia "Sensori del suolo" per mappare isole e curve all\'istante!', 'Sensor measuring (~2.8s)... Upgrade "Soil Sensors" to map islands & curves fast!');
         } else {
           noteEl.innerHTML = tool === 'sample'
-            ? tr('Tocca il campo per piantare un sensore, poi scegli Linea o Cerchio per delimitare la zona.', 'Tap the plot to plant a sensor, then pick Line or Circle to enclose the target zone.')
-            : tr('Trascina sul campo per tracciare linee o cerchi che isolano la zona da trattare.', 'Drag across the plot to draw lines or circles isolating the zone to treat.');
+            ? tr('Tocca il campo per piantare un sensore, poi traccia linee o cerchi: la zona da trattare viene scelta in automatico!', 'Tap the plot to plant a sensor, then draw lines or circles — the target side is chosen automatically!')
+            : tr('Trascina sul campo per tracciare linee o cerchi: il sistema sceglie il lato migliore in base ai sensori.', 'Drag across the plot to draw lines or circles — the system picks the best side from your sensors.');
         }
       }
     }
@@ -1663,8 +1822,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         '</div>' +
       '</div>' +
       `<div class="fm-hint">${isWater
-        ? tr(`1. Pianta sensori (${speedHint}; ocra = secco, scuro = umido) per scovare isole o onde secche. 2. Delimita la zona senza allagare il suolo sano!`, `1. Plant sensors (${speedHint}; tan = dry, dark = moist) to map wavy zones or dry islands. 2. Enclose the dry area without flooding healthy soil!`)
-        : tr(`1. Pianta sensori (${speedHint}; giallo = carente, verde = ricco) per scovare isole o fasce povere. 2. Concima con precisione!`, `1. Plant sensors (${speedHint}; yellow = hungry, green = rich) to map wavy bands or islands. 2. Fertilize with precision!`)}</div>` +
+        ? tr(`1. Pianta sensori (${speedHint}; ocra = secco, scuro = umido). 2. Traccia linee o cerchi: l'IA irriga in automatico le metà secche viste dai sensori!`, `1. Plant sensors (${speedHint}; tan = dry, dark = moist). 2. Draw lines or circles: the AI automatically waters the dry zones seen by your sensors!`)
+        : tr(`1. Pianta sensori (${speedHint}; giallo = carente, verde = ricco). 2. Traccia linee o cerchi: l'IA concima in automatico le zone povere viste dai sensori!`, `1. Plant sensors (${speedHint}; yellow = hungry, green = rich). 2. Draw lines or circles: the AI automatically fertilizes the hungry zones seen by your sensors!`)}</div>` +
       '<div class="rl-pills" style="margin-bottom:4px">' +
         `<button class="btn rl-pill on" data-stool="sample">${tr('Sensore', 'Sensor')} (0/${maxSamples})</button>` +
         `<button class="btn rl-pill" data-stool="line">${tr('Linea', 'Line')} (0/${maxLines})</button>` +
@@ -1672,7 +1831,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         `<button class="btn rl-pill" id="sm-flip" disabled>${tr('Inverti', 'Flip side')}</button>` +
         `<button class="btn rl-pill" id="sm-clear" disabled>${tr('Reset', 'Reset')}</button>` +
       '</div>' +
-      '<canvas class="fm-plot-can" id="sm-can" width="280" height="175"></canvas>' +
+      `<canvas class="fm-plot-can sharp" id="sm-can" width="${HI_W}" height="${HI_H}" style="image-rendering:auto;aspect-ratio:280/175"></canvas>` +
       '<div class="fm-note" id="sm-note"></div>' +
       '<div class="fm-actions">' +
         `<button class="btn olive" id="sm-apply" disabled>${isWater ? tr('Irriga zona scelta', 'Irrigate selected zone') : tr('Concima zona scelta', 'Fertilize selected zone')}</button>` +
@@ -1695,7 +1854,14 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     const p = ptOf(e);
     if (tool === 'sample') {
       if (samples.length < maxSamples) {
-        samples.push({ u: p.u, v: p.v, placedAt: performance.now(), readMs });
+        samples.push({
+          u: p.u,
+          v: p.v,
+          placedAt: performance.now(),
+          readMs,
+          rx: revealRad * (LOG_H / LOG_W),
+          ry: revealRad,
+        });
         if (samples.length >= maxSamples) {
           tool = allowCircle ? 'circle' : 'line';
         }
@@ -1764,9 +1930,16 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     drawSoil();
   });
   overlay.querySelector('#sm-upg')?.addEventListener('click', () => {
+    const recTrack = sysLv === 0
+      ? (isWater ? 'irrigation' : 'fertilizer')
+      : probeLv === 0
+        ? 'soilProbe'
+        : sysLv < 2
+          ? (isWater ? 'irrigation' : 'fertilizer')
+          : 'soilProbe';
     stop();
     overlay.hidden = true;
-    onOpenShop?.(probeLv < 2 ? 'soilProbe' : (isWater ? 'irrigation' : 'fertilizer'));
+    onOpenShop?.(recTrack);
   });
   overlay.querySelector('#sm-done')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
   overlay.querySelector('#sm-close')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
@@ -1943,6 +2116,7 @@ export function openHarvestModal(overlay, opts) {
   if (!rep) return () => {};
   const seasonNo = opts.seasonNo || opts.farm?.season || 1;
   const onDone = opts.onFinishFieldHarvest || opts.onFinishHarvest;
+  const onOpenShop = opts.onOpenShop || null;
   const onClose = opts.onClose || (() => {});
 
   const tree = rep.tree || rep.crop.tree;
@@ -2288,7 +2462,12 @@ export function openHarvestModal(overlay, opts) {
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
           `<b>${tr(`Raccolto Campo #${rep.fieldIdx + 1}`, `Harvest Field #${rep.fieldIdx + 1}`)} · ${cropTitle(rep.crop)}</b>` +
-          `<span class="fm-fee-badge">+${payout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
+          '<div style="display:flex;gap:4px;align-items:center">' +
+            `<span class="fm-fee-badge">+${payout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
+            (!rep.autoSorted && onOpenShop
+              ? `<button class="btn rl-mini" id="hm-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
+              : '') +
+          '</div>' +
         '</div>' +
         breakdownHTML +
         '<div class="fm-out-chips">' +
@@ -2375,6 +2554,13 @@ export function openHarvestModal(overlay, opts) {
         }
       };
       raf = requestAnimationFrame(stepAnim);
+    });
+
+    overlay.querySelector('#hm-upg')?.addEventListener('click', () => {
+      stop();
+      overlay.hidden = true;
+      onClose();
+      onOpenShop?.('autoSorter');
     });
 
     overlay.querySelector('#hm-collect')?.addEventListener('click', () => {

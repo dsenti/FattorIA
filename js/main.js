@@ -33,7 +33,7 @@ import { ForestGame, FOREST_LEVELS, helpHTML as forestHelpHTML } from './forest/
 import { FarmGame } from './farm/game.js';
 import { farmHelpHTML } from './farm/data.js';
 import { drawTinyFarmerPreviewCanvas } from './farm/art.js';
-import { openProfileSheet, renderTopbarProfileIcons } from './profile.js';
+import { openProfileSheet, renderTopbarProfileIcons, drawFarmerAvatarCanvas } from './profile.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
   tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
@@ -1429,6 +1429,7 @@ function openBoard() {
           return `<li class="board-row${r.isMe ? ' me' : ''}">` +
             '<div class="board-main">' +
               `<span class="rank${rankCls}">${i + 1}</span>` +
+              `<canvas class="board-face" data-bface="${i}" width="28" height="28" aria-hidden="true"></canvas>` +
               `<span class="who">${r.nameLabel}${r.isMe ? ` <span class="me-pill">${tr('Tu', 'You')}</span>` : ''}</span>` +
               `<span class="val">${r.coins.toLocaleString(locale)} ${svg40(ICON.coin, 15, 'coin-ic')}</span>` +
             '</div>' +
@@ -1437,6 +1438,10 @@ function openBoard() {
         }).join('') + '</ol>';
       }
       box.innerHTML = html;
+      for (const c of box.querySelectorAll('canvas.board-face')) {
+        const row = res.rows[Number(c.dataset.bface)];
+        drawFarmerAvatarCanvas(c, row && row.isMe ? state.profile : row?.avatar);
+      }
       for (const c of box.querySelectorAll('canvas.board-vic')) {
         drawValleyPreview(c, c.dataset.vid, 0.35);
       }
@@ -1455,6 +1460,7 @@ function openProfile() {
     drawTinyFarmerPreview: drawTinyFarmerPreviewCanvas,
     onAppearanceChanged: () => {
       farmGame.refresh();
+      pushScore(true);
     },
   });
 }

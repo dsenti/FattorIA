@@ -3110,13 +3110,13 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         });
       }
       if (warnings.length > 0) {
-        const bias = row === 0 ? (col === 0 ? 0.43 : 0.57) : 0.5;
+        const bias = col === 0 ? 0.43 : 0.57;
         const topCx = Math.round(xTL + (xTR - xTL) * bias);
         const signW = warnings.length >= 3 ? 44 : warnings.length === 2 ? 52 : 62;
         const gap = 5;
         const totalW = warnings.length * signW + (warnings.length - 1) * gap;
         const startX = clampNum(Math.round(topCx - totalW / 2), 4, W - totalW - 4) + Math.round(signW / 2);
-        const baseWy = row === 0 ? (fy - 35) : (fy - 21);
+        const baseWy = row === 0 ? (fy - 35) : (fy - 32);
         warnings.forEach((w, wi) => {
           const bob = Math.round(Math.sin(t * 6.5 + wi * 1.4) * 2);
           const wx = startX + wi * (signW + gap);

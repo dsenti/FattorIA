@@ -5,9 +5,11 @@ import { CONFIG } from './config.js';
 import { EMOJIS, NOUNS, ADJECTIVES, formatName, isValidName } from './names.js';
 import { VALLEY_IDS } from './valley.js';
 import { tr, isEn, NOUNS_EN, ADJECTIVES_EN } from './i18n.js';
+import { sanitizeProfile, ETHICS_QUESTIONS } from './profile.js';
 
 const LOCAL_CLOUD_KEY = 'fattoria.localCloud.v1';
 export const LOCAL_PREVIEW_ADMIN_PASS = 'FATTORIA';
+const AVATAR_TAG_PREFIX = '__av:';
 
 const EN_NOUN_TO_IDX = Object.fromEntries(NOUNS_EN.map((w, i) => [w.toLowerCase(), i]));
 const EN_ADJ_TO_IDX = Object.fromEntries(ADJECTIVES_EN.map((w, i) => [w.toLowerCase(), i]));
@@ -97,6 +99,86 @@ export function applyCoinAdjustment(coins, totalEarned, delta) {
 function cleanValley(arr) {
   if (!Array.isArray(arr)) return [];
   return [...new Set(arr.filter((id) => VALLEY_IDS.has(id)))];
+}
+
+function normalizeAvatarProfile(profile) {
+  if (!profile || typeof profile !== 'object') return null;
+  const wantQuizDone = profile.quizDone === true;
+  const hasValidAnswers = Array.isArray(profile.answers)
+    && profile.answers.length > 0
+    && profile.answers.every((v) => Number.isInteger(v) && v >= 1 && v <= 5);
+  const p = sanitizeProfile({
+    ...profile,
+    quizDone: wantQuizDone,
+    answers: wantQuizDone && !hasValidAnswers
+      ? Array(ETHICS_QUESTIONS.length).fill(3)
+      : profile.answers,
+    ownedHats: Array.isArray(profile.ownedHats)
+      ? [...profile.ownedHats, profile.hat]
+      : [profile.hat],
+    ownedOutfits: Array.isArray(profile.ownedOutfits)
+      ? [...profile.ownedOutfits, profile.outfit]
+      : [profile.outfit],
+    ownedGadgets: Array.isArray(profile.ownedGadgets)
+      ? [...profile.ownedGadgets, profile.gadget]
+      : [profile.gadget],
+  });
+  return {
+    quizDone: p.quizDone,
+    hair: p.hair,
+    hairColor: p.hairColor,
+    hat: p.hat,
+    outfit: p.outfit,
+    gadget: p.gadget,
+  };
+}
+
+export function encodeAvatarTag(profile) {
+  const p = normalizeAvatarProfile(profile) || {
+    quizDone: false,
+    hair: 'short',
+    hairColor: 'brown',
+    hat: 'straw',
+    outfit: 'classic',
+    gadget: 'none',
+  };
+  return AVATAR_TAG_PREFIX + [
+    p.quizDone ? '1' : '0',
+    p.hair || 'short',
+    p.hairColor || 'brown',
+    p.hat || 'straw',
+    p.outfit || 'classic',
+    p.gadget || 'none',
+  ].join('|');
+}
+
+export function decodeAvatarTag(rawValley) {
+  if (!Array.isArray(rawValley)) return null;
+  let tag = null;
+  for (const item of rawValley) {
+    if (typeof item === 'string' && item.startsWith(AVATAR_TAG_PREFIX)) tag = item;
+  }
+  if (!tag) return null;
+  const parts = tag.slice(AVATAR_TAG_PREFIX.length).split('|');
+  if (parts.length < 6) return null;
+  return normalizeAvatarProfile({
+    quizDone: parts[0] === '1',
+    hair: parts[1],
+    hairColor: parts[2],
+    hat: parts[3],
+    outfit: parts[4],
+    gadget: parts[5],
+  });
+}
+
+function packStateForCloud(state) {
+  return {
+    ...state,
+    valley: [
+      ...cleanValley(state.valley),
+      ...(state.profile ? [encodeAvatarTag(state.profile)] : []),
+    ],
+  };
 }
 
 // ------------------------------------------------------------------ Supabase HTTP helpers
@@ -194,7 +276,7 @@ export async function registerAccount(state, pin, { storage } = {}) {
       p_name_label: label,
       p_name_key: key,
       p_pin: cleanPin,
-      p_state: state,
+      p_state: packStateForCloud(state),
     });
   }
 
@@ -227,7 +309,14 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
   if (!isValidPin(cleanPin)) return { ok: false, error: tr('Il codice deve essere di 4 cifre.', 'PIN must be 4 digits.') };
 
   if (isOnline() && !storage) {
-    return sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
+    const res = await sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
+    if (res && res.ok) {
+      if (Array.isArray(res.valley)) res.valley = cleanValley(res.valley);
+      if (res.state && typeof res.state === 'object' && Array.isArray(res.state.valley)) {
+        res.state = { ...res.state, valley: cleanValley(res.state.valley) };
+      }
+    }
+    return res;
   }
 
   const store = readLocalStore(storage);
@@ -250,11 +339,15 @@ export async function syncAccount(state, { storage } = {}) {
   if (!state || !state.name || !state.accountSynced) return { ok: false, skipped: true };
 
   if (isOnline() && !storage) {
-    return sbRpc('sync_player', {
+    const res = await sbRpc('sync_player', {
       p_id: state.playerId,
-      p_state: state,
+      p_state: packStateForCloud(state),
       p_admin_rev: state.adminRev || 0,
     });
+    if (res && res.ok && Array.isArray(res.valley)) {
+      res.valley = cleanValley(res.valley);
+    }
+    return res;
   }
 
   const store = readLocalStore(storage);
@@ -310,6 +403,7 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
         coins: r.coins || 0,
         totalEarned: r.total_coins || 0,
         valley: cleanValley(r.valley),
+        avatar: decodeAvatarTag(r.valley),
         isMe: !!meKey && r.name_key === meKey,
       };
     });
@@ -324,6 +418,7 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
     coins: p.coins || 0,
     totalEarned: p.totalEarned || 0,
     valley: cleanValley(p.valley),
+    avatar: p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : (decodeAvatarTag(p.valley) || p.avatar || null),
     isMe: !!meKey && p.nameKey === meKey,
   }));
   return {
@@ -350,6 +445,8 @@ export async function adminListPlayers(pass, { storage } = {}) {
       res.players = res.players.map((p) => ({
         ...p,
         nameLabel: isValidName(p.name) ? formatName(p.name) : p.nameLabel,
+        avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : null),
+        valley: cleanValley(p.valley),
       }));
     }
     return res;
@@ -367,16 +464,19 @@ export async function adminListPlayers(pass, { storage } = {}) {
     totalEarned: p.totalEarned || 0,
     farmers: p.farmers || 0,
     valley: cleanValley(p.valley),
+    avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : (p.avatar || null)),
     adminRev: p.adminRev || 0,
     updatedAt: p.updatedAt,
   }));
   return { ok: true, players, local: true };
 }
 
-export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley }, { storage } = {}) {
+export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley, avatar } = {}, { storage } = {}) {
   const cleanC = Math.max(0, Math.round(Number(coins) || 0));
   const cleanT = Math.max(0, Math.round(Number(totalEarned) || 0));
+  const inheritedAvatar = avatar || decodeAvatarTag(valley);
   const cleanV = cleanValley(valley);
+  const packedV = inheritedAvatar ? [...cleanV, encodeAvatarTag(inheritedAvatar)] : cleanV;
 
   if (isOnline() && !storage) {
     return sbRpc('admin_update_player', {
@@ -384,7 +484,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
       p_id: playerId,
       p_coins: cleanC,
       p_total_coins: cleanT,
-      p_valley: cleanV,
+      p_valley: packedV,
     });
   }
 
@@ -397,6 +497,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
   rec.coins = cleanC;
   rec.totalEarned = cleanT;
   rec.valley = cleanV;
+  if (inheritedAvatar) rec.avatar = normalizeAvatarProfile(inheritedAvatar);
   rec.adminRev = (rec.adminRev || 0) + 1;
   rec.state = { ...(rec.state || {}), coins: cleanC, totalEarned: cleanT, valley: cleanV, adminRev: rec.adminRev };
   rec.updatedAt = new Date().toISOString();

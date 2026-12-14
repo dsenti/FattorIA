@@ -52,10 +52,11 @@ import {
   HAIR_STYLES, HAIR_COLORS, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
   isValidEthicsAnswers, computeEthicsDimensions, dimensionToPercent,
   matchEthicsArchetypes, computeInfluentialQuestions, evaluateEthicsProfile,
-  defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas,
+  defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas, drawEthicsSpiderChart,
 } from '../js/profile.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
+  encodeAvatarTag, decodeAvatarTag,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
 } from '../js/cloud.js';
@@ -1153,7 +1154,22 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   const mem = new Map();
   const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
 
-  const p1 = { playerId: '11111111-1111-4111-8111-111111111111', name: nm1, coins: 10, totalEarned: 500, farmersServed: 6, valley: ['girasoli', 'mulino'], accountSynced: true, adminRev: 0 };
+  const customProf = sanitizeProfile({
+    hair: 'long', hairColor: 'blonde', quizDone: true, rewardClaimed: true,
+    answers: Array(19).fill(3), hat: 'cowboy', outfit: 'ethics_gold', gadget: 'bee_drone',
+    ownedHats: ['straw', 'cowboy'], ownedOutfits: ['classic', 'ethics_gold'], ownedGadgets: ['none', 'bee_drone'],
+  });
+  const tag = encodeAvatarTag(customProf);
+  assert.ok(tag.startsWith('__av:1|long|blonde|cowboy|ethics_gold|bee_drone'), `avatar tag encodes appearance (${tag})`);
+  const decoded = decodeAvatarTag(['girasoli', tag]);
+  assert.equal(decoded.quizDone, true);
+  assert.equal(decoded.hair, 'long');
+  assert.equal(decoded.hairColor, 'blonde');
+  assert.equal(decoded.hat, 'cowboy');
+  assert.equal(decoded.outfit, 'ethics_gold');
+  assert.equal(decoded.gadget, 'bee_drone');
+
+  const p1 = { playerId: '11111111-1111-4111-8111-111111111111', name: nm1, coins: 10, totalEarned: 500, farmersServed: 6, valley: ['girasoli', 'mulino'], profile: customProf, accountSynced: true, adminRev: 0 };
   const p2 = { playerId: '22222222-2222-4222-8222-222222222222', name: nm2, coins: 300, totalEarned: 300, farmersServed: 4, valley: ['anatre'], accountSynced: true, adminRev: 0 };
 
   assert.equal((await registerAccount(p1, '12', { storage })).ok, false, 'short PIN rejected');
@@ -1167,20 +1183,24 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(logged.ok, true, 'correct name + PIN logs in');
   assert.equal(logged.coins, 10);
   assert.equal(logged.totalEarned, 500);
-  assert.deepEqual(logged.valley, ['girasoli', 'mulino']);
+  assert.deepEqual(logged.valley, ['girasoli', 'mulino'], 'avatar tag never pollutes valley items');
 
-  // Ranking sorts by totalEarned DESC (p1 has 10 wallet / 500 total -> ranks #1 ahead of p2 with 300 wallet / 300 total!)
+  // Ranking sorts by totalEarned DESC and exposes each student's customized farmer face symbol!
   const board1 = await fetchRanking('mucca coraggiosa 27', { storage });
   assert.equal(board1.rows.length, 2);
   assert.equal(board1.rows[0].nameKey, 'mucca coraggiosa 27', 'sorted by totalEarned, not current wallet');
   assert.equal(board1.rows[0].coins, 10);
   assert.equal(board1.rows[0].isMe, true);
+  assert.equal(board1.rows[0].avatar?.hat, 'cowboy', 'ranking row includes customized farmer hat');
+  assert.equal(board1.rows[0].avatar?.hairColor, 'blonde', 'ranking row includes customized hair color');
+  assert.deepEqual(board1.rows[0].valley, ['girasoli', 'mulino']);
 
-  // Admin password check & update re-ranks players + syncs back to student's phone!
+  // Admin password check & update re-ranks players + preserves customized faces + syncs back to student's phone!
   assert.equal((await adminListPlayers('WRONG', { storage })).ok, false, 'wrong admin password blocked');
   const adm = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
   assert.equal(adm.ok, true);
   assert.equal(adm.players[0].playerId, p1.playerId);
+  assert.equal(adm.players[0].avatar?.gadget, 'bee_drone', 'admin ranking includes student avatar');
 
   // Give p2 +400 coins (wallet 700, total 700) and add 'drone' achievement -> p2 jumps to #1!
   const adj = applyCoinAdjustment(p2.coins, p2.totalEarned, 400);
@@ -1430,8 +1450,8 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   });
   assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, true, false)), 1.0, 'normal 1.0x speed when no popup is open');
   assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, true, true)), 1.85, 'turbo 1.85x speed when no popup is open');
-  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(true, true, false)), 0.5, 'half-speed 0.5x when shop/profile/settings/modal is open');
-  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, false, true)), 0.5, 'half-speed 0.5x when farm minigame/email/harvest popup is open');
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(true, true, false)), 0.25, '25% velocity (0.25x) when shop/profile/settings/modal is open');
+  assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, false, true)), 0.25, '25% velocity (0.25x) when farm minigame/email/harvest popup is open');
 
   // Non-linear wavy / contained-island soil patterns & multi-circle / multi-line cancellation precision
   for (let comp = 1; comp <= 4; comp++) {
@@ -1509,6 +1529,40 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
     { type: 'circle', cx: 0.5, cy: 0.5, r: 0.16 },
   ], false, 2);
   assert.ok(donutEv.coverage >= 0.92 && donutEv.wasteFrac < 0.06, `2 nested circles cancel inner oasis into donut ring (cov=${donutEv.coverage.toFixed(2)}, waste=${donutEv.wasteFrac.toFixed(2)})`);
+
+  // Sensor-driven automatic half/cell selection across arbitrary partitions:
+  // (a) 1 line + 1 WET sensor on right -> automatically selects opposite unsampled LEFT half!
+  const leftDryTruth = (u) => u < 0.5;
+  const wetRightOnly = evaluateSoilPlan(leftDryTruth, [
+    { type: 'line', x1: 0.5, y1: 0.05, x2: 0.5, y2: 0.95 },
+  ], false, 1, [{ u: 0.78, v: 0.5, dry: false, done: true }], 0.14);
+  assert.equal(wetRightOnly.inRegion(0.25, 0.5), true, '1 wet sensor on right automatically selects unsampled left half');
+  assert.equal(wetRightOnly.inRegion(0.75, 0.5), false);
+
+  // (b) 2 parallel lines with dry-wet-dry sensors -> automatically selects BOTH outer dry halves!
+  const outerDryTruth = (u) => u < 0.32 || u > 0.68;
+  const dryWetDryEv = evaluateSoilPlan(outerDryTruth, [
+    { type: 'line', x1: 0.32, y1: 0.05, x2: 0.32, y2: 0.95 },
+    { type: 'line', x1: 0.68, y1: 0.05, x2: 0.68, y2: 0.95 },
+  ], false, 1, [
+    { u: 0.14, v: 0.5, dry: true, done: true },
+    { u: 0.50, v: 0.5, dry: false, done: true },
+    { u: 0.86, v: 0.5, dry: true, done: true },
+  ], 0.14);
+  assert.ok(dryWetDryEv.coverage >= 0.92 && dryWetDryEv.wasteFrac < 0.06, '2 parallel lines with dry-wet-dry sensors select both outer halves');
+
+  // (c) 2 crossing lines (L-corner quadrant u > 0.5 && v < 0.5) -> selects ONLY the dry quadrant!
+  const quadTruth = (u, v) => u > 0.5 && v < 0.5;
+  const quadEv = evaluateSoilPlan(quadTruth, [
+    { type: 'line', x1: 0.5, y1: 0.05, x2: 0.5, y2: 0.95 },
+    { type: 'line', x1: 0.05, y1: 0.5, x2: 0.95, y2: 0.5 },
+  ], false, 1, [
+    { u: 0.75, v: 0.25, dry: true, done: true },
+    { u: 0.25, v: 0.25, dry: false, done: true },
+    { u: 0.25, v: 0.75, dry: false, done: true },
+    { u: 0.75, v: 0.75, dry: false, done: true },
+  ], 0.14);
+  assert.ok(quadEv.coverage >= 0.92 && quadEv.wasteFrac < 0.06, '2 crossing lines automatically select only the dry quadrant');
 
   const cleanedFarm = sanitizeFarm({
     unlocked: true,
