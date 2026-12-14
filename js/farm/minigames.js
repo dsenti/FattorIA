@@ -222,10 +222,375 @@ export function openWinterAnalytics(overlay, { seasonNo, getProfile, initialStat
   return stop;
 }
 
-// ================================================================== 2. BIRD CAMERA & DATASET CURATION
+// ================================================================== 2. UNIFIED BIRD AI CAMERA, ACTIVE LEARNING & FALSE-ALARM NEGATIVES
+export const BIRD_DEFENSE_SPECS = [
+  { lv: 0, hasAI: false, manualRemote: false, preLand: false, foundation: false, reactionSec: 0,    memCap: 0,  tools: [] },
+  { lv: 1, hasAI: false, manualRemote: true,  preLand: false, foundation: false, reactionSec: 0,    memCap: 0,  tools: ['scarecrow'] },
+  { lv: 2, hasAI: true,  manualRemote: false, preLand: false, foundation: false, reactionSec: 1.70, memCap: 5,  tools: ['scarecrow', 'sound'] },
+  { lv: 3, hasAI: true,  manualRemote: false, preLand: false, foundation: false, reactionSec: 0.38, memCap: 7,  tools: ['scarecrow', 'sound', 'laser'] },
+  { lv: 4, hasAI: true,  manualRemote: false, preLand: true,  foundation: false, reactionSec: 0.16, memCap: 9,  tools: ['scarecrow', 'sound', 'laser', 'sky_interceptor'] },
+  { lv: 5, hasAI: true,  manualRemote: false, preLand: true,  foundation: true,  reactionSec: 0.08, memCap: 12, tools: ['scarecrow', 'sound', 'laser', 'drone'] },
+];
+
+export function getBirdDefenseSpec(lv = 0) {
+  const idx = clamp(Math.round(lv || 0), 0, BIRD_DEFENSE_SPECS.length - 1);
+  return BIRD_DEFENSE_SPECS[idx];
+}
+
+export const BIRD_VISITORS = {
+  leaves: {
+    id: 'leaves', bg: 'sky', scale: 'small', dir: 'right',
+    name: 'Foglie nel vento', nameEn: 'Blowing Leaves',
+  },
+  bee: {
+    id: 'bee', bg: 'sky', scale: 'small', dir: 'left',
+    name: 'Ape impollinatrice', nameEn: 'Pollinating Bee',
+  },
+  hedgehog: {
+    id: 'hedgehog', bg: 'earth', scale: 'small', dir: 'right',
+    name: 'Riccio amico', nameEn: 'Friendly Hedgehog',
+  },
+  tractor: {
+    id: 'tractor', bg: 'earth', scale: 'large', dir: 'right',
+    name: 'Trattore agricolo', nameEn: 'Passing Tractor',
+  },
+};
+
+export function getBirdSamples(field) {
+  if (!field || !field.birdModel) return [];
+  return Array.isArray(field.birdModel.samples) ? field.birdModel.samples : [];
+}
+
+export function classifyBirdSnapshot(snapshot, samples = []) {
+  const list = Array.isArray(samples) ? samples : [];
+  const posBirds = list.filter((s) => s.label === 'bird' && s.kind === 'bird');
+
+  if (snapshot.kind === 'bird') {
+    if (posBirds.length === 0) {
+      return {
+        pred: 'nobird', correct: false, confidence: 0.08, reasonCode: 'empty',
+        reason: tr(
+          'Il Training Set è vuoto (0 foto +UCCELLO): l\'IA classifica tutto come sfondo innocuo!',
+          'Your Training Set is empty (0 +BIRD photos): the AI classifies everything as harmless background!',
+        ),
+      };
+    }
+    const wrongNeg = list.some(
+      (s) => s.label === 'nobird' && s.kind === 'bird' && s.species === snapshot.species && s.bg === snapshot.bg,
+    );
+    if (wrongNeg) {
+      return {
+        pred: 'nobird', correct: false, confidence: 0.21, reasonCode: 'mislabeled_bird',
+        reason: tr(
+          'Attenzione: hai salvato un uccello simile come −NON UCCELLO! Rimuovi la scheda sbagliata.',
+          'Careful: you saved a similar bird as −NOT A BIRD! Delete that mislabeled card below.',
+        ),
+      };
+    }
+    if (!posBirds.some((s) => s.species === snapshot.species)) {
+      const bInfo = BIRD_TYPES[snapshot.species] || BIRD_TYPES.crow;
+      const spName = isEn() ? bInfo.nameEn : bInfo.name;
+      const known = [...new Set(posBirds.map((s) => {
+        const bi = BIRD_TYPES[s.species] || BIRD_TYPES.crow;
+        return isEn() ? bi.nameEn : bi.name;
+      }))].join(', ');
+      return {
+        pred: 'nobird', correct: false, confidence: 0.18, reasonCode: 'species',
+        reason: tr(
+          `Specie mai vista! L'IA conosce solo [${known}], non ha mai visto "${spName}"!`,
+          `Unseen species! Your AI only knows [${known}] — it has never seen "${spName}"!`,
+        ),
+      };
+    }
+    if (!posBirds.some((s) => s.bg === snapshot.bg)) {
+      return {
+        pred: 'nobird', correct: false, confidence: 0.27, reasonCode: 'bg',
+        reason: snapshot.bg === 'sky'
+          ? tr(
+            'Scorciatoia sullo sfondo! Tutte le tue foto +UCCELLO sono a TERRA: l\'IA non riconosce gli uccelli in CIELO!',
+            'Background shortcut! All your +BIRD photos are on EARTH, so the AI missed this bird against the SKY!',
+          )
+          : tr(
+            'Scorciatoia sullo sfondo! Tutte le tue foto +UCCELLO sono in CIELO: l\'IA non vede gli uccelli posati a TERRA!',
+            'Background shortcut! All your +BIRD photos are in the SKY, so the AI missed this bird on EARTH!',
+          ),
+      };
+    }
+    if (!posBirds.some((s) => s.dir === snapshot.dir)) {
+      return {
+        pred: 'nobird', correct: false, confidence: 0.34, reasonCode: 'dir',
+        reason: snapshot.dir === 'left'
+          ? tr(
+            'Scorciatoia sulla direzione! Nel Training Set gli uccelli guardano tutti a DESTRA: mancava un esempio rivolto a SINISTRA!',
+            'Direction shortcut! Every bird in your Training Set faces RIGHT — it missed this bird facing LEFT!',
+          )
+          : tr(
+            'Scorciatoia sulla direzione! Nel Training Set gli uccelli guardano tutti a SINISTRA: mancava un esempio rivolto a DESTRA!',
+            'Direction shortcut! Every bird in your Training Set faces LEFT — it missed this bird facing RIGHT!',
+          ),
+      };
+    }
+    if (!posBirds.some((s) => s.scale === snapshot.scale)) {
+      return {
+        pred: 'nobird', correct: false, confidence: 0.39, reasonCode: 'scale',
+        reason: snapshot.scale === 'small'
+          ? tr(
+            'Scorciatoia sulla scala! Hai solo foto GRANDI da vicino: l\'IA non ha riconosciuto questo uccello PICCOLO e lontano!',
+            'Scale shortcut! You only have LARGE close-up photos — the AI missed this SMALL distant bird!',
+          )
+          : tr(
+            'Scorciatoia sulla scala! Hai solo foto PICCOLE da lontano: l\'IA non ha riconosciuto questo uccello GRANDE da vicino!',
+            'Scale shortcut! You only have SMALL distant photos — the AI missed this LARGE close-up bird!',
+          ),
+      };
+    }
+    return {
+      pred: 'bird', correct: true, confidence: 0.94, reasonCode: 'ok',
+      reason: tr(
+        'Uccello riconosciuto! Specie, sfondo, direzione e dimensione sono coperti nel Training Set.',
+        'Bird recognized! Species, background, direction, and scale are all covered in your Training Set.',
+      ),
+    };
+  }
+
+  // Harmless visitor snapshot -> check False Alarm!
+  const wrongPos = list.some(
+    (s) => s.label === 'bird' && s.kind === 'visitor' && (s.visitor === snapshot.visitor || s.bg === snapshot.bg),
+  );
+  if (wrongPos) {
+    return {
+      pred: 'bird', correct: false, confidence: 0.88, reasonCode: 'mislabeled_visitor',
+      reason: tr(
+        'Falso allarme! Hai aggiunto un oggetto innocuo come +UCCELLO: rimuovilo dal Training Set!',
+        'False alarm! You labeled a harmless visitor as +BIRD — delete that card from your Training Set!',
+      ),
+    };
+  }
+  const hasPosOnBg = posBirds.some((s) => s.bg === snapshot.bg);
+  if (!hasPosOnBg) {
+    return {
+      pred: 'nobird', correct: true, confidence: 0.14, reasonCode: 'quiet_bg',
+      reason: tr(
+        'Nessun falso allarme su questo sfondo.',
+        'No false alarm on this background.',
+      ),
+    };
+  }
+  const hasNegOnBg = list.some((s) => s.label === 'nobird' && s.kind === 'visitor' && s.bg === snapshot.bg);
+  if (!hasNegOnBg) {
+    return {
+      pred: 'bird', correct: false, confidence: 0.79, reasonCode: 'missing_neg',
+      reason: snapshot.bg === 'sky'
+        ? tr(
+          'Falso allarme in CIELO! Hai foto +UCCELLO in cielo ma nessun esempio −NON UCCELLO in cielo: l\'IA scambia foglie e api per uccelli!',
+          'SKY False Alarm! You have +BIRD sky photos but zero −NOT A BIRD sky examples, so the AI blasts harmless leaves and bees!',
+        )
+        : tr(
+          'Falso allarme a TERRA! Hai foto +UCCELLO a terra ma nessun esempio −NON UCCELLO a terra: l\'IA spara anche a ricci e trattori!',
+          'EARTH False Alarm! You have +BIRD earth photos but zero −NOT A BIRD earth examples, so the AI fires at harmless hedgehogs and tractors!',
+        ),
+    };
+  }
+  return {
+    pred: 'nobird', correct: true, confidence: 0.92, reasonCode: 'ok_neg',
+    reason: tr(
+      'Visitatore innocuo ignorato correttamente grazie all\'esempio negativo (−NON UCCELLO)!',
+      'Harmless visitor properly ignored thanks to your negative (−NOT A BIRD) example!',
+    ),
+  };
+}
+
+export function syncBirdModelSummary(field) {
+  if (!field) return null;
+  const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
+  const spec = getBirdDefenseSpec(field.upgrades?.birdDefense || 0);
+  if (spec.foundation) {
+    field.birdModel = {
+      ...(field.birdModel || {}),
+      samples: getBirdSamples(field),
+      trained: true,
+      accuracy: 1,
+      hasSky: true,
+      hasEarth: true,
+      hasLeft: true,
+      hasRight: true,
+      hasLarge: true,
+      hasSmall: true,
+      hasNegSky: true,
+      hasNegEarth: true,
+      species: ['crow', 'earmuff', 'shades', 'vip'],
+    };
+    return field.birdModel;
+  }
+  const samples = getBirdSamples(field).slice(0, Math.max(spec.memCap, 12));
+  const posBirds = samples.filter((s) => s.label === 'bird' && s.kind === 'bird');
+  const mislabeled = samples.filter(
+    (s) => (s.kind === 'bird' && s.label === 'nobird') || (s.kind === 'visitor' && s.label === 'bird'),
+  ).length;
+
+  const species = [...new Set(posBirds.map((s) => s.species).filter(Boolean))];
+  const hasSky = posBirds.some((s) => s.bg === 'sky');
+  const hasEarth = posBirds.some((s) => s.bg === 'earth');
+  const hasLeft = posBirds.some((s) => s.dir === 'left');
+  const hasRight = posBirds.some((s) => s.dir === 'right');
+  const hasLarge = posBirds.some((s) => s.scale === 'large');
+  const hasSmall = posBirds.some((s) => s.scale === 'small');
+  const hasNegSky = samples.some((s) => s.label === 'nobird' && s.kind === 'visitor' && s.bg === 'sky');
+  const hasNegEarth = samples.some((s) => s.label === 'nobird' && s.kind === 'visitor' && s.bg === 'earth');
+
+  let acc = 0;
+  if (posBirds.length > 0) {
+    const spCov = crop.birds.filter((sp) => species.includes(sp)).length / Math.max(1, crop.birds.length);
+    acc = 0.34 * spCov
+      + (hasEarth ? 0.13 : 0) + (hasSky ? 0.13 : 0)
+      + (hasLeft ? 0.10 : 0) + (hasRight ? 0.10 : 0)
+      + (hasLarge ? 0.06 : 0) + (hasSmall ? 0.06 : 0)
+      + (hasNegEarth ? 0.04 : 0) + (hasNegSky ? 0.04 : 0)
+      - mislabeled * 0.22;
+    acc = clamp(Number(acc.toFixed(2)), 0.08, 1.0);
+  }
+
+  field.birdModel = {
+    samples,
+    trained: posBirds.length > 0,
+    accuracy: acc,
+    hasSky,
+    hasEarth,
+    hasLeft,
+    hasRight,
+    hasLarge,
+    hasSmall,
+    hasNegSky,
+    hasNegEarth,
+    species,
+  };
+  return field.birdModel;
+}
+
+// Render any live or stored bird/visitor snapshot onto a High-DPI canvas with clear bg, facing & scale!
+export function drawBirdSnapshotCanvas(canvas, snap, cssW = 88, cssH = 58) {
+  if (!canvas || !snap) return;
+  const dpr = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 2)));
+  const logicalW = 88, logicalH = 58;
+  canvas.width = logicalW * dpr;
+  canvas.height = logicalH * dpr;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  // Draw crisp background onto offscreen logical buffer first, then composite sprite with direction/scale
+  const off = document.createElement('canvas');
+  off.width = logicalW;
+  off.height = logicalH;
+  drawBirdPhotoCard(off, { isBird: false, bg: snap.bg === 'sky' ? 'sky' : 'earth' }, 0.35);
+
+  const octx = off.getContext('2d');
+  octx.imageSmoothingEnabled = false;
+  const p = (x, y, w, h, c) => {
+    octx.fillStyle = c;
+    octx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+  };
+
+  if (snap.kind === 'bird') {
+    // Draw bird on a sprite layer so we can mirror left/right and scale small/large cleanly!
+    const spCan = document.createElement('canvas');
+    spCan.width = logicalW;
+    spCan.height = logicalH;
+    const spScale = snap.scale === 'small' ? 1.15 : 2.15;
+    // Reuse drawBirdPhotoCard's bird renderer onto transparent canvas by drawing bird directly:
+    // drawBirdPhotoCard draws background too, so render via temporary card or custom sprite transform
+    const tmp = document.createElement('canvas');
+    tmp.width = logicalW;
+    tmp.height = logicalH;
+    drawBirdPhotoCard(tmp, { isBird: true, species: snap.species || 'crow', bg: snap.bg === 'sky' ? 'sky' : 'earth' }, 0.35);
+    // Extract only non-background pixels vs plain bg buffer so sprite preserves exact earmuffs/shades!
+    const bgData = octx.getImageData(0, 0, logicalW, logicalH).data;
+    const fgImg = tmp.getContext('2d').getImageData(0, 0, logicalW, logicalH);
+    const fd = fgImg.data;
+    for (let i = 0; i < fd.length; i += 4) {
+      if (fd[i] === bgData[i] && fd[i + 1] === bgData[i + 1] && fd[i + 2] === bgData[i + 2]) {
+        fd[i + 3] = 0;
+      }
+    }
+    spCan.getContext('2d').putImageData(fgImg, 0, 0);
+
+    octx.save();
+    const cx = logicalW * 0.5 + (snap.scale === 'small' ? (snap.dir === 'left' ? -6 : 6) : 0);
+    const cy = logicalH * 0.5 + (snap.bg === 'sky' ? -3 : 3);
+    octx.translate(cx, cy);
+    const ratio = spScale / 2.0;
+    octx.scale(snap.dir === 'left' ? -ratio : ratio, ratio);
+    octx.drawImage(spCan, -logicalW * 0.5, -logicalH * 0.5);
+    octx.restore();
+  } else {
+    // Harmless visitors: 'leaves' | 'bee' | 'hedgehog' | 'tractor'
+    const cx = Math.round(logicalW * 0.5), cy = Math.round(logicalH * 0.52);
+    if (snap.visitor === 'leaves') {
+      drawBirdPhotoCard(off, { isBird: false, decoy: 'leaf', bg: 'sky' }, 0.35);
+    } else if (snap.visitor === 'tractor') {
+      drawBirdPhotoCard(off, { isBird: false, decoy: 'tractor', bg: 'earth' }, 0.35);
+    } else if (snap.visitor === 'bee') {
+      // Crisp pixel-art pollinating honeybee in sky!
+      p(cx - 5, cy - 8, 5, 5, '#e8f7ff');
+      p(cx + 1, cy - 9, 5, 6, '#ffffff');
+      p(cx - 8, cy - 3, 16, 9, '#22313a');
+      p(cx - 7, cy - 2, 14, 7, '#f5c238');
+      p(cx - 3, cy - 2, 3, 7, '#22313a');
+      p(cx + 2, cy - 2, 3, 7, '#22313a');
+      p(cx - 6, cy - 1, 2, 2, '#11161c');
+      p(cx - 6, cy - 1, 1, 1, '#ffffff');
+      p(cx + 7, cy + 1, 3, 2, '#22313a');
+    } else {
+      // Friendly spiky brown farm hedgehog on plowed earth!
+      p(cx - 11, cy - 5, 19, 11, '#22313a');
+      p(cx - 10, cy - 6, 15, 8, '#5c3c24');
+      for (let sx = -9; sx <= 3; sx += 3) {
+        p(cx + sx, cy - 8, 2, 3, '#3d2616');
+        p(cx + sx + 1, cy - 7, 1, 2, '#a87e58');
+      }
+      p(cx - 8, cy, 16, 5, '#cfa57e');
+      p(cx + 6, cy - 1, 5, 4, '#cfa57e');
+      p(cx + 10, cy, 2, 2, '#1a1f24');
+      p(cx + 7, cy - 1, 2, 2, '#1a1f24');
+      p(cx - 7, cy + 5, 3, 2, '#5c3c24');
+      p(cx + 2, cy + 5, 3, 2, '#5c3c24');
+    }
+  }
+
+  // Subtle camera viewfinder corner ticks
+  const vc = 'rgba(255, 255, 255, 0.78)';
+  p(3, 3, 6, 1, vc); p(3, 3, 1, 6, vc);
+  p(logicalW - 9, 3, 6, 1, vc); p(logicalW - 4, 3, 1, 6, vc);
+  p(3, logicalH - 4, 6, 1, vc); p(3, logicalH - 9, 1, 6, vc);
+  p(logicalW - 9, logicalH - 4, 6, 1, vc); p(logicalW - 4, logicalH - 9, 1, 6, vc);
+
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.drawImage(off, 0, 0);
+  ctx.restore();
+}
+
+function snapshotTitle(snap) {
+  if (snap.kind === 'visitor') {
+    const v = BIRD_VISITORS[snap.visitor] || BIRD_VISITORS.leaves;
+    return isEn() ? v.nameEn : v.name;
+  }
+  const b = BIRD_TYPES[snap.species] || BIRD_TYPES.crow;
+  return isEn() ? b.nameEn : b.name;
+}
+
+function snapshotMetaShort(snap) {
+  const bgTxt = snap.bg === 'sky' ? tr('Cielo', 'Sky') : tr('Terra', 'Earth');
+  if (snap.kind === 'visitor') return bgTxt;
+  const dirTxt = snap.dir === 'left' ? tr('Sinistra', 'Left') : tr('Destra', 'Right');
+  const scTxt = snap.scale === 'small' ? tr('Piccolo', 'Small') : tr('Grande', 'Large');
+  return `${bgTxt} · ${dirTxt} · ${scTxt}`;
+}
+
+// Backwards-compatible legacy helpers kept exported for unit tests
 export function buildBirdPhotoPool(field) {
   const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
-  // Every bird species active on this crop (or already photographed) gets Sky & Earth candidate cards
   const speciesSet = new Set(['crow', ...crop.birds]);
   for (const p of field.photos || []) {
     const sp = p.split('_')[0];
@@ -237,14 +602,9 @@ export function buildBirdPhotoPool(field) {
     const nm = isEn() ? b.nameEn : b.name;
     const hasSkySnap = (field.photos || []).includes(`${sp}_sky`) || sp === 'crow';
     const hasEarthSnap = (field.photos || []).includes(`${sp}_earth`) || sp === 'crow';
-    if (hasSkySnap) {
-      cards.push({ id: `${sp}_sky`, isBird: true, species: sp, bg: 'sky', label: `${nm} (${tr('cielo', 'sky')})` });
-    }
-    if (hasEarthSnap) {
-      cards.push({ id: `${sp}_earth`, isBird: true, species: sp, bg: 'earth', label: `${nm} (${tr('terra', 'earth')})` });
-    }
+    if (hasSkySnap) cards.push({ id: `${sp}_sky`, isBird: true, species: sp, bg: 'sky', label: `${nm} (${tr('cielo', 'sky')})` });
+    if (hasEarthSnap) cards.push({ id: `${sp}_earth`, isBird: true, species: sp, bg: 'earth', label: `${nm} (${tr('terra', 'earth')})` });
   }
-  // Always include 2 non-bird decoys so the player must NOT include false positives!
   cards.push(
     { id: 'decoy_leaf', isBird: false, decoy: 'leaf', bg: 'sky', label: tr('Foglie nel vento (NO uccello)', 'Blowing leaves (NOT bird)') },
     { id: 'decoy_tractor', isBird: false, decoy: 'tractor', bg: 'earth', label: tr('Trattore rosso (NO uccello)', 'Red tractor (NOT bird)') },
@@ -258,7 +618,6 @@ export function evaluateBirdDataset(selectedIds, pool, cropId) {
   const picked = selectedIds.map((id) => byId[id]).filter(Boolean);
   const birdsPicked = picked.filter((c) => c.isBird);
   const decoysPicked = picked.filter((c) => !c.isBird);
-
   if (birdsPicked.length < 2) {
     return {
       pass: false, accuracy: 0.2, hasSky: false, hasEarth: false, species: [],
@@ -269,90 +628,198 @@ export function evaluateBirdDataset(selectedIds, pool, cropId) {
   const hasEarth = birdsPicked.some((c) => c.bg === 'earth');
   const species = [...new Set(birdsPicked.map((c) => c.species))];
   const coveredNeeded = crop.birds.filter((s) => species.includes(s)).length / crop.birds.length;
-
-  let acc = 0.35 + 0.35 * coveredNeeded + (hasSky ? 0.15 : 0) + (hasEarth ? 0.15 : 0);
-  acc -= decoysPicked.length * 0.28;
+  let acc = 0.35 + 0.35 * coveredNeeded + (hasSky ? 0.15 : 0) + (hasEarth ? 0.15 : 0) - decoysPicked.length * 0.28;
   acc = clamp(Number(acc.toFixed(2)), 0.1, 1.0);
-
   let note = '';
   if (decoysPicked.length > 0) {
-    note = tr('Attenzione: hai messo oggetti NON-uccello (foglie/trattore) tra gli esempi positivi! L\'IA farà falsi allarmi.', 'Careful: you included non-bird photos (leaves/tractor)! Remove decoys for higher accuracy.');
+    note = tr('Attenzione: hai messo oggetti NON-uccello tra gli esempi positivi!', 'Careful: you included non-bird photos among positive examples!');
   } else if (!hasSky || !hasEarth) {
     note = !hasSky
-      ? tr('Scorciatoia sullo sfondo! Hai scelto solo foto a TERRA: l\'IA non riconoscerà gli uccelli in CIELO!', 'Background shortcut! You only picked EARTH photos: the AI will miss birds in the SKY!')
-      : tr('Scorciatoia sullo sfondo! Hai scelto solo foto in CIELO: l\'IA non vedrà gli uccelli posati a TERRA!', 'Background shortcut! You only picked SKY photos: the AI will miss birds perched on EARTH!');
+      ? tr('Scorciatoia sullo sfondo! Hai scelto solo foto a TERRA.', 'Background shortcut! You only picked EARTH photos.')
+      : tr('Scorciatoia sullo sfondo! Hai scelto solo foto in CIELO.', 'Background shortcut! You only picked SKY photos.');
   } else if (coveredNeeded < 1) {
-    const missing = crop.birds.find((s) => !species.includes(s));
-    const mName = isEn() ? BIRD_TYPES[missing].nameEn : BIRD_TYPES[missing].name;
-    note = tr(
-      `Manca "${mName}"! Scattagli una foto sul campo con la fotocamera quando atterra, poi ri-addestra.`,
-      `Missing "${mName}"! Snap a photo of it on the field when it visits, then retrain.`,
-    );
+    note = tr('Manca una nuova specie di uccello!', 'Missing a new bird species!');
   } else {
-    note = tr('Training set bilanciato (cielo + terra + tutte le specie)! Il rilevatore IA è pronto!', 'Balanced training set (sky + earth + all crop bird species)! Bird AI is locked in!');
+    note = tr('Training set bilanciato!', 'Balanced training set!');
   }
-
   return { pass: acc >= 0.72 && decoysPicked.length === 0, accuracy: acc, hasSky, hasEarth, species, note };
 }
 
-export function openBirdTrainer(overlay, { field, fieldIdx, onSaved, onClose }) {
-  const pool = buildBirdPhotoPool(field);
-  const selected = new Set(
-    pool.filter((c) => c.isBird && field.birdModel.species.includes(c.species) && ((c.bg === 'sky' && field.birdModel.hasSky) || (c.bg === 'earth' && field.birdModel.hasEarth))).map((c) => c.id),
-  );
-  let res = null;
+export function openBirdTrainer(overlay, {
+  field, fieldIdx, capture = null, onResolved = null, onSaved = null, onOpenShop = null, onClose = null,
+}) {
+  const defLv = field.upgrades?.birdDefense || 0;
+  const spec = getBirdDefenseSpec(defLv);
+  const memCap = Math.max(5, spec.memCap || 5);
+  if (!Array.isArray(field.birdModel?.samples)) {
+    field.birdModel = { ...(field.birdModel || {}), samples: [] };
+  }
+  let capWarning = '';
+  let addedNow = false;
+
+  const addCaptureWithLabel = (label) => {
+    if (!capture) return;
+    const samples = field.birdModel.samples;
+    if (samples.length >= memCap) {
+      capWarning = tr(
+        `Memoria piena (${samples.length}/${memCap})! Tocca una scheda qui sotto per rimuoverla (o potenzia la Difesa Uccelli per più slot).`,
+        `Memory full (${samples.length}/${memCap})! Tap an existing card below to delete it first (or upgrade Bird Deterrent for more slots).`,
+      );
+      render();
+      return;
+    }
+    capWarning = '';
+    samples.push({
+      uid: `bs_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+      kind: capture.kind,
+      species: capture.species || null,
+      visitor: capture.visitor || null,
+      bg: capture.bg || 'earth',
+      dir: capture.dir || 'right',
+      scale: capture.scale || 'large',
+      label,
+    });
+    addedNow = true;
+    syncBirdModelSummary(field);
+    onSaved?.();
+    const after = classifyBirdSnapshot(capture, field.birdModel.samples);
+    if (after.correct) {
+      onResolved?.({ capture, label, classification: after });
+    }
+    render();
+  };
 
   const render = () => {
+    const bm = syncBirdModelSummary(field);
+    const samples = bm.samples;
+    const crop = CROP_BY_ID[field.cropId] || CROP_BY_ID.wheat;
+    const evalNow = capture ? classifyBirdSnapshot(capture, samples) : null;
+
+    let captureHTML = '';
+    if (capture && evalNow) {
+      const isFalseAlarmSnap = capture.kind === 'visitor';
+      const predBadge = evalNow.pred === 'bird'
+        ? tr('Predizione IA: UCCELLO (Difesa spara!)', 'AI Prediction: BIRD (Deterrent fires!)')
+        : tr('Predizione IA: SFONDO / NO-UCCELLO (Difesa spenta)', 'AI Prediction: NOT A BIRD (Deterrent OFF)');
+      const statusCls = evalNow.correct ? 'ok' : 'warn';
+      const headTag = isFalseAlarmSnap
+        ? tr('SCATTO FALSO ALLARME SUL CAMPO', 'FALSE-ALARM FIELD SNAPSHOT')
+        : tr('SCATTO FOTOCAMERA SUL CAMPO', 'LIVE FIELD CAMERA SNAPSHOT');
+
+      captureHTML =
+        '<div style="background:rgba(34,49,58,0.06);border:2px solid #22313a;border-radius:8px;padding:8px;margin-bottom:8px">' +
+          `<div style="font-size:11px;font-weight:800;letter-spacing:0.04em;color:#35524a;margin-bottom:5px">${headTag}</div>` +
+          '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+            '<canvas id="bm-live-can" width="116" height="76" style="border:2px solid #22313a;border-radius:6px;flex:0 0 auto"></canvas>' +
+            '<div style="flex:1 1 170px;min-width:0">' +
+              `<div style="font-weight:800;font-size:14px;color:#1d2b32">${snapshotTitle(capture)}</div>` +
+              `<div style="font-size:12px;color:#4a5d66;margin:2px 0 6px">${snapshotMetaShort(capture)}</div>` +
+              `<div class="fm-note ${statusCls}" style="margin:0;padding:6px 8px;min-height:0">` +
+                `<b>${predBadge}</b><br><span style="font-size:12px">${evalNow.reason}</span>` +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          (!evalNow.correct || !addedNow
+            ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' +
+                `<button type="button" class="btn olive" id="bm-add-pos" style="flex:1 1 140px">${tr('+ Aggiungi come UCCELLO', '+ Add as BIRD')}</button>` +
+                `<button type="button" class="btn" id="bm-add-neg" style="flex:1 1 140px;border-color:#a63a2a;color:#8c281a">${tr('− Aggiungi come NON UCCELLO', '− Add as NOT A BIRD')}</button>` +
+              '</div>'
+            : '') +
+        '</div>';
+    } else {
+      captureHTML =
+        `<div class="fm-hint" style="margin-bottom:6px">${tr(
+          'Il Training Set parte vuoto! Quando un uccello ha "?" (non riconosciuto) o scatta un "FALSO ALLARME!", cliccalo sul campo per fotografarlo ed etichettarlo qui.',
+          'Your Training Set starts empty! Whenever a bird shows "?" (unrecognized) or a "FALSE ALARM!" fires on the field, click it to inspect and label its snapshot here.',
+        )}</div>`;
+    }
+
+    // Coverage checklist badges so players clearly see what generalizations their Training Set has learned
+    const spDone = crop.birds.every((sp) => bm.species.includes(sp));
+    const bgDone = bm.hasEarth && bm.hasSky;
+    const dirDone = bm.hasLeft && bm.hasRight;
+    const scDone = bm.hasLarge && bm.hasSmall;
+    const negCount = (bm.hasNegEarth ? 1 : 0) + (bm.hasNegSky ? 1 : 0);
+    const negDone = negCount === 2;
+    const pill = (ok, lbl) => `<span style="display:inline-block;padding:2px 6px;border-radius:999px;font-size:11px;font-weight:700;border:1.5px solid ${ok ? '#2b7a4b' : '#9aa5ab'};background:${ok ? '#dcf5e4' : '#eef1f2'};color:${ok ? '#195632' : '#53626b'}">${ok ? '✓ ' : '· '}${lbl}</span>`;
+    const covRow =
+      '<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px">' +
+        pill(spDone, tr(`Specie (${crop.birds.filter((s) => bm.species.includes(s)).length}/${crop.birds.length})`, `Species (${crop.birds.filter((s) => bm.species.includes(s)).length}/${crop.birds.length})`)) +
+        pill(bgDone, tr('Terra + Cielo', 'Earth + Sky')) +
+        pill(dirDone, tr('Sinistra + Destra', 'Left + Right')) +
+        pill(scDone, tr('Grande + Piccolo', 'Large + Small')) +
+        pill(negDone, tr(`Anti-Falsi Allarmi (${negCount}/2)`, `Anti-False-Alarms (${negCount}/2)`)) +
+      '</div>';
+
+    const memFull = samples.length >= memCap;
+    const slotsHTML = samples.length === 0
+      ? `<div style="padding:12px;text-align:center;border:2px dashed #9aa5ab;border-radius:8px;color:#5c6d75;font-size:12.5px;margin-bottom:6px">${tr('0 immagini nel Training Set — memoria vuota!', '0 images in Training Set — memory is empty!')}</div>`
+      : '<div class="fm-photo-grid" style="margin-bottom:6px">' +
+          samples.map((s) => {
+            const isPos = s.label === 'bird';
+            const tagCol = isPos ? '#1f6e3f' : '#9e2c20';
+            const tagBg = isPos ? '#dcf5e4' : '#fde6e2';
+            const tagTxt = isPos ? tr('+ UCCELLO', '+ BIRD') : tr('− NO UCCELLO', '− NOT BIRD');
+            return `<button type="button" class="fm-photo-card sel" data-deluid="${s.uid}" title="${tr('Tocca per rimuovere dallo slot', 'Tap to delete from memory slot')}" style="position:relative;border-color:${tagCol}">` +
+              `<div style="font-size:10px;font-weight:800;background:${tagBg};color:${tagCol};border-radius:4px;padding:1px 4px;margin-bottom:2px;width:100%;display:flex;justify-content:space-between"><span>${tagTxt}</span><span>×</span></div>` +
+              `<canvas width="76" height="50" data-slotcan="${s.uid}"></canvas>` +
+              `<span style="font-size:10.5px;line-height:1.15">${snapshotTitle(s)}<br><small style="opacity:0.8">${snapshotMetaShort(s)}</small></span>` +
+            '</button>';
+          }).join('') +
+        '</div>';
+
     overlay.innerHTML =
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
-          `<b>${tr(`Campo #${fieldIdx + 1} · Addestra IA Uccelli`, `Field #${fieldIdx + 1} · Train Bird AI`)}</b>` +
-          `<button class="btn rl-mini" id="bm-close">${tr('Chiudi', 'Close')}</button>` +
+          `<b>${tr(`Campo #${fieldIdx + 1} · Computer IA Anti-Uccelli`, `Field #${fieldIdx + 1} · Bird Deterrent AI PC`)}</b>` +
+          '<div style="display:flex;gap:4px">' +
+            (defLv < 5 && onOpenShop
+              ? `<button class="btn rl-mini" id="bm-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
+              : '') +
+            `<button class="btn rl-mini" id="bm-close">${tr('Chiudi', 'Close')}</button>` +
+          '</div>' +
         '</div>' +
-        `<div class="fm-hint">${tr('Scegli solo foto di uccelli bilanciando sfondo CIELO e TERRA (tocca gli uccelli nuovi sul campo per fotografarli!):', 'Pick only real bird photos balancing SKY and EARTH backgrounds (tap new birds on the field to snap their photo!):')}</div>` +
-        '<div class="fm-photo-grid">' +
-          pool.map((c) => {
-            const on = selected.has(c.id);
-            return `<button type="button" class="fm-photo-card${on ? ' sel' : ''}" data-cid="${c.id}">` +
-              `<canvas width="76" height="52" data-pcan="${c.id}"></canvas>` +
-              `<span>${c.label}</span>` +
-            '</button>';
-          }).join('') +
+        captureHTML +
+        (capWarning ? `<div class="fm-note warn" style="margin-bottom:6px"><b>${capWarning}</b></div>` : '') +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px">' +
+          `<b style="font-size:12.5px;color:${memFull ? '#b53824' : '#22313a'}">${tr('Memoria Training Set:', 'Training Set Memory:')} ${samples.length} / ${memCap} ${tr('slot', 'slots')}</b>` +
+          (samples.length > 0 ? `<span style="font-size:11px;color:#5c6d75">${tr('Tocca una scheda per rimuoverla (×)', 'Tap any card to delete (×)')}</span>` : '') +
         '</div>' +
-        (res ? `<div class="fm-note ${res.pass ? 'ok' : 'warn'}"><b>${tr('Precisione test:', 'Test accuracy:')} ${Math.round(res.accuracy * 100)}%</b> — ${res.note}</div>` : '') +
+        covRow +
+        slotsHTML +
         '<div class="fm-actions">' +
-          `<button class="btn olive" id="bm-train">${tr('Addestra e Testa IA', 'Train & Test AI')}</button>` +
-          (res ? `<button class="btn primary" id="bm-done">${tr('Salva modello sul campo', 'Deploy model to field')}</button>` : '') +
+          `<button class="btn primary" id="bm-done">${evalNow?.correct ? tr('Torna al campo (Difesa attiva!)', 'Back to field (Defense armed!)') : tr('Torna al campo', 'Back to field')}</button>` +
         '</div>' +
       '</div>';
     overlay.hidden = false;
 
-    for (const cv of overlay.querySelectorAll('[data-pcan]')) {
-      const card = pool.find((c) => c.id === cv.dataset.pcan);
-      if (card) drawBirdPhotoCard(cv, card, 0.4);
+    if (capture) {
+      const liveCv = overlay.querySelector('#bm-live-can');
+      if (liveCv) drawBirdSnapshotCanvas(liveCv, capture, 116, 76);
     }
-    overlay.querySelectorAll('[data-cid]').forEach((b) => b.addEventListener('click', () => {
-      const id = b.dataset.cid;
-      if (selected.has(id)) selected.delete(id);
-      else if (selected.size < 8) selected.add(id);
-      res = null;
+    for (const cv of overlay.querySelectorAll('[data-slotcan]')) {
+      const s = samples.find((x) => x.uid === cv.dataset.slotcan);
+      if (s) drawBirdSnapshotCanvas(cv, s, 76, 50);
+    }
+
+    overlay.querySelector('#bm-add-pos')?.addEventListener('click', () => addCaptureWithLabel('bird'));
+    overlay.querySelector('#bm-add-neg')?.addEventListener('click', () => addCaptureWithLabel('nobird'));
+    overlay.querySelectorAll('[data-deluid]').forEach((btn) => btn.addEventListener('click', () => {
+      const uid = btn.dataset.deluid;
+      field.birdModel.samples = field.birdModel.samples.filter((s) => s.uid !== uid);
+      capWarning = '';
+      syncBirdModelSummary(field);
+      onSaved?.();
       render();
     }));
-    overlay.querySelector('#bm-train')?.addEventListener('click', () => {
-      res = evaluateBirdDataset([...selected], pool, field.cropId);
-      field.birdModel = {
-        trained: res.accuracy >= 0.45,
-        accuracy: res.accuracy,
-        hasSky: res.hasSky,
-        hasEarth: res.hasEarth,
-        species: res.species,
-      };
-      onSaved();
-      render();
+    overlay.querySelector('#bm-upg')?.addEventListener('click', () => {
+      overlay.hidden = true;
+      onOpenShop?.('birdDefense');
     });
-    overlay.querySelector('#bm-done')?.addEventListener('click', () => { overlay.hidden = true; onClose(); });
-    overlay.querySelector('#bm-close')?.addEventListener('click', () => { overlay.hidden = true; onClose(); });
+    overlay.querySelector('#bm-done')?.addEventListener('click', () => { overlay.hidden = true; onClose?.(); });
+    overlay.querySelector('#bm-close')?.addEventListener('click', () => { overlay.hidden = true; onClose?.(); });
   };
+
   render();
 }
 
@@ -635,22 +1102,302 @@ export function makeSoilTruth(complexity = 1, seed = 1) {
   };
 }
 
-export function evaluateSoilPlan(truth, shapes, invert, sysLv) {
-  const lines = shapes.filter((sh) => sh.type !== 'circle');
-  const circles = shapes.filter((sh) => sh.type === 'circle');
+export function evaluateSoilPlan(truth, shapes, invert, sysLv, readSamples = null, revealRad = 0.14) {
+  const safeShapes = Array.isArray(shapes) ? shapes : [];
+  const lines = safeShapes.filter((sh) => sh.type !== 'circle');
+  const circles = safeShapes.filter((sh) => sh.type === 'circle');
+
+  // Precompute deterministic sample points strictly inside completed sensor reveal circles (never peeking!)
+  const sensorPts = [];
+  if (Array.isArray(readSamples) && readSamples.length > 0) {
+    const rad = clamp(Number(revealRad) || 0.14, 0.04, 0.35);
+    const seen = new Set();
+    for (const s of readSamples) {
+      if (!s || typeof s.u !== 'number' || typeof s.v !== 'number') continue;
+      for (let iy = -2; iy <= 2; iy++) {
+        for (let ix = -2; ix <= 2; ix++) {
+          const du = ix * rad * 0.42;
+          const dv = iy * rad * 0.42;
+          if (Math.hypot(du, dv) > rad + 1e-6) continue;
+          const su = clamp(s.u + du, 0.01, 0.99);
+          const sv = clamp(s.v + dv, 0.01, 0.99);
+          const key = (Math.round(su * 40) << 7) | Math.round(sv * 40);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          sensorPts.push({ u: su, v: sv, needs: !!truth(su, sv) });
+        }
+      }
+    }
+  }
+
+  const evalSensorStats = (pred) => {
+    let nIn = 0, hIn = 0, nOut = 0, hOut = 0;
+    for (const pt of sensorPts) {
+      if (pred(pt.u, pt.v)) {
+        if (pt.needs) nIn++; else hIn++;
+      } else {
+        if (pt.needs) nOut++; else hOut++;
+      }
+    }
+    return {
+      nIn,
+      hIn,
+      nOut,
+      hOut,
+      scoreIn: nIn * 1.2 - hIn * 1.0,
+      scoreOut: nOut * 1.2 - hOut * 1.0,
+    };
+  };
+
+  const rawCross = (L, u, v) => (L.x2 - L.x1) * (v - L.y1) - (L.y2 - L.y1) * (u - L.x1);
+
+  const lineMidInUnitBox = (L) => {
+    const seg = clipLineToBox(L.x1 * 1000, L.y1 * 1000, L.x2 * 1000, L.y2 * 1000, 1000, 1000);
+    if (seg) return { u: (seg.ax + seg.bx) / 2000, v: (seg.ay + seg.by) / 2000 };
+    return { u: clamp((L.x1 + L.x2) * 0.5, 0, 1), v: clamp((L.y1 + L.y2) * 0.5, 0, 1) };
+  };
+
+  const intersectLines = (A, B) => {
+    const dax = A.x2 - A.x1, day = A.y2 - A.y1;
+    const dbx = B.x2 - B.x1, dby = B.y2 - B.y1;
+    const det = dax * dby - day * dbx;
+    if (Math.abs(det) < 1e-7) return null;
+    const t = ((B.x1 - A.x1) * dby - (B.y1 - A.y1) * dbx) / det;
+    return { u: A.x1 + t * dax, v: A.y1 + t * day };
+  };
+
+  // 1. Circle composite zone: nested circles cancel into a donut/crescent ring; separate circles union for twin islands!
+  let circleZone = null;
+  if (circles.length === 1) {
+    const c0 = circles[0];
+    circleZone = (u, v) => Math.hypot(u - c0.cx, v - c0.cy) <= c0.r;
+  } else if (circles.length >= 2) {
+    const c0 = circles[0], c1 = circles[1];
+    const big = c0.r >= c1.r ? c0 : c1;
+    const small = c0.r >= c1.r ? c1 : c0;
+    const centerDist = Math.hypot(c0.cx - c1.cx, c0.cy - c1.cy);
+    const geomNested = centerDist < big.r * 0.8 && (big.r - small.r) > 0.035;
+    const ringFn = (u, v) => Math.hypot(u - big.cx, v - big.cy) <= big.r && Math.hypot(u - small.cx, v - small.cy) > small.r;
+    const unionFn = (u, v) => circles.some((c) => Math.hypot(u - c.cx, v - c.cy) <= c.r);
+    if (!geomNested) {
+      circleZone = unionFn;
+    } else if (sensorPts.length > 0) {
+      const stRing = evalSensorStats(ringFn);
+      const stUnion = evalSensorStats(unionFn);
+      circleZone = stUnion.scoreIn > stRing.scoreIn + 2.0 ? unionFn : ringFn;
+    } else {
+      circleZone = ringFn;
+    }
+  }
+
+  // 2. Build drag-direction-invariant autoZone from lines & circles
+  let autoZone = null;
+  if (!safeShapes.length) {
+    autoZone = () => false;
+  } else if (circles.length > 0 && lines.length === 0) {
+    if (sensorPts.length > 0) {
+      const st = evalSensorStats(circleZone);
+      autoZone = (st.nIn <= st.hIn && st.scoreOut > st.scoreIn)
+        ? (u, v) => !circleZone(u, v)
+        : circleZone;
+    } else {
+      autoZone = circleZone;
+    }
+  } else if (circles.length === 0 && lines.length === 1) {
+    const L0 = lines[0];
+    let sign0 = 1;
+    if (sensorPts.length > 0) {
+      const stPos = evalSensorStats((u, v) => rawCross(L0, u, v) >= 0);
+      if (stPos.scoreOut > stPos.scoreIn) sign0 = -1;
+    }
+    autoZone = sign0 >= 0
+      ? (u, v) => rawCross(L0, u, v) >= 0
+      : (u, v) => rawCross(L0, u, v) <= 0;
+  } else {
+    // Multi-line (k >= 2) or Circle + Line combinations:
+    // Enumerate cell sign signatures over [0,1]^2 (or restricted to circleZone) so EVERY line acts as an active canceling boundary!
+    const k = Math.min(lines.length, 6);
+    const activeLines = lines.slice(0, k);
+    const numSigs = 1 << k;
+    const allMask = numSigs - 1;
+    const counts = new Int32Array(numSigs);
+    const sumU = new Float64Array(numSigs);
+    const sumV = new Float64Array(numSigs);
+
+    const recordPt = (u, v) => {
+      if (circleZone && !circleZone(u, v)) return;
+      let sig = 0;
+      for (let i = 0; i < k; i++) {
+        if (rawCross(activeLines[i], u, v) >= 0) sig |= (1 << i);
+      }
+      counts[sig] += 1;
+      sumU[sig] += u;
+      sumV[sig] += v;
+    };
+
+    const G = 28;
+    for (let iy = 0; iy < G; iy++) {
+      const v = (iy + 0.5) / G;
+      for (let ix = 0; ix < G; ix++) {
+        recordPt((ix + 0.5) / G, v);
+      }
+    }
+
+    // Add exact analytic interior probe points so even razor-thin bands or tiny triangles/circles are always detected
+    const mids = activeLines.map(lineMidInUnitBox);
+    for (let i = 0; i < k; i++) {
+      for (let j = i + 1; j < k; j++) {
+        recordPt((mids[i].u + mids[j].u) * 0.5, (mids[i].v + mids[j].v) * 0.5);
+      }
+    }
+    if (k === 3) {
+      const p01 = intersectLines(activeLines[0], activeLines[1]);
+      const p12 = intersectLines(activeLines[1], activeLines[2]);
+      const p20 = intersectLines(activeLines[2], activeLines[0]);
+      if (p01 && p12 && p20) {
+        const tu = (p01.u + p12.u + p20.u) / 3;
+        const tv = (p01.v + p12.v + p20.v) / 3;
+        if (tu >= 0 && tu <= 1 && tv >= 0 && tv <= 1) recordPt(tu, tv);
+      }
+    }
+    for (const c of circles) {
+      recordPt(clamp(c.cx, 0.001, 0.999), clamp(c.cy, 0.001, 0.999));
+    }
+
+    // Find all non-empty sign signatures that maximize the number of active canceling boundary lines
+    let maxActiveBounds = -1;
+    const activeBoundsOf = new Int32Array(numSigs);
+    let totalRecorded = 0;
+    for (let sig = 0; sig < numSigs; sig++) {
+      totalRecorded += counts[sig];
+      if (counts[sig] <= 0) continue;
+      let act = 0;
+      for (let i = 0; i < k; i++) {
+        if (counts[sig ^ (1 << i)] > 0) act++;
+      }
+      activeBoundsOf[sig] = act;
+      if (act > maxActiveBounds) maxActiveBounds = act;
+    }
+
+    const validSigs = [];
+    for (let sig = 0; sig < numSigs; sig++) {
+      if (counts[sig] > 0 && activeBoundsOf[sig] === maxActiveBounds) {
+        validSigs.push(sig);
+      }
+    }
+
+    const regionOf = (sig) => (u, v) => {
+      if (circleZone && !circleZone(u, v)) return false;
+      for (let i = 0; i < k; i++) {
+        const cr = rawCross(activeLines[i], u, v);
+        if (((sig >> i) & 1) ? cr < 0 : cr > 0) return false;
+      }
+      return true;
+    };
+
+    if (!validSigs.length) {
+      autoZone = circleZone || (() => false);
+    } else if (circleZone) {
+      // Circle(s) sliced by line(s): geometric default keeps circle centroid side, sensors pick dry slice
+      const ccU = circles.reduce((a, c) => a + c.cx, 0) / circles.length;
+      const ccV = circles.reduce((a, c) => a + c.cy, 0) / circles.length;
+      const geomRank = (sig) => {
+        let match = 0;
+        for (let i = 0; i < k; i++) {
+          const cr = rawCross(activeLines[i], ccU, ccV);
+          if (Math.abs(cr) > 1e-4 && ((cr >= 0 ? 1 : 0) === ((sig >> i) & 1))) match++;
+        }
+        return match * 10000 + counts[sig];
+      };
+      const sortedGeom = [...validSigs].sort((a, b) => geomRank(b) - geomRank(a));
+      const geomSig = sortedGeom[0];
+
+      if (sensorPts.length === 0) {
+        autoZone = regionOf(geomSig);
+      } else {
+        let bestSig = geomSig;
+        let bestStats = evalSensorStats(regionOf(geomSig));
+        for (const sig of sortedGeom) {
+          const st = evalSensorStats(regionOf(sig));
+          if (st.scoreIn > bestStats.scoreIn + 1e-6) {
+            bestStats = st;
+            bestSig = sig;
+          }
+        }
+        const fn = regionOf(bestSig);
+        const margin = validSigs.length > 1 ? 4.5 : 0;
+        autoZone = (bestStats.nIn <= bestStats.hIn && bestStats.scoreOut > bestStats.scoreIn + margin)
+          ? (u, v) => !fn(u, v)
+          : fn;
+      }
+    } else {
+      // Pure multi-line (2 or 3+ lines): enclosed band, wedge, bent corridor, or central triangle!
+      const isClosed = (sig) => counts[sig ^ allMask] === 0;
+      const geomScore = (sig) => {
+        const cu = sumU[sig] / counts[sig];
+        const cv = sumV[sig] / counts[sig];
+        const centerDist = Math.hypot(cu - 0.5, cv - 0.5);
+        const areaFrac = counts[sig] / Math.max(1, totalRecorded);
+        return (isClosed(sig) ? 100 : 0) - areaFrac * 2.0 - centerDist;
+      };
+      const sortedGeom = [...validSigs].sort((a, b) => geomScore(b) - geomScore(a));
+      const geomDefaultSig = sortedGeom[0];
+
+      if (sensorPts.length === 0) {
+        autoZone = regionOf(geomDefaultSig);
+      } else if (validSigs.length === 1) {
+        // Unique active band / corridor between the lines (e.g., 2 parallel/angled lines across the field!)
+        const bandFn = regionOf(validSigs[0]);
+        const st = evalSensorStats(bandFn);
+        autoZone = (st.nIn <= st.hIn && st.scoreOut > st.scoreIn)
+          ? (u, v) => !bandFn(u, v)
+          : bandFn;
+      } else {
+        // Crossing lines (wedges) or 3-line triangle + outer U-cups
+        let bestPosSig = geomDefaultSig;
+        let bestPosStats = evalSensorStats(regionOf(geomDefaultSig));
+        let bestPosAdj = bestPosStats.scoreIn - 1.2 * (counts[geomDefaultSig] / Math.max(1, totalRecorded));
+
+        for (const sig of sortedGeom) {
+          const st = evalSensorStats(regionOf(sig));
+          const adj = st.scoreIn - 1.2 * (counts[sig] / Math.max(1, totalRecorded));
+          if (adj > bestPosAdj + 1e-6) {
+            bestPosAdj = adj;
+            bestPosStats = st;
+            bestPosSig = sig;
+          }
+        }
+
+        // Check if the user enclosed a moist oasis/wedge so the complement (!region) should be irrigated instead
+        let bestCompSig = -1;
+        let bestCompScore = -Infinity;
+        for (const sig of sortedGeom) {
+          const st = evalSensorStats(regionOf(sig));
+          if (st.nIn <= st.hIn && st.scoreOut > st.scoreIn) {
+            const compAdj = st.scoreOut + (isClosed(sig) ? 0.25 : 0);
+            if (compAdj > bestCompScore) {
+              bestCompScore = compAdj;
+              bestCompSig = sig;
+            }
+          }
+        }
+
+        if (bestCompSig >= 0 && (
+          bestPosStats.scoreIn <= 0 ||
+          evalSensorStats(regionOf(bestCompSig)).scoreOut > bestPosStats.scoreIn + 4.5
+        )) {
+          const fn = regionOf(bestCompSig);
+          autoZone = (u, v) => !fn(u, v);
+        } else {
+          autoZone = regionOf(bestPosSig);
+        }
+      }
+    }
+  }
 
   const inRegion = (u, v) => {
-    if (!shapes.length) return invert;
-    const inLines = lines.every((sh) => {
-      const cross = (sh.x2 - sh.x1) * (v - sh.y1) - (sh.y2 - sh.y1) * (u - sh.x1);
-      return cross >= 0;
-    });
-    const inCircles = circles.some((sh) => Math.hypot(u - sh.cx, v - sh.cy) <= sh.r);
-    const side = lines.length && circles.length
-      ? (inLines && inCircles)
-      : lines.length
-        ? inLines
-        : inCircles;
+    if (!safeShapes.length) return !!invert;
+    const side = autoZone(u, v);
     return invert ? !side : side;
   };
 
@@ -711,25 +1458,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     return { type: 'line', x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 };
   };
 
-  // Orient the first line using ONLY already-completed sensor readings (never peeking at unprobed soil!)
-  const pickInvertFromReadSensors = (candShapes, now = performance.now()) => {
-    const readSensors = samples.filter((s) => now - s.placedAt >= s.readMs);
-    if (!readSensors.length) return invert;
-    const scoreInv = (invFlag) => {
-      const ev = evaluateSoilPlan(truth, candShapes, invFlag, sysLv);
-      let sc = 0;
-      for (const s of readSensors) {
-        const needs = truth(s.u, s.v);
-        const hit = ev.inRegion(s.u, s.v);
-        if (hit) sc += needs ? 1.2 : -1.0;
-      }
-      return sc;
-    };
-    const scFalse = scoreInv(false);
-    const scTrue = scoreInv(true);
-    if (scFalse === scTrue) return invert;
-    return scTrue > scFalse;
-  };
+  // Completed sensors ONLY (never peeking at unprobed or still-measuring soil!)
+  const getReadSamples = (now = performance.now()) => samples.filter((s) => now - s.placedAt >= s.readMs);
 
   const getActiveShapes = () => {
     const dragShape = makeLiveShape(liveDrag);
@@ -794,11 +1524,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     // 3. Live shaded treatment zone tint (updates INSTANTANEOUSLY as you drag!)
     const activeShapes = getActiveShapes();
     if (activeShapes.length > 0) {
-      let previewInv = invert;
-      if (liveDrag && shapes.length === 0 && activeShapes.length === 1 && activeShapes[0].type === 'line') {
-        previewInv = pickInvertFromReadSensors(activeShapes, now);
-      }
-      const ev = evaluateSoilPlan(truth, activeShapes, previewInv, sysLv);
+      const effInvert = makeLiveShape(liveDrag) ? false : invert;
+      const ev = evaluateSoilPlan(truth, activeShapes, effInvert, sysLv, getReadSamples(now), revealRad);
       const step = 8;
       ctx.fillStyle = tintCol;
       for (let py = 0; py < H; py += step) {
@@ -879,6 +1606,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     const noteEl = overlay.querySelector('#sm-note');
     if (noteEl) {
       const activeShapes = getActiveShapes();
+      const now = performance.now();
       if (applied) {
         noteEl.hidden = false;
         const tooMuch = applied.wasteFrac > 0.10;
@@ -893,7 +1621,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
           : '';
         noteEl.innerHTML = `<b>${tr('Zona curata:', 'Zone healed:')} ${Math.round(applied.coverage * 100)}%</b> · ${tr('Costo:', 'Cost:')} <b>-${applied.cost}</b> ${spriteImgHTML('u_coin', 13, 13)}${overTxt}`;
       } else if (activeShapes.length > 0) {
-        const previewEv = evaluateSoilPlan(truth, activeShapes, invert, sysLv);
+        const effInvert = makeLiveShape(liveDrag) ? false : invert;
+        const previewEv = evaluateSoilPlan(truth, activeShapes, effInvert, sysLv, getReadSamples(now), revealRad);
         noteEl.hidden = false;
         noteEl.className = 'fm-note';
         const upgTip = sysLv === 0
@@ -901,13 +1630,15 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
           : tr('Combina fino a 3 linee o 2 cerchi per isolare isole e curve!', 'Combine up to 3 lines or 2 circles to wrap islands & curves!');
         noteEl.innerHTML = `${tr('Costo stimato:', 'Est. cost:')} <b>${previewEv.cost}</b> ${spriteImgHTML('u_coin', 13, 13)} · ${upgTip}`;
       } else {
-        const pending = samples.some((s) => performance.now() - s.placedAt < s.readMs);
+        const pending = samples.some((s) => now - s.placedAt < s.readMs);
+        noteEl.hidden = false;
+        noteEl.className = 'fm-note';
         if (pending && probeLv === 0) {
-          noteEl.hidden = false;
-          noteEl.className = 'fm-note';
           noteEl.innerHTML = tr('Sensore in lettura (~2.8s)... Potenzia "Sensori del suolo" per mappare isole e curve all\'istante!', 'Sensor measuring (~2.8s)... Upgrade "Soil Sensors" to map islands & curves fast!');
         } else {
-          noteEl.hidden = true;
+          noteEl.innerHTML = tool === 'sample'
+            ? tr('Tocca il campo per piantare un sensore, poi scegli Linea o Cerchio per delimitare la zona.', 'Tap the plot to plant a sensor, then pick Line or Circle to enclose the target zone.')
+            : tr('Trascina sul campo per tracciare linee o cerchi che isolano la zona da trattare.', 'Drag across the plot to draw lines or circles isolating the zone to treat.');
         }
       }
     }
@@ -942,7 +1673,7 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
         `<button class="btn rl-pill" id="sm-clear" disabled>${tr('Reset', 'Reset')}</button>` +
       '</div>' +
       '<canvas class="fm-plot-can" id="sm-can" width="280" height="175"></canvas>' +
-      '<div class="fm-note" id="sm-note" hidden></div>' +
+      '<div class="fm-note" id="sm-note"></div>' +
       '<div class="fm-actions">' +
         `<button class="btn olive" id="sm-apply" disabled>${isWater ? tr('Irriga zona scelta', 'Irrigate selected zone') : tr('Concima zona scelta', 'Fertilize selected zone')}</button>` +
         `<button class="btn primary" id="sm-done" hidden>${tr('Torna al campo', 'Back to field')}</button>` +
@@ -1009,10 +1740,8 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
           if (firstLine >= 0) shapes.splice(firstLine, 1);
         }
         shapes.push(sh);
-        if (shapes.length === 1) {
-          invert = pickInvertFromReadSensors(shapes);
-        }
       }
+      invert = false;
     }
     syncUI();
     drawSoil();
@@ -1026,10 +1755,10 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
     syncUI();
   }));
   overlay.querySelector('#sm-flip')?.addEventListener('click', () => { invert = !invert; syncUI(); drawSoil(); });
-  overlay.querySelector('#sm-clear')?.addEventListener('click', () => { shapes.length = 0; syncUI(); drawSoil(); });
+  overlay.querySelector('#sm-clear')?.addEventListener('click', () => { shapes.length = 0; invert = false; syncUI(); drawSoil(); });
   overlay.querySelector('#sm-apply')?.addEventListener('click', () => {
     if (!shapes.length || applied) return;
-    applied = evaluateSoilPlan(truth, shapes, invert, sysLv);
+    applied = evaluateSoilPlan(truth, shapes, invert, sysLv, getReadSamples(), revealRad);
     onApplied(applied);
     syncUI();
     drawSoil();
@@ -1042,10 +1771,16 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
   overlay.querySelector('#sm-done')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
   overlay.querySelector('#sm-close')?.addEventListener('click', () => { stop(); overlay.hidden = true; onClose(); });
 
+  let lastReadCount = getReadSamples().length;
   syncUI();
   drawSoil();
   const loop = (now) => {
     if (overlay.hidden || !overlay.contains(cv)) { raf = 0; return; }
+    const curRead = getReadSamples(now).length;
+    if (curRead !== lastReadCount) {
+      lastReadCount = curRead;
+      syncUI();
+    }
     drawSoil(now);
     raf = requestAnimationFrame(loop);
   };

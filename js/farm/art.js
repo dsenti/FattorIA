@@ -162,20 +162,25 @@ export function drawWinterOffice(canvas, t = 0, profile = null) {
   px(ctx, fx + 12, fy + 17, 16, 7, INK);
   px(ctx, fx + 12, fy + 18, 15, 5, app.outfit.shirtHi);
   px(ctx, fx + 26, fy + 19, 5, 4, '#f2c6a0');
-  // Head + customized hair & hat
+  // Head + customized hair (tapered crown + Black/Brown/Blonde hairPal) & hat
+  const hpW = app.hairPal || { dark: '#3b2313', main: '#5c3820', hi: '#855534' };
   px(ctx, fx - 4, fy - 6, 18, 16, INK);
   px(ctx, fx - 3, fy - 5, 16, 14, '#f2c6a0');
   px(ctx, fx + 7, fy + 2, 5, 3, '#e0a982');
   if (app.hair === 'long') {
-    px(ctx, fx - 6, fy - 5, 5, 18, INK);
-    px(ctx, fx - 5, fy - 4, 4, 16, '#593720');
-    px(ctx, fx - 4, fy - 3, 2, 12, '#784c2e');
+    px(ctx, fx - 4, fy - 5, 3, 6, hpW.dark);
+    px(ctx, fx - 6, fy + 1, 5, 13, INK);
+    px(ctx, fx - 5, fy + 1, 4, 12, hpW.main);
+    px(ctx, fx - 4, fy + 2, 2, 9, hpW.hi);
   } else {
-    px(ctx, fx - 4, fy - 4, 3, 6, '#4f311c');
+    px(ctx, fx - 4, fy - 4, 3, 6, hpW.main);
+    px(ctx, fx - 3, fy - 4, 1, 4, hpW.hi);
   }
   const hatCol = app.hatId === 'ethics_emerald' ? '#2d9d6a' : app.hatId === 'red_cap' ? '#d63b2f' : app.hatId === 'solar_hat' ? '#264673' : '#3b6e8c';
   if (app.hatId === 'none' || app.hatId === 'holo_crown') {
-    px(ctx, fx - 5, fy - 9, 18, 5, '#593720');
+    px(ctx, fx - 3, fy - 9, 14, 2, hpW.main);
+    px(ctx, fx - 4, fy - 7, 16, 3, hpW.main);
+    px(ctx, fx - 2, fy - 8, 8, 2, hpW.hi);
     if (app.hatId === 'holo_crown') px(ctx, fx - 4, fy - 13, 18, 2, '#00e5ff');
   } else {
     px(ctx, fx - 6, fy - 12, 22, 8, INK);
@@ -2166,6 +2171,103 @@ export function fieldUVToNorm(W, H, fieldIdx, u, v) {
   };
 }
 
+// Exact normalized coordinates of the distant 3/4-view farmhouse front door sill at the top of the central lane!
+export function farmhouseDoorNorm(W, H) {
+  const artW = Math.ceil(W / 2);
+  const artH = Math.ceil(H / 2);
+  const doorX = (Math.round(artW * 0.5) + 0.5) * 2;
+  const doorY = (Math.round(artH * 0.27) + 2) * 2;
+  return {
+    nx: doorX / Math.max(1, W),
+    ny: doorY / Math.max(1, H),
+  };
+}
+
+// Exact normalized coordinates of the Central Field Computer Desk at the crossroads of the 4 fields!
+export function getComputerDeskNorm(W, H) {
+  const artH = Math.ceil(H / 2);
+  const horY = Math.round(artH * 0.27) * 2;
+  const topY = horY + 14;
+  const availH = H - topY - 8;
+  const rowGap = 22;
+  const r0H = Math.round((availH - rowGap) * 0.45);
+  const deskX = Math.round(W * 0.50);
+  const deskY = Math.round(topY + r0H + rowGap * 0.5);
+  return {
+    nx: deskX / Math.max(1, W),
+    ny: (deskY + 5) / Math.max(1, H),
+    deskX,
+    deskY,
+  };
+}
+
+// Charming pixel-art wooden desk with glowing PC monitor, keyboard, field telemetry antenna, and wooden stool!
+export function drawCentralComputerDeskPx(ctx, deskX, deskY, active = false, t = 0) {
+  const x = Math.round(deskX);
+  const y = Math.round(deskY);
+
+  // Soft contact shadow on the central crossroads lane
+  shadowEllipse(ctx, x, y + 6, 15, 4.5, 0.28);
+
+  // Field telemetry whip antenna + blinking status LED on right rear corner of desk
+  px(ctx, x + 9, y - 16, 2, 11, OL);
+  px(ctx, x + 8, y - 18, 4, 3, OL);
+  const ledOn = active || Math.sin(t * 5) > -0.2;
+  px(ctx, x + 9, y - 17, 2, 2, active ? '#39ff88' : (ledOn ? '#5ce6f5' : '#1e7899'));
+  if (ledOn && ctx.beginPath && ctx.arc) {
+    const wave = (t * (active ? 2.4 : 1.1)) % 1;
+    if (ctx.save) ctx.save();
+    ctx.strokeStyle = `rgba(92, 230, 245, ${0.75 * (1 - wave)})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x + 10, y - 17, 3 + wave * 7, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+    if (ctx.restore) ctx.restore();
+  }
+
+  // Sturdy rustic wooden desk legs & tabletop
+  px(ctx, x - 11, y - 2, 4, 8, OL);
+  px(ctx, x - 10, y - 1, 2, 6, '#6e472b');
+  px(ctx, x + 7, y - 2, 4, 8, OL);
+  px(ctx, x + 8, y - 1, 2, 6, '#6e472b');
+  px(ctx, x - 13, y - 6, 26, 7, OL);
+  px(ctx, x - 12, y - 5, 24, 5, '#a8744c');
+  px(ctx, x - 12, y - 5, 24, 2, '#d4a376'); // sunlit top plank edge
+  px(ctx, x - 12, y - 1, 24, 1, '#7a5032');
+
+  // PC Monitor stand & glowing screen on desk
+  px(ctx, x - 4, y - 7, 6, 2, OL);
+  px(ctx, x - 9, y - 17, 16, 11, OL);
+  px(ctx, x - 8, y - 16, 14, 9, '#d6dee3');
+  px(ctx, x - 8, y - 16, 14, 1, '#f2f7fa');
+  px(ctx, x - 7, y - 15, 12, 7, active ? '#0f3342' : '#142630');
+  // Animated glowing AI telemetry chart & scatter dots on screen
+  const scanCol = active ? '#39ff88' : '#5ce6f5';
+  px(ctx, x - 6, y - 10, 10, 1, '#2d586b');
+  px(ctx, x - 6, y - 14, 1, 5, '#2d586b');
+  const step = Math.floor(t * 5) % 3;
+  px(ctx, x - 4, y - 11 - (step === 0 ? 1 : 0), 2, 1, scanCol);
+  px(ctx, x - 1, y - 13, 2, 1, '#7ce0a3');
+  px(ctx, x + 2, y - 14 + (step === 2 ? 1 : 0), 2, 1, '#ffd43b');
+  if (active) {
+    px(ctx, x - 6, y - 15 + (Math.floor(t * 10) % 6), 10, 1, 'rgba(92, 230, 245, 0.45)');
+  }
+
+  // Mini tactile keyboard + mouse on desk front
+  px(ctx, x - 7, y - 5, 10, 3, OL);
+  px(ctx, x - 6, y - 4, 8, 2, '#eef3f6');
+  px(ctx, x - 5, y - 4, 2, 1, '#7a8b96');
+  px(ctx, x - 1, y - 4, 2, 1, '#7a8b96');
+  px(ctx, x + 5, y - 4, 2, 2, '#eef3f6'); // mouse
+
+  // Little round-topped wooden stool right in front of the desk
+  px(ctx, x - 4, y + 4, 2, 4, OL);
+  px(ctx, x + 2, y + 4, 2, 4, OL);
+  px(ctx, x - 5, y + 2, 10, 4, OL);
+  px(ctx, x - 4, y + 3, 8, 2, '#c89263');
+  px(ctx, x - 3, y + 3, 6, 1, '#e6b88a');
+}
+
 export function drawFarmsteadScene(canvas, sim, t = 0) {
   if (!canvas || !sim) return [];
   const rect = canvas.getBoundingClientRect();
@@ -2447,14 +2549,24 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           px(ctx, px0 - 2, py0 - 2, 4, 3, ruined ? '#635346' : '#c9a24b');
         }
       }
-      if (!ruined) {
-        for (const cu of [0.36, 0.64]) {
-          const [kx, ky] = mapPt(cu, 0.52);
-          shadowEllipse(ctx, kx, ky + 6, 10, 3, 0.28);
-          px(ctx, kx - 8, ky - 6, 16, 12, OL);
-          px(ctx, kx - 7, ky - 5, 14, 10, '#c89658');
-          px(ctx, kx - 7, ky - 1, 14, 1, '#8c5e32');
-          px(ctx, kx - 5, ky - 8, 10, 4, crop.color);
+      const crateN = typeof rt?.fieldCrates === 'number' ? rt.fieldCrates : 0;
+      if (!ruined && crateN > 0) {
+        const baseU = col === 0 ? 0.72 : 0.28;
+        const offsets = crateN === 1
+          ? [[0, 0, 0]]
+          : crateN === 2
+            ? [[-0.08, 0.02, 0], [0.08, -0.02, 0]]
+            : [[-0.08, 0.03, 0], [0.08, 0.01, 0], [0, 0.01, -9]];
+        for (const [du, dv, liftY] of offsets) {
+          const [kx, ky0] = mapPt(baseU + du, 0.56 + dv);
+          const ky = ky0 + liftY;
+          if (liftY === 0) shadowEllipse(ctx, kx, ky + 6, 9, 2.8, 0.28);
+          px(ctx, kx - 7, ky - 5, 14, 10, OL);
+          px(ctx, kx - 6, ky - 4, 12, 8, '#c89658');
+          px(ctx, kx - 6, ky - 4, 12, 1, '#e6bc82');
+          px(ctx, kx - 6, ky - 1, 12, 1, '#8c5e32');
+          px(ctx, kx - 4, ky - 7, 8, 3, OL);
+          px(ctx, kx - 3, ky - 6, 6, 2, crop.color);
         }
       }
     } else if (!isPrep && ruined) {
@@ -2594,39 +2706,41 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     }
 
     // 7. Installed Field Hardware & Autonomous Farm Machines (hidden during Prep so field is clean & empty before season start!)
-    // Field Camera / AI Vision Pod (top-right fencepost)
-    if (!isPrep && up.camera >= 1) {
+    // Integrated AI Vision Camera Pod (automatically installed with Bird Deterrent Lv 2+!)
+    if (!isPrep && up.birdDefense >= 2) {
       const [cx0, cy0] = mapPt(0.91, 0.14);
+      const cooling = (rt?.turretCooldown || 0) > 0;
       px(ctx, cx0 - 1, cy0, 3, 9, OL);
       px(ctx, cx0, cy0 + 1, 1, 7, '#80583e');
       px(ctx, cx0 - 5, cy0 - 5, 10, 6, OL);
-      px(ctx, cx0 - 4, cy0 - 4, 8, 4, up.camera >= 2 ? '#e3f2f7' : '#8f9ca3');
+      px(ctx, cx0 - 4, cy0 - 4, 8, 4, cooling ? '#f5c26b' : '#e3f2f7');
       px(ctx, cx0 - 5, cy0 - 3, 2, 2, '#182830'); // lens
-      if (up.camera >= 2) {
-        px(ctx, cx0, cy0 - 8, 1, 3, OL);
-        px(ctx, cx0 + 2, cy0 - 3, 2, 2, Math.sin(t * 6) > 0 ? '#5ce6f5' : '#1e7899');
-      }
+      px(ctx, cx0, cy0 - 8, 1, 3, OL);
+      const ledCol = cooling
+        ? (Math.sin(t * 14) > 0 ? '#ff6b35' : '#7a2e14')
+        : (Math.sin(t * 6) > 0 ? '#5ce6f5' : '#1e7899');
+      px(ctx, cx0 + 2, cy0 - 3, 2, 2, ledCol);
     }
 
-    // Bird Deterrent Hardware (Scarecrow / Sonic Horn / Green Laser Turret / AI Guardian Drone)
+    // Unified Bird Deterrent Hardware (Lv 1 Scarecrow / Lv 2 AI Sonic / Lv 3 Dual Laser-Sonic / Lv 4 Pre-Landing Sky Radar / Lv 5 Guardian Drone)
     if (!isPrep && up.birdDefense >= 1) {
       const [dx0, dy0] = mapPt(0.11, 0.42);
       const firing = rt && rt.activeFx;
       if (up.birdDefense === 1) {
-        // Detailed Plaid Scarecrow with straw hat & straw cuffs!
+        // Digital Pop-up Scarecrow (1-click manual remote!)
         const hop = firing?.type === 'scarecrow' ? Math.abs(Math.round(Math.sin(t * 22) * 5)) : 0;
         shadowEllipse(ctx, dx0, dy0 + 6, 6, 2, 0.25);
         px(ctx, dx0 - 1, dy0 - 6 - hop, 3, 12, '#6b4a34');
-        px(ctx, dx0 - 8, dy0 - 4 - hop, 17, 3, '#f2cf78'); // straw arms
+        px(ctx, dx0 - 8, dy0 - 4 - hop, 17, 3, '#f2cf78');
         px(ctx, dx0 - 5, dy0 - 5 - hop, 11, 7, OL);
-        px(ctx, dx0 - 4, dy0 - 4 - hop, 9, 5, '#c94c38'); // red jacket
+        px(ctx, dx0 - 4, dy0 - 4 - hop, 9, 5, '#c94c38');
         px(ctx, dx0 - 3, dy0 - 10 - hop, 7, 6, OL);
-        px(ctx, dx0 - 2, dy0 - 9 - hop, 5, 4, '#e6cfa3'); // burlap head
+        px(ctx, dx0 - 2, dy0 - 9 - hop, 5, 4, '#e6cfa3');
         px(ctx, dx0 - 6, dy0 - 12 - hop, 13, 3, OL);
-        px(ctx, dx0 - 5, dy0 - 11 - hop, 11, 2, '#e8c167'); // hat brim
+        px(ctx, dx0 - 5, dy0 - 11 - hop, 11, 2, '#e8c167');
         px(ctx, dx0 - 3, dy0 - 14 - hop, 7, 3, '#d4a64a');
       } else if (up.birdDefense === 2) {
-        // Sonic Loudspeaker Mast + Expanding Sound Rings
+        // AI Sonic Loudspeaker Mast + Expanding Sound Rings
         shadowEllipse(ctx, dx0, dy0 + 6, 5, 2, 0.25);
         px(ctx, dx0 - 1, dy0 - 4, 3, 10, OL);
         px(ctx, dx0 - 4, dy0 - 10, 10, 7, OL);
@@ -2637,30 +2751,37 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         if (firing?.type === 'sound') {
           for (let ring = 0; ring < 2; ring++) {
             const rad = 7 + (((t * 28) + ring * 8) % 16);
-            ctx.strokeStyle = 'rgba(255, 240, 140, 0.9)';
+            ctx.strokeStyle = firing.falseAlarm ? 'rgba(255, 136, 56, 0.92)' : 'rgba(255, 240, 140, 0.9)';
             ctx.lineWidth = 1.8;
             ctx.beginPath(); ctx.arc(dx0 + 6, dy0 - 6, rad, -0.7, 0.7); ctx.stroke();
           }
         }
       } else if (up.birdDefense >= 3) {
-        // Armored Green Laser Dome Turret
+        // Dual Laser-Sonic Turret (Lv 3) or Pre-Landing Sky Radar Dish Turret (Lv 4+)
         shadowEllipse(ctx, dx0, dy0 + 6, 6, 2.2, 0.28);
         px(ctx, dx0 - 4, dy0, 9, 6, OL);
         px(ctx, dx0 - 3, dy0 + 1, 7, 4, '#6f7f84');
         px(ctx, dx0 - 5, dy0 - 7, 11, 8, OL);
-        px(ctx, dx0 - 4, dy0 - 6, 9, 6, '#d0d8dc');
+        px(ctx, dx0 - 4, dy0 - 6, 9, 6, up.birdDefense >= 4 ? '#c7e9f5' : '#d0d8dc');
         px(ctx, dx0 - 1, dy0 - 4, 4, 3, '#162b22');
-        px(ctx, dx0, dy0 - 3, 2, 2, '#2ee675');
-        if (firing?.type === 'laser') {
+        px(ctx, dx0, dy0 - 3, 2, 2, up.birdDefense >= 4 ? '#00e5ff' : '#2ee675');
+        if (up.birdDefense >= 4) {
+          // Rotating sky-radar dish atop turret
+          const sweep = Math.round(Math.sin(t * 4.5 + idx) * 2);
+          px(ctx, dx0 - 4 + sweep, dy0 - 11, 8, 3, OL);
+          px(ctx, dx0 - 3 + sweep, dy0 - 10, 6, 2, '#7ce8ff');
+          px(ctx, dx0, dy0 - 13, 1, 3, '#00e5ff');
+        }
+        if (firing && (firing.type === 'laser' || firing.type === 'sky_interceptor' || firing.type === 'sound')) {
           const [tx1, ty1] = mapPt(firing.targetU ?? 0.68, firing.targetV ?? 0.45);
-          ctx.strokeStyle = '#39ff88';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath(); ctx.moveTo(dx0 + 2, dy0 - 3); ctx.lineTo(tx1, ty1 - 6); ctx.stroke();
-          px(ctx, tx1 - 3, ty1 - 9, 7, 7, '#b8ffd4');
+          ctx.strokeStyle = firing.falseAlarm ? '#ff7b29' : (firing.type === 'sky_interceptor' ? '#00e5ff' : '#39ff88');
+          ctx.lineWidth = firing.type === 'sky_interceptor' ? 2.8 : 2.4;
+          ctx.beginPath(); ctx.moveTo(dx0 + 2, dy0 - 4); ctx.lineTo(tx1, ty1 - 6); ctx.stroke();
+          px(ctx, tx1 - 3, ty1 - 9, 7, 7, firing.falseAlarm ? '#ffd8a8' : '#b8ffd4');
         }
       }
-      if (up.birdDefense >= 4) {
-        // Orbiting Quadcopter AI Guardian Drone — swoops directly over a targeted bird when intercepting!
+      if (up.birdDefense >= 5) {
+        // Orbiting Quadcopter Autonomous Foundation-Model Guardian Drone!
         const intercepting = firing?.type === 'drone' && typeof firing.targetU === 'number';
         const du = intercepting ? firing.targetU : (0.5 + Math.cos(t * 1.9 + idx) * 0.28);
         const dv = intercepting ? Math.max(0.10, (firing.targetV ?? 0.36) - 0.12) : (0.36 + Math.sin(t * 2.5 + idx) * 0.16);
@@ -2780,17 +2901,32 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // 8. Live Birds: flying in -> pecking (or stubbornly hopping while farmer waves hands) -> deterred treatment FX -> fleeing!
+    // 8. Live Birds (with small/large scale, left/right direction, '?' AI-unrecognized badge) & Harmless Visitors (with orange FALSE ALARM! badge!)
     if (!isPrep && rt && Array.isArray(rt.birds)) {
       for (const b of rt.birds) {
         const [bx0, by0] = mapPt(b.u, Math.max(0.02, b.v));
-        const hopY = b.beingShooed ? Math.abs(Math.round(Math.sin(t * 16 + b.id) * 3)) : 0;
+        const hopY = b.beingShooed ? Math.abs(Math.round(Math.sin(t * 21 + b.id) * 5.5)) : 0;
         const shakeX = b.state === 'deterred' ? Math.round(Math.sin(t * 38 + b.id) * 2.5) : 0;
         const flyY = (b.state === 'flee' ? by0 - 16 : b.state === 'deterred' ? by0 - 11 : b.state === 'fly' ? by0 - 9 : by0) - hopY;
-        drawBirdSprite(ctx, bx0 + shakeX, flyY, b.type, b.state !== 'peck' || b.beingShooed, t, 1.15);
+        const bScale = b.scale === 'small' ? 0.94 : 1.22;
+        if (b.facing === -1 && ctx.save && ctx.translate && ctx.scale) {
+          ctx.save();
+          ctx.translate(Math.round(bx0 + shakeX), Math.round(flyY));
+          ctx.scale(-1, 1);
+          drawBirdSprite(ctx, 0, 0, b.type, b.state !== 'peck' || b.beingShooed, t, bScale);
+          ctx.restore();
+        } else {
+          drawBirdSprite(ctx, bx0 + shakeX, flyY, b.type, b.state !== 'peck' || b.beingShooed, t, bScale);
+        }
+        if (b.beingShooed && b.state === 'peck') {
+          const flSide = -(b.facing || 1);
+          px(ctx, bx0 + flSide * 13, flyY - 6, 3, 2, '#fff3b0');
+          if (Math.sin(t * 18 + b.id) > 0) {
+            px(ctx, bx0 + flSide * 10, flyY - 11, 2, 2, '#6ee8ff');
+          }
+        }
 
         if (b.state === 'deterred') {
-          // Tool-specific deterrent treatment burst right on the startled bird!
           const p = 1 - clampNum((b.deterTtl ?? 0.5) / Math.max(0.1, b.deterMax || 0.95), 0, 1);
           const tool = b.deterTool || 'scarecrow';
           if (tool === 'sound') {
@@ -2801,10 +2937,10 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
               ctx.arc(bx0, flyY - 4, 8 + ((p * 16 + r * 7) % 15), 0, Math.PI * 2);
               ctx.stroke();
             }
-          } else if (tool === 'laser') {
+          } else if (tool === 'laser' || tool === 'sky_interceptor') {
             for (let k = 0; k < 4; k++) {
               const ang = t * 10 + k * 1.57;
-              px(ctx, bx0 + Math.cos(ang) * 10 - 1, flyY - 4 + Math.sin(ang) * 7 - 1, 3, 3, '#39ff88');
+              px(ctx, bx0 + Math.cos(ang) * 10 - 1, flyY - 4 + Math.sin(ang) * 7 - 1, 3, 3, tool === 'sky_interceptor' ? '#00e5ff' : '#39ff88');
             }
           } else if (tool === 'drone') {
             ctx.strokeStyle = '#5ce6f5';
@@ -2813,7 +2949,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
             ctx.arc(bx0, flyY - 3, 11 + Math.sin(t * 20) * 2, 0, Math.PI * 2);
             ctx.stroke();
           }
-          // Startled '!!' badge + 3 flying feathers popping off the deterred bird!
           for (let fIdx = 0; fIdx < 3; fIdx++) {
             const ang = -2.3 + fIdx * 0.75;
             px(ctx, bx0 + Math.cos(ang) * (5 + p * 12), flyY - 4 + Math.sin(ang) * (5 + p * 10), 3, 2, fIdx % 2 ? '#ffe066' : '#3a4850');
@@ -2825,7 +2960,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           px(ctx, bx0 - 3, flyY - 16, 2, 1, '#ffffff');
           px(ctx, bx0 + 1, flyY - 16, 2, 1, '#ffffff');
         } else if (b.state !== 'flee') {
-          if (b.state === 'peck' && Math.sin(t * 14 + b.id) > 0) {
+          if (b.state === 'peck' && !b.beingShooed && Math.sin(t * 14 + b.id) > 0) {
             px(ctx, bx0 + 10, flyY - 1, 2, 2, '#ffe066');
             px(ctx, bx0 + 13, flyY - 4, 2, 2, '#c99b38');
           }
@@ -2833,19 +2968,81 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
             const pulse = Math.round(Math.sin(t * 8 + b.id) * 1.5);
             const rx0 = Math.round(bx0 - 15 - pulse), ry0 = Math.round(flyY - 13 - pulse);
             const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
-            const bCol = '#ffbe0b';
+            const isUnrecognized = Boolean(up.birdDefense >= 2 && b.aiMissed);
+            const bCol = isUnrecognized ? '#00e5ff' : '#ffbe0b';
             px(ctx, rx0, ry0, 5, 2, bCol); px(ctx, rx0, ry0, 2, 5, bCol);
             px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
             px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
             px(ctx, rx0 + rw0 - 5, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0 + rh0 - 5, 2, 5, bCol);
-            const byBadge = ry0 - 10;
-            px(ctx, bx0 - 5, byBadge, 10, 10, OL);
-            px(ctx, bx0 - 4, byBadge + 1, 8, 8, '#e63229');
-            px(ctx, bx0 - 1, byBadge + 2, 2, 4, '#ffffff');
-            px(ctx, bx0 - 1, byBadge + 7, 2, 1, '#ffffff');
+            const byBadge = ry0 - 11;
+            if (isUnrecognized) {
+              // Cyan-blue '?' AI Unrecognized badge -> tap to add snapshot to Training Set!
+              px(ctx, bx0 - 6, byBadge, 12, 11, OL);
+              px(ctx, bx0 - 5, byBadge + 1, 10, 9, '#0077b6');
+              px(ctx, bx0 - 2, byBadge + 2, 5, 1, '#ffffff');
+              px(ctx, bx0 + 1, byBadge + 3, 2, 2, '#ffffff');
+              px(ctx, bx0 - 1, byBadge + 5, 2, 2, '#ffffff');
+              px(ctx, bx0 - 1, byBadge + 8, 2, 1, '#ffe066');
+            } else {
+              px(ctx, bx0 - 5, byBadge, 10, 10, OL);
+              px(ctx, bx0 - 4, byBadge + 1, 8, 8, '#e63229');
+              px(ctx, bx0 - 1, byBadge + 2, 2, 4, '#ffffff');
+              px(ctx, bx0 - 1, byBadge + 7, 2, 1, '#ffffff');
+            }
 
-            hits.push({ x: bx0 - 20, y: byBadge - 3, w: 40, h: 38, kind: 'bird', fieldIdx: idx, birdId: b.id });
+            hits.push({ x: bx0 - 22, y: byBadge - 4, w: 44, h: 42, kind: 'bird', fieldIdx: idx, birdId: b.id });
           }
+        }
+      }
+    }
+
+    // 8B. Harmless Farm Visitors (Blowing Leaves / Pollinating Bee / Friendly Hedgehog) & Clickable FALSE ALARM! Alert
+    if (!isPrep && rt && Array.isArray(rt.visitors)) {
+      for (const v of rt.visitors) {
+        const [vx0, vy0] = mapPt(v.u, v.v);
+        const vyDraw = v.bg === 'sky' ? vy0 - 11 + Math.round(Math.sin(t * 7 + v.id) * 2.5) : vy0;
+        if (v.visitor === 'bee') {
+          px(ctx, vx0 - 3, vyDraw - 5, 3, 3, '#ffffff');
+          px(ctx, vx0 + 1, vyDraw - 6, 3, 4, '#e0f7ff');
+          px(ctx, vx0 - 5, vyDraw - 2, 10, 6, OL);
+          px(ctx, vx0 - 4, vyDraw - 1, 8, 4, '#ffd43b');
+          px(ctx, vx0 - 2, vyDraw - 1, 2, 4, OL);
+          px(ctx, vx0 + 1, vyDraw - 1, 2, 4, OL);
+        } else if (v.visitor === 'leaves') {
+          px(ctx, vx0 - 6, vyDraw - 3, 7, 5, OL);
+          px(ctx, vx0 - 5, vyDraw - 2, 5, 3, '#e37830');
+          px(ctx, vx0 + 1, vyDraw, 6, 5, OL);
+          px(ctx, vx0 + 2, vyDraw + 1, 4, 3, '#c95328');
+        } else {
+          // Friendly farm hedgehog trotting across the earth
+          shadowEllipse(ctx, vx0, vyDraw + 4, 6, 2, 0.22);
+          px(ctx, vx0 - 6, vyDraw - 3, 11, 6, OL);
+          px(ctx, vx0 - 5, vyDraw - 4, 9, 5, '#5c3c24');
+          px(ctx, vx0 - 4, vyDraw, 9, 3, '#cfa57e');
+          px(ctx, vx0 + 5, vyDraw, 2, 2, '#1a1f24');
+        }
+
+        if (v.falseAlarm) {
+          // Orange misfire shock ring + clickable "FALSO ALLARME! / FALSE ALARM!" pill!
+          const pulseR = 9 + ((t * 18) % 9);
+          ctx.strokeStyle = 'rgba(255, 123, 41, 0.9)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(vx0, vyDraw - 1, pulseR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const faTxt = tr('FALSO ALLARME!', 'FALSE ALARM!');
+          ctx.font = '800 8.5px "Chakra Petch", system-ui, sans-serif';
+          const tw = Math.ceil(ctx.measureText(faTxt).width) + 10;
+          const bxF = Math.round(vx0 - tw / 2);
+          const byF = Math.round(vyDraw - 22);
+          px(ctx, bxF - 1, byF - 1, tw + 2, 13, OL);
+          px(ctx, bxF, byF, tw, 11, '#eb5e28');
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.fillText(faTxt, vx0, byF + 8.5);
+
+          hits.push({ x: bxF - 6, y: byF - 4, w: tw + 12, h: 34, kind: 'visitor', fieldIdx: idx, visitorId: v.id });
         }
       }
     }
@@ -2883,7 +3080,8 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         const treating = rt.autoDry?.stage === 'treating';
         warnings.push({
           kind: 'dry',
-          urg: treating ? 0 : (rt.dryUrgency || 0.25),
+          treating: Boolean(treating),
+          urg: treating ? 0 : (rt.dryUrgency || 0.18),
           lbl: treating ? tr('IRRIGA ✓', 'WATER ✓') : tr('IRRIGA!', 'WATER!'),
           col: treating ? '#1f8a5b' : '#1b769e',
           interactive: !rt.autoDry,
@@ -2893,7 +3091,8 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         const treating = rt.fungus.autoStage === 'treating';
         warnings.push({
           kind: 'fungus',
-          urg: treating ? 0 : (rt.fungus.severity || 0.25),
+          treating: Boolean(treating),
+          urg: treating ? 0 : (rt.fungus.severity || 0.18),
           lbl: treating ? tr('SPRAY ✓', 'SPRAY ✓') : tr('FUNGO!', 'FUNGUS!'),
           col: treating ? '#1f8a5b' : '#7b2cbf',
           interactive: !rt.fungus.autoStage,
@@ -2903,7 +3102,8 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         const treating = rt.autoNut?.stage === 'treating';
         warnings.push({
           kind: 'nut',
-          urg: treating ? 0 : (rt.nutUrgency || 0.25),
+          treating: Boolean(treating),
+          urg: treating ? 0 : (rt.nutUrgency || 0.18),
           lbl: treating ? tr('NUTRE ✓', 'FEED ✓') : tr('CONCIMA!', 'FEED!'),
           col: treating ? '#1f8a5b' : '#4f8228',
           interactive: !rt.autoNut,
@@ -2969,12 +3169,23 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     });
   }
 
-  // ---- 11. Single Physical Farmstead Farmer (walks across fields & central lane; occupied during manual chores + occasional helpful tips!)
-  if (sim.phase === 'growing' && sim.farmer) {
+  // ---- 10B. Central Crossroads Field Computer Desk (between top fields #0/#1 and bottom fields #2/#3!)
+  const deskInfo = getComputerDeskNorm(W, H);
+  const deskActive = Boolean(
+    sim.farmer && !sim.farmer.inHouse && (
+      sim.farmer.job?.type === 'computer' ||
+      Math.hypot(sim.farmer.nx - deskInfo.nx, sim.farmer.ny - deskInfo.ny) < 0.035
+    ),
+  );
+  drawCentralComputerDeskPx(ctx, deskInfo.deskX, deskInfo.deskY, deskActive, t);
+
+  // ---- 11. Single Physical Farmstead Farmer (growing chores + end-of-season crate hauling & farmhouse visit!)
+  if (sim.phase !== 'prep' && sim.farmer && !sim.farmer.inHouse) {
     const fm = sim.farmer;
     const fx = fm.nx * W, fy = fm.ny * H;
+    const pScale = fm.perspScale ?? 1;
 
-    if (fm.waypoints && fm.waypoints.length > 0) {
+    if (fm.waypoints && fm.waypoints.length > 0 && sim.phase === 'growing') {
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 243, 176, 0.8)';
       ctx.lineWidth = 2;
@@ -2989,29 +3200,39 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     if (fm.moving) {
       for (let d = 0; d < 2; d++) {
         const age = ((t * 5 + d * 0.5) % 1);
-        px(ctx, fx - (fm.dir || 1) * (6 + age * 8), fy + 2 - age * 3, 3, 3, 'rgba(235, 216, 184, 0.72)');
+        const dustSz = Math.max(2, Math.round(3 * pScale));
+        px(ctx, fx - (fm.dir || 1) * (6 + age * 8) * pScale, fy + 2 - age * 3 * pScale, dustSz, dustSz, 'rgba(235, 216, 184, 0.72)');
       }
     }
 
+    const activeTask = (fm.carriedCrates || 0) > 0
+      ? 'haul'
+      : fm.job
+        ? (fm.job.arrived ? fm.job.type : 'run')
+        : (fm.moving ? 'run' : 'idle');
+
     drawFieldFarmerPx(ctx, fx, fy, {
-      dir: fm.dir || 1,
+      dir: fm.facing || fm.dir || 1,
       moving: !!fm.moving,
-      task: fm.job ? (fm.job.arrived ? fm.job.type : 'run') : 'idle',
+      task: activeTask,
+      busyFlash: fm.busyFlash || 0,
+      busyPulse: fm.busyPulse || 0,
+      carriedCrates: fm.carriedCrates || 0,
+      crateColors: fm.crateColors || null,
+      perspScale: pScale,
+      canvasW: W,
     }, t, sim.profile);
 
-    // Floating BUSY! warning or Active Task Progress Bar above the farmer!
-    if ((fm.busyFlash || 0) > 0) {
-      const txt = tr('OCCUPATO!', 'BUSY!');
-      ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
-      const tw = Math.ceil(ctx.measureText(txt).width) + 10;
-      const bx0 = clampNum(Math.round(fx - tw / 2), 4, W - tw - 4);
-      const by0 = Math.max(6, Math.round(fy - 34));
-      px(ctx, bx0 - 1, by0 - 1, tw + 2, 15, OL);
-      px(ctx, bx0, by0, tw, 13, '#d92b2b');
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(txt, bx0 + tw / 2, by0 + 10);
-    } else if (fm.job) {
+    // Allow clicking directly on the busy farmer to trigger the pulsating red OCCUPATO! / BUSY! banner!
+    if (fm.job) {
+      const farmerHit = { x: fx - 16, y: fy - 26, w: 32, h: 34, kind: 'farmer' };
+      const selIdx = hits.findIndex((h) => h.kind === 'select-field');
+      if (selIdx >= 0) hits.splice(selIdx, 0, farmerHit);
+      else hits.push(farmerHit);
+    }
+
+    // Active Task Progress Bar above the farmer (replaced cleanly by the red OCCUPATO! / BUSY! banner while busyFlash > 0)
+    if (fm.job && !(fm.busyFlash > 0)) {
       const lbl = fm.job.statusText || '';
       const prog = fm.job.arrived && fm.job.workTotal > 0
         ? 1 - (fm.job.workLeft / fm.job.workTotal)
@@ -3050,43 +3271,123 @@ export function tractorSeedPose(seedingAnim) {
   return { prog, row, rowFrac, even, u, v, dir: even ? 1 : -1 };
 }
 
-// Big prominent Warning Sign floating above the field (pulsing yellow/red hazard triangle + icon + bold action tag!)
-function drawFieldWarningSignPx(ctx, cx, topY, signW, w, t) {
-  const pulseRed = w.urg > 0.62 && Math.sin(t * 10) > 0;
-  const triFill = pulseRed ? '#ff4d4d' : '#ffd43b';
-  const barCol = w.urg > 0.68 ? '#c92a2a' : w.col;
+// Crisp custom pixel-art Warning Sign floating above the field:
+//   - dry: blue water drop + top-right ! / red ! / red !!
+//   - nut: green nutrient drop + top-right ! / red ! / red !!
+//   - fungus: purple spotted mushroom + top-right ! / red ! / red !!
+//   - bird: dark bird silhouette + top-right ! / red ! / red !!
+//   - treating: emerald checkmark badge instead of !
+export function drawFieldWarningSignPx(ctx, cx, topY, signW, w, t = 0) {
+  const isTreating = Boolean(w.treating || (typeof w.lbl === 'string' && w.lbl.includes('✓')));
+  const urg = isTreating ? 0 : (w.urg ?? 0);
+  const stage = urg >= 0.75 ? 3 : urg >= 0.42 ? 2 : 1;
+  const pulseCrit = stage === 3 && Math.sin(t * 11) > 0;
+  const barCol = isTreating ? '#1f8a5b' : (pulseCrit ? '#c92a2a' : (w.col || '#1b769e'));
 
-  // Soft shadow floating over the field
+  // Soft ground shadow floating over the field
   shadowEllipse(ctx, cx, topY + 34, signW * 0.44, 3, 0.28);
 
-  // Stepped pixel hazard triangle at top (height 19px, base width 28px)
-  for (let row = 0; row < 19; row++) {
-    const half = Math.round(2 + (row / 18) * 12);
-    px(ctx, cx - half - 1, topY + row, (half + 1) * 2, 1, OL);
-    if (row >= 2 && row <= 17) {
-      const inHalf = Math.max(1, half - 1);
-      px(ctx, cx - inHalf, topY + row, inHalf * 2, 1, triFill);
+  // Symbol center slightly left of cx so top-right '!' / '!!' badge sits balanced over the label pill
+  const sx = Math.round(cx - (stage === 3 ? 5 : 3));
+  const sy = Math.round(topY);
+
+  if (w.kind === 'dry' || w.kind === 'nut') {
+    const isWater = w.kind === 'dry';
+    const shCol = isWater ? '#14649c' : '#1f6e32';
+    const mainCol = isWater ? '#2696e8' : '#3eb54a';
+    const hiCol = isWater ? '#6ce0ff' : '#8ce868';
+    // Outlined plump pixel teardrop (height 18px, width 14px)
+    const rows = [
+      [0, 2], [1, 4], [2, 6], [3, 6], [4, 8], [5, 10],
+      [6, 12], [7, 12], [8, 14], [9, 14], [10, 14], [11, 14],
+      [12, 12], [13, 10], [14, 6],
+    ];
+    for (const [ry, rw] of rows) {
+      px(ctx, sx - rw / 2 - 1, sy + 2 + ry, rw + 2, 1, OL);
     }
-  }
-  // Exclamation '!' + Stressor mini-icon inside triangle
-  const exCol = pulseRed ? '#ffffff' : OL;
-  px(ctx, cx - 5, topY + 6, 2, 6, exCol);
-  px(ctx, cx - 5, topY + 14, 2, 2, exCol);
-  if (w.kind === 'dry') {
-    px(ctx, cx + 2, topY + 7, 2, 2, '#1b769e');
-    px(ctx, cx + 1, topY + 9, 4, 3, '#1b769e');
-    px(ctx, cx, topY + 12, 6, 3, '#4cc9f0');
+    px(ctx, sx - 1, sy + 1, 2, 1, OL);
+    px(ctx, sx - 3, sy + 17, 6, 1, OL);
+    for (const [ry, rw] of rows) {
+      px(ctx, sx - rw / 2, sy + 2 + ry, rw, 1, mainCol);
+      if (rw >= 6) {
+        px(ctx, sx + rw / 2 - 2, sy + 2 + ry, 2, 1, shCol);
+      }
+    }
+    // Inner light curve & crisp white specular droplet glint
+    px(ctx, sx - 4, sy + 8, 2, 5, hiCol);
+    px(ctx, sx - 3, sy + 6, 2, 2, hiCol);
+    px(ctx, sx - 3, sy + 9, 2, 2, '#ffffff');
   } else if (w.kind === 'fungus') {
-    px(ctx, cx, topY + 8, 7, 4, '#6f2dbd');
-    px(ctx, cx + 1, topY + 9, 2, 1, '#ffb84d');
-    px(ctx, cx + 2, topY + 12, 3, 3, '#f5ebd6');
+    // Crisp pixel-art purple mushroom (spotted dome cap + sturdy cream stem)
+    // Stem
+    px(ctx, sx - 4, sy + 11, 8, 7, OL);
+    px(ctx, sx - 3, sy + 11, 6, 6, '#f5ebd6');
+    px(ctx, sx + 1, sy + 11, 2, 6, '#cbbba0');
+    // Mushroom dome cap
+    const capRows = [
+      [0, 6], [1, 10], [2, 14], [3, 16], [4, 16], [5, 18], [6, 18], [7, 16],
+    ];
+    px(ctx, sx - 3, sy + 2, 6, 1, OL);
+    for (const [ry, rw] of capRows) {
+      px(ctx, sx - rw / 2 - 1, sy + 3 + ry, rw + 2, 1, OL);
+      px(ctx, sx - rw / 2, sy + 3 + ry, rw, 1, '#7b2cbf');
+      if (rw >= 10) {
+        px(ctx, sx + rw / 2 - 3, sy + 3 + ry, 3, 1, '#4a1478');
+      }
+    }
+    px(ctx, sx - 8, sy + 11, 16, 1, OL);
+    // Violet sheen & contrasting spore spots on cap
+    px(ctx, sx - 6, sy + 5, 3, 2, '#a65be8');
+    px(ctx, sx - 5, sy + 7, 3, 2, '#f3d9fa');
+    px(ctx, sx + 1, sy + 5, 3, 2, '#ffd875');
+    px(ctx, sx + 3, sy + 8, 2, 2, '#f3d9fa');
   } else {
-    px(ctx, cx + 2, topY + 10, 2, 5, '#2d6a3e');
-    px(ctx, cx, topY + 9, 3, 2, '#55a64e');
-    px(ctx, cx + 3, topY + 8, 3, 2, '#80ed99');
+    // Dark bird silhouette (kind === 'bird')
+    px(ctx, sx - 7, sy + 7, 12, 7, OL);
+    px(ctx, sx - 6, sy + 8, 10, 5, '#222c36');
+    px(ctx, sx - 4, sy + 4, 6, 5, OL);
+    px(ctx, sx - 3, sy + 5, 4, 4, '#455869');
+    px(ctx, sx + 2, sy + 4, 6, 6, OL);
+    px(ctx, sx + 3, sy + 5, 4, 4, '#222c36');
+    px(ctx, sx + 7, sy + 6, 3, 2, '#f5b038');
+    px(ctx, sx + 5, sy + 6, 1, 1, '#ffffff');
   }
 
-  // Attached wide action placard banner underneath triangle
+  // Top-right badge: emerald checkmark when treating, else 3-stage escalating '!' / red '!' / red '!!'
+  const bxBadge = sx + 7;
+  const byBadge = sy + (pulseCrit ? 0 : 1);
+  if (isTreating) {
+    px(ctx, bxBadge - 1, byBadge, 11, 11, OL);
+    px(ctx, bxBadge, byBadge + 1, 9, 9, '#1f9d62');
+    // Crisp white pixel checkmark
+    px(ctx, bxBadge + 1, byBadge + 5, 2, 2, '#ffffff');
+    px(ctx, bxBadge + 3, byBadge + 7, 2, 2, '#ffffff');
+    px(ctx, bxBadge + 5, byBadge + 5, 2, 2, '#ffffff');
+    px(ctx, bxBadge + 7, byBadge + 3, 1, 2, '#ffffff');
+  } else if (stage === 1) {
+    // Stage 1 (mild / fresh, urg < 0.42): single NON-RED dark charcoal/navy '!' on warm cream/amber halo
+    px(ctx, bxBadge - 1, byBadge - 1, 9, 14, '#1b2631');
+    px(ctx, bxBadge, byBadge, 7, 12, '#fff3c4');
+    px(ctx, bxBadge, byBadge + 10, 7, 2, '#e6c86e');
+    px(ctx, bxBadge + 2, byBadge + 2, 3, 5, '#1b2631');
+    px(ctx, bxBadge + 2, byBadge + 9, 3, 2, '#1b2631');
+  } else if (stage === 2) {
+    // Stage 2 (moderate, 0.42 <= urg < 0.75): single bright RED '!' (#e52521) with crisp white & dark outline
+    px(ctx, bxBadge - 1, byBadge - 1, 9, 14, OL);
+    px(ctx, bxBadge, byBadge, 7, 12, '#ffffff');
+    px(ctx, bxBadge + 2, byBadge + 1, 3, 6, '#e52521');
+    px(ctx, bxBadge + 2, byBadge + 9, 3, 2, '#e52521');
+  } else {
+    // Stage 3 (heavy / long untreated, urg >= 0.75): TWO bright RED '!!' side-by-side with subtle pulse
+    px(ctx, bxBadge - 1, byBadge - 1, 14, 14, OL);
+    px(ctx, bxBadge, byBadge, 12, 12, pulseCrit ? '#fff3b0' : '#ffffff');
+    px(ctx, bxBadge + 2, byBadge + 1, 3, 6, '#e52521');
+    px(ctx, bxBadge + 2, byBadge + 9, 3, 2, '#e52521');
+    px(ctx, bxBadge + 7, byBadge + 1, 3, 6, '#e52521');
+    px(ctx, bxBadge + 7, byBadge + 9, 3, 2, '#e52521');
+  }
+
+  // Attached wide action placard pill underneath symbol
   const bx = Math.round(cx - signW / 2);
   const by = topY + 19;
   px(ctx, bx - 1, by - 1, signW + 2, 15, OL);
@@ -3180,9 +3481,21 @@ function drawFieldPlantPx(ctx, cropId, x, y, growth, sway, mood = 'ok') {
 }
 
 // Animated Pixel Farmer sprinting around the field — reflects player's customized hair, clothes, hat & futuristic gadgets!
-// farmer: { u, v, tx, ty, task: 'sow'|'chase'|'snap'|'water'|'fert'|'spray'|'run'|'idle', moving, dir, ttl }
+// Supports perspective scaling (farmer.perspScale), stacked carried harvest crates (farmer.carriedCrates),
+// and pulsating red OCCUPATO! / BUSY! banner (farmer.busyFlash & farmer.busyPulse).
 export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
-  const x = Math.round(fx), y = Math.round(fy);
+  const pScale = clampNum(farmer.perspScale ?? 1, 0.3, 1.5);
+  const useTransform = Math.abs(pScale - 1) > 0.005 && ctx.save && ctx.translate && ctx.scale;
+  let x = Math.round(fx);
+  let y = Math.round(fy);
+  if (useTransform) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(pScale, pScale);
+    x = 0;
+    y = 0;
+  }
+
   const dir = farmer.dir || 1;
   const runBob = farmer.moving ? Math.abs(Math.round(Math.sin(t * 20) * 2)) : 0;
   const stride = farmer.moving ? Math.round(Math.sin(t * 20) * 3) : 0;
@@ -3223,15 +3536,22 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, x + (dir > 0 ? 1 : -2), by - 3, 2, 2, app.outfit.badge);
   }
 
-  // Head & customized hair (short sideburn tuft vs long flowing shoulder locks!)
+  // Head & customized hair (tapered crown, flush upper temples, flowing shoulder locks + Black/Brown/Blonde hairPal!)
+  const hp = app.hairPal || { dark: '#3b2313', main: '#5c3820', hi: '#855534' };
   px(ctx, x - 4, by - 14, 8, 7, OL);
   px(ctx, x - 3, by - 13, 6, 5, '#f4c7a1');
   if (app.hair === 'long') {
-    px(ctx, x - 5, by - 13, 2, 8, '#4f311c');
-    px(ctx, x + 3, by - 13, 2, 8, '#4f311c');
-    px(ctx, x - (dir > 0 ? 4 : -3), by - 12, 1, 6, '#784c2e');
+    // Upper temple stays strictly flush with 8px head (x-4..x+3), flaring gently onto shoulders at by-10..by-4!
+    px(ctx, x - 4, by - 13, 1, 4, hp.dark);
+    px(ctx, x + 3, by - 13, 1, 4, hp.dark);
+    px(ctx, x - 5, by - 10, 2, 6, hp.dark);
+    px(ctx, x + 3, by - 10, 2, 6, hp.dark);
+    px(ctx, x - 4, by - 10, 1, 5, hp.main);
+    px(ctx, x + 3, by - 10, 1, 5, hp.main);
+    px(ctx, x - (dir > 0 ? 4 : -3), by - 9, 1, 3, hp.hi);
   } else {
-    px(ctx, x - dir * 3, by - 13, 2, 3, '#4f311c');
+    px(ctx, x - dir * 3, by - 13, 2, 3, hp.main);
+    px(ctx, x - dir * 3, by - 13, 1, 2, hp.hi);
   }
 
   // Eyes or Eye Gadget ('shades' / 'ar_visor')
@@ -3244,10 +3564,12 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, x + (dir > 0 ? 1 : -2), by - 12, 1, 2, INK);
   }
 
-  // Customized Hat (8 styles!)
+  // Customized Hat (8 styles — tapered natural hair crown when 'none' / 'holo_crown'!)
   if (app.hatId === 'none' || app.hatId === 'holo_crown') {
-    px(ctx, x - 4, by - 16, 8, 3, OL);
-    px(ctx, x - 3, by - 15, 6, 2, '#593720');
+    px(ctx, x - 3, by - 16, 6, 1, OL);
+    px(ctx, x - 4, by - 15, 8, 2, OL);
+    px(ctx, x - 3, by - 15, 6, 2, hp.main);
+    px(ctx, x - 2, by - 15, 3, 1, hp.hi);
     if (app.hatId === 'holo_crown') {
       px(ctx, x - 5, by - 19, 10, 2, '#00e5ff');
       px(ctx, x - 3, by - 19, 6, 1, '#ffd43b');
@@ -3303,8 +3625,33 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, bxB + 1, byB - 1, 2, 1, '#caf0f8');
   }
 
-  // Task-specific manual tool & action!
-  if (farmer.task === 'chase') {
+  // Stacked teetering tower of wooden harvest crates carried to the distant farmhouse!
+  const crateCount = Math.max(0, Math.round(farmer.carriedCrates || 0));
+  if (crateCount > 0 || farmer.task === 'haul') {
+    // Raised arms holding the stacked crate tower above head
+    px(ctx, x - 8, by - 18, 3, 10, OL);
+    px(ctx, x - 7, by - 17, 2, 8, shirtCol);
+    px(ctx, x - 8, by - 20, 3, 3, '#f4c7a1');
+    px(ctx, x + 5, by - 18, 3, 10, OL);
+    px(ctx, x + 5, by - 17, 2, 8, shirtCol);
+    px(ctx, x + 5, by - 20, 3, 3, '#f4c7a1');
+
+    const colors = Array.isArray(farmer.crateColors) ? farmer.crateColors : [];
+    for (let i = 0; i < crateCount; i++) {
+      const sway = Math.round(Math.sin(t * 9.5 + i * 0.65) * Math.min(3.5, 0.5 + i * 0.45));
+      const cxCrate = x + sway;
+      const cyCrate = by - 22 - i * 8;
+      const pCol = colors[i] || '#e5be52';
+      // Produce mound peeking over top of crate
+      px(ctx, cxCrate - 5, cyCrate - 8, 10, 3, OL);
+      px(ctx, cxCrate - 4, cyCrate - 7, 8, 2, pCol);
+      // Wooden crate body with planks & nails
+      px(ctx, cxCrate - 7, cyCrate - 6, 14, 7, OL);
+      px(ctx, cxCrate - 6, cyCrate - 5, 12, 5, '#c89658');
+      px(ctx, cxCrate - 6, cyCrate - 5, 12, 1, '#e6bc82');
+      px(ctx, cxCrate - 6, cyCrate - 3, 12, 1, '#8c5e32');
+    }
+  } else if (farmer.task === 'chase') {
     // Expressive two-handed shooing: both arms & hands waving wide up and down around head + whoosh arcs & sweat drops!
     const wave = Math.round(Math.sin(t * 20) * 4);
     const wave2 = Math.round(Math.cos(t * 20) * 4);
@@ -3360,6 +3707,50 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, x + 4 - swing, by - 6, 3, 4, shirtCol);
     px(ctx, x - dir * 7, by - 13, 2, 3, '#6ee8ff');
   }
+
+  if (useTransform) {
+    ctx.restore();
+  }
+
+  // Prominent pulsating red OCCUPATO! / BUSY! banner above the farmer (replaces dark task bar while busyFlash > 0!)
+  if ((farmer.busyFlash || 0) > 0) {
+    const txt = tr('OCCUPATO!', 'BUSY!');
+    const bp = clampNum(farmer.busyPulse || 0, 0, 1.2);
+    const wave = Math.sin(t * 15) * 0.08;
+    const scale = 1 + bp * 0.28 + wave;
+    const popY = Math.round(bp * 5 + Math.abs(Math.sin(t * 12)) * 2);
+    ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
+    const baseTw = Math.ceil((ctx.measureText ? ctx.measureText(txt).width : txt.length * 6)) + 14;
+    const cW = farmer.canvasW || 360;
+    const halfSpan = Math.ceil((baseTw * scale) / 2) + 4;
+    const anchorX = clampNum(Math.round(fx), halfSpan, Math.max(halfSpan, cW - halfSpan));
+    const anchorY = Math.max(15, Math.round(fy - 30 * pScale - popY));
+    const mainRed = bp > 0.3 ? '#ff2525' : '#e02424';
+
+    if (ctx.save && ctx.translate && ctx.scale) {
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.scale(scale, scale);
+      px(ctx, -baseTw / 2 - 2, -10, baseTw + 4, 19, OL);
+      if (bp > 0.15) px(ctx, -baseTw / 2 - 1, -9, baseTw + 2, 17, '#fff3b0');
+      px(ctx, -baseTw / 2, -8, baseTw, 15, mainRed);
+      px(ctx, -baseTw / 2, -8, baseTw, 2, 'rgba(255,255,255,0.38)');
+      px(ctx, -3, 7, 6, 3, OL);
+      px(ctx, -2, 7, 4, 2, mainRed);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(txt, 0, 3);
+      ctx.restore();
+    } else {
+      const tw = Math.round(baseTw * scale);
+      const bh = Math.round(15 * scale);
+      px(ctx, anchorX - tw / 2 - 1, anchorY - bh / 2 - 1, tw + 2, bh + 2, OL);
+      px(ctx, anchorX - tw / 2, anchorY - bh / 2, tw, bh, mainRed);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(txt, anchorX, anchorY + 3);
+    }
+  }
 }
 
 // Live 64x64 scaled preview of the tiny running field farmer inside the Profile Wardrobe!
@@ -3381,4 +3772,252 @@ export function drawTinyFarmerPreviewCanvas(canvas, profile, t = 0) {
   drawFieldFarmerPx(ctx, 16, 24, { dir: 1, moving: true, task: 'run' }, t, profile);
   ctx.restore();
 }
+
+// High-DPI 28x28 CSS px shop item icon illustrating every upgrade track (9) and crop (4)!
+export function drawShopItemIcon(canvas, key) {
+  if (!canvas) return;
+  const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+  const S = 28;
+  const targetPx = Math.round(S * dpr);
+  if (canvas.width !== targetPx || canvas.height !== targetPx) {
+    canvas.width = targetPx;
+    canvas.height = targetPx;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  if (ctx.save) ctx.save();
+  if (ctx.scale) ctx.scale(dpr, dpr);
+  ctx.imageSmoothingEnabled = false;
+  if (ctx.clearRect) ctx.clearRect(0, 0, S, S);
+
+  // Subtle warm parchment tile backdrop + top inner highlight
+  px(ctx, 0, 0, S, S, '#f7f1e3');
+  px(ctx, 1, 1, S - 2, 2, '#ffffff');
+
+  switch (key) {
+    case 'seeder': {
+      // Rich plowed soil strip + golden seed + vibrant two-leaf sprout & seeder wheel accent
+      px(ctx, 2, 20, 24, 6, OL);
+      px(ctx, 3, 21, 22, 4, '#6b4c35');
+      px(ctx, 5, 22, 4, 2, '#ffd43b');
+      // Lush sprout rising from soil
+      px(ctx, 13, 11, 2, 10, OL);
+      px(ctx, 13, 12, 2, 9, '#2f8a4c');
+      px(ctx, 7, 8, 6, 5, OL);
+      px(ctx, 8, 9, 5, 3, '#52b765');
+      px(ctx, 9, 9, 3, 1, '#9be89d');
+      px(ctx, 15, 6, 7, 5, OL);
+      px(ctx, 15, 7, 6, 3, '#52b765');
+      px(ctx, 17, 7, 3, 1, '#9be89d');
+      // Mini red seeder wheel on right
+      px(ctx, 19, 16, 6, 6, OL);
+      px(ctx, 20, 17, 4, 4, '#cc3d2d');
+      px(ctx, 21, 18, 2, 2, '#ffd43b');
+      break;
+    }
+    case 'camera': {
+      // Crisp field camera body + top flash prism + cyan optical lens
+      px(ctx, 9, 5, 10, 4, OL);
+      px(ctx, 10, 6, 8, 2, '#8f9ca3');
+      px(ctx, 4, 8, 20, 15, OL);
+      px(ctx, 5, 9, 18, 13, '#3b4b56');
+      px(ctx, 5, 9, 18, 2, '#627684');
+      px(ctx, 19, 10, 3, 2, '#ffd43b'); // flash
+      // Multi-ring glass lens
+      px(ctx, 9, 11, 10, 10, OL);
+      px(ctx, 10, 12, 8, 8, '#cfd8dc');
+      px(ctx, 11, 13, 6, 6, '#1a5f82');
+      px(ctx, 12, 14, 4, 4, '#4cc9f0');
+      px(ctx, 12, 14, 2, 2, '#ffffff');
+      break;
+    }
+    case 'birdDefense': {
+      // Dark bird silhouette on left + deterrent sonic/shield waves on right
+      px(ctx, 3, 12, 10, 7, OL);
+      px(ctx, 4, 13, 8, 5, '#25323d');
+      px(ctx, 5, 9, 5, 4, '#455a6b');
+      px(ctx, 10, 9, 5, 5, OL);
+      px(ctx, 11, 10, 3, 3, '#25323d');
+      px(ctx, 14, 11, 2, 2, '#f5b038');
+      px(ctx, 12, 10, 1, 1, '#ffffff');
+      // Radiant emerald/gold deterrent wave arcs
+      px(ctx, 18, 9, 2, 10, '#1f9d62');
+      px(ctx, 17, 7, 2, 2, '#1f9d62');
+      px(ctx, 17, 19, 2, 2, '#1f9d62');
+      px(ctx, 22, 7, 2, 14, '#f0a835');
+      px(ctx, 21, 5, 2, 2, '#f0a835');
+      px(ctx, 21, 21, 2, 2, '#f0a835');
+      break;
+    }
+    case 'fungicide': {
+      // Purple spotted fungus on lower-left + cyan/emerald spray droplet from upper-right
+      px(ctx, 8, 17, 6, 7, OL);
+      px(ctx, 9, 17, 4, 6, '#f5ebd6');
+      px(ctx, 4, 11, 14, 7, OL);
+      px(ctx, 5, 12, 12, 5, '#7b2cbf');
+      px(ctx, 7, 13, 2, 2, '#f3d9fa');
+      px(ctx, 12, 14, 2, 2, '#ffd875');
+      // Spray drop + mist dots
+      px(ctx, 19, 4, 4, 2, OL);
+      px(ctx, 18, 6, 6, 6, OL);
+      px(ctx, 19, 6, 4, 5, '#38d9a9');
+      px(ctx, 19, 7, 2, 2, '#ffffff');
+      px(ctx, 16, 9, 2, 2, '#6ce0ff');
+      px(ctx, 17, 13, 2, 2, '#38d9a9');
+      break;
+    }
+    case 'fungusLab': {
+      // Lab microscope / scanner frame on left + 3 colored spore cluster dots on right
+      px(ctx, 4, 22, 12, 3, OL);
+      px(ctx, 6, 13, 3, 9, OL);
+      px(ctx, 7, 14, 2, 7, '#6c7a86');
+      px(ctx, 8, 6, 6, 9, OL);
+      px(ctx, 9, 7, 4, 7, '#cfd8dc');
+      px(ctx, 9, 17, 6, 2, '#38d9a9'); // sample slide
+      // 3 separated spore clusters (amber, violet, emerald)
+      px(ctx, 18, 5, 5, 5, OL);
+      px(ctx, 19, 6, 3, 3, '#ffb84d');
+      px(ctx, 20, 12, 5, 5, OL);
+      px(ctx, 21, 13, 3, 3, '#9d4edd');
+      px(ctx, 17, 18, 5, 5, OL);
+      px(ctx, 18, 19, 3, 3, '#2ecc71');
+      break;
+    }
+    case 'soilProbe': {
+      // Soil base + twin steel prongs + IoT sensor stake with solar cap & radio wave
+      px(ctx, 2, 21, 24, 5, OL);
+      px(ctx, 3, 22, 22, 3, '#6b4c35');
+      px(ctx, 10, 17, 2, 5, '#b8c7cf');
+      px(ctx, 16, 17, 2, 5, '#b8c7cf');
+      px(ctx, 8, 9, 12, 9, OL);
+      px(ctx, 9, 10, 10, 7, '#e8f1f5');
+      px(ctx, 10, 12, 5, 3, '#18303b');
+      px(ctx, 16, 12, 2, 2, '#2ecc71');
+      px(ctx, 7, 7, 14, 3, OL);
+      px(ctx, 8, 8, 12, 2, '#1e5799');
+      px(ctx, 13, 3, 2, 4, OL);
+      px(ctx, 17, 3, 3, 2, '#4cc9f0');
+      px(ctx, 19, 5, 2, 2, '#4cc9f0');
+      break;
+    }
+    case 'irrigation': {
+      // Crisp blue water drop + water ripples at base
+      const rows = [[0, 2], [1, 4], [2, 6], [3, 8], [4, 10], [5, 12], [6, 12], [7, 14], [8, 14], [9, 12], [10, 10], [11, 6]];
+      for (const [ry, rw] of rows) {
+        px(ctx, 14 - rw / 2 - 1, 5 + ry, rw + 2, 1, OL);
+        px(ctx, 14 - rw / 2, 5 + ry, rw, 1, '#2696e8');
+        if (rw >= 6) px(ctx, 14 + rw / 2 - 2, 5 + ry, 2, 1, '#14649c');
+      }
+      px(ctx, 13, 4, 2, 1, OL);
+      px(ctx, 11, 17, 6, 1, OL);
+      px(ctx, 10, 10, 2, 4, '#6ce0ff');
+      px(ctx, 11, 11, 2, 2, '#ffffff');
+      px(ctx, 6, 21, 16, 2, '#6ce0ff');
+      px(ctx, 9, 24, 10, 1, '#2696e8');
+      break;
+    }
+    case 'fertilizer': {
+      // Crisp green nutrient drop + golden vitality sparkles
+      const rows = [[0, 2], [1, 4], [2, 6], [3, 8], [4, 10], [5, 12], [6, 12], [7, 14], [8, 14], [9, 12], [10, 10], [11, 6]];
+      for (const [ry, rw] of rows) {
+        px(ctx, 14 - rw / 2 - 1, 6 + ry, rw + 2, 1, OL);
+        px(ctx, 14 - rw / 2, 6 + ry, rw, 1, '#3eb54a');
+        if (rw >= 6) px(ctx, 14 + rw / 2 - 2, 6 + ry, 2, 1, '#1f6e32');
+      }
+      px(ctx, 13, 5, 2, 1, OL);
+      px(ctx, 11, 18, 6, 1, OL);
+      px(ctx, 10, 11, 2, 4, '#8ce868');
+      px(ctx, 11, 12, 2, 2, '#ffffff');
+      // Vitality sparkles
+      px(ctx, 5, 6, 3, 3, '#f0a835');
+      px(ctx, 21, 7, 3, 3, '#8ce868');
+      px(ctx, 21, 19, 2, 2, '#f0a835');
+      break;
+    }
+    case 'autoSorter': {
+      // Decision-tree gate splitting left/right into sorted wooden crate
+      px(ctx, 10, 3, 8, 6, OL);
+      px(ctx, 11, 4, 6, 4, '#ffd43b');
+      // Left NO branch & Right YES branch
+      px(ctx, 6, 9, 5, 2, '#e05319');
+      px(ctx, 6, 11, 2, 4, '#e05319');
+      px(ctx, 17, 9, 5, 2, '#2f9e44');
+      px(ctx, 20, 11, 2, 4, '#2f9e44');
+      // Sorted produce crate below
+      px(ctx, 7, 16, 14, 9, OL);
+      px(ctx, 8, 17, 12, 7, '#c89658');
+      px(ctx, 8, 17, 12, 1, '#e6bc82');
+      px(ctx, 8, 20, 12, 1, '#8c5e32');
+      px(ctx, 10, 14, 8, 3, '#2f9e44');
+      break;
+    }
+    case 'wheat': {
+      // Golden braided wheat ear + awns + stalk & leaf
+      px(ctx, 13, 17, 2, 8, '#8c6520');
+      px(ctx, 9, 20, 4, 2, '#55a64e');
+      px(ctx, 15, 21, 4, 2, '#55a64e');
+      px(ctx, 9, 6, 10, 12, OL);
+      px(ctx, 10, 7, 8, 10, '#df9b28');
+      px(ctx, 10, 7, 3, 9, '#ffd86b');
+      px(ctx, 15, 8, 3, 9, '#9e6214');
+      for (let ry = 9; ry <= 15; ry += 3) px(ctx, 10, ry, 8, 1, '#9e6214');
+      px(ctx, 11, 3, 1, 3, '#c9972c');
+      px(ctx, 14, 2, 1, 4, '#c9972c');
+      px(ctx, 16, 3, 1, 3, '#c9972c');
+      break;
+    }
+    case 'straw': {
+      // Ruby-red strawberry + golden seeds + lush green leafy cap
+      px(ctx, 7, 9, 14, 13, OL);
+      px(ctx, 8, 10, 12, 10, '#de352c');
+      px(ctx, 10, 20, 8, 3, OL);
+      px(ctx, 11, 20, 6, 2, '#de352c');
+      px(ctx, 9, 11, 3, 6, '#ff8578');
+      px(ctx, 16, 11, 4, 9, '#9e1c18');
+      px(ctx, 11, 13, 2, 2, '#ffe680');
+      px(ctx, 15, 15, 2, 2, '#ffe680');
+      px(ctx, 12, 17, 2, 2, '#ffe680');
+      // Green calyx cap
+      px(ctx, 8, 6, 12, 4, OL);
+      px(ctx, 9, 7, 10, 2, '#3d8a3e');
+      px(ctx, 11, 7, 4, 1, '#7ad66f');
+      px(ctx, 13, 4, 2, 3, '#2d6330');
+      break;
+    }
+    case 'grape': {
+      // Matese purple grape cluster + woody stem + green vine leaf
+      px(ctx, 13, 3, 2, 5, '#5a3e2e');
+      px(ctx, 7, 4, 6, 4, OL);
+      px(ctx, 8, 5, 5, 2, '#52b765');
+      const berries = [[9, 8], [15, 8], [6, 12], [12, 12], [18, 12], [9, 16], [15, 16], [12, 20]];
+      for (const [bx, by] of berries) {
+        px(ctx, bx - 1, by - 1, 6, 6, OL);
+        px(ctx, bx, by, 4, 4, '#6c3a9e');
+        px(ctx, bx, by, 2, 2, '#b98ef0');
+        px(ctx, bx + 2, by + 2, 2, 2, '#451f6b');
+      }
+      break;
+    }
+    case 'saffron':
+    default: {
+      // Purple crocus flower cup + 3 vivid red saffron stigma threads fanning out
+      px(ctx, 13, 20, 2, 5, '#3c8a4e');
+      px(ctx, 6, 12, 16, 9, OL);
+      px(ctx, 7, 13, 14, 7, '#8f62c9');
+      px(ctx, 8, 13, 4, 4, '#cbb0f5');
+      px(ctx, 16, 14, 4, 5, '#5e389c');
+      // 3 crimson saffron threads rising from the crocus cup
+      px(ctx, 8, 4, 3, 10, OL);
+      px(ctx, 12, 3, 4, 11, OL);
+      px(ctx, 17, 4, 3, 10, OL);
+      px(ctx, 9, 5, 2, 9, '#d92323');
+      px(ctx, 13, 4, 2, 10, '#ff4d3d');
+      px(ctx, 17, 5, 2, 9, '#d92323');
+      break;
+    }
+  }
+
+  if (ctx.restore) ctx.restore();
+}
+
 

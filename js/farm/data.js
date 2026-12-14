@@ -183,48 +183,49 @@ export const CROPS = [
 
 export const CROP_BY_ID = Object.fromEntries(CROPS.map((c) => [c.id, c]));
 
-// ------------------------------------------------------------------ Bird Species & Defenses
-// Bird defense tiers owned on a field (birdDefense level 0..4, cumulative tools unlocked!):
-//   Lv 0: None (manual click on bird only)
-//   Lv 1: Scarecrow (Spaventapasseri a molla) — scares 'crow'
-//   Lv 2: Loudspeaker (Altoparlante sonoro) — scares 'crow' & 'shades' (earmuff birds ignore sound!)
-//   Lv 3: Laser Turret (Torretta laser) — scares 'crow' & 'earmuff' (sunglasses birds ignore laser!)
-//   Lv 4: Guardian Drone (Drone guardiano IA) — scares ALL birds ('crow', 'earmuff', 'shades', 'vip')!
+// ------------------------------------------------------------------ Unified Bird Deterrent System (Lv 0..5)
+//   Lv 0: None (farmer runs onto field by hand)
+//   Lv 1: Digital Pop-up Scarecrow (manual 1-click remote, no AI yet; scares 'crow')
+//   Lv 2: AI Sonic Deterrent (first AI camera + 5-slot empty Training Set! Slow ~1.7s lands-first scan; scares 'crow' & 'shades')
+//   Lv 3: Fast Laser-Sonic Turret (Dual Laser + Sound scares 'crow', 'earmuff' & 'shades'; fast ~0.38s touchdown scan; 7 memory slots)
+//   Lv 4: Pre-Landing Sky Radar AI (mid-air interception BEFORE landing = 0% crop loss! Scares ALL incl. 'vip'; 9 memory slots)
+//   Lv 5: Autonomous Guardian Drone (pre-trained foundation model intercepts 100% of ALL birds mid-air with zero fine-tuning!)
 export const BIRD_TYPES = {
   crow: {
     id: 'crow',
     name: 'Corvo comune', nameEn: 'Common Crow',
-    scaredBy: ['scarecrow', 'sound', 'laser', 'drone'],
+    scaredBy: ['scarecrow', 'sound', 'laser', 'sky_interceptor', 'drone'],
     immuneNote: '', immuneNoteEn: '',
   },
   earmuff: {
     id: 'earmuff',
     name: 'Storno con cuffie', nameEn: 'Earmuff Starling',
-    scaredBy: ['laser', 'drone'],
-    immuneNote: 'Ha le cuffie: ignora spaventapasseri e suono! Serve Laser o Drone.',
-    immuneNoteEn: 'Wearing earmuffs: ignores scarecrow & sound! Needs Laser or Drone.',
+    scaredBy: ['laser', 'sky_interceptor', 'drone'],
+    immuneNote: 'Ha le cuffie: ignora spaventapasseri e suono! Potenzia a Torretta Laser-Sonora (Lv 3+).',
+    immuneNoteEn: 'Wearing earmuffs: ignores scarecrow & sound! Upgrade to Fast Laser-Sonic Turret (Lv 3+).',
   },
   shades: {
     id: 'shades',
     name: 'Gazza con occhiali', nameEn: 'Sunglasses Magpie',
-    scaredBy: ['sound', 'drone'],
-    immuneNote: 'Ha gli occhiali scuri: ignora il laser! Serve Altoparlante o Drone.',
-    immuneNoteEn: 'Wearing sunglasses: ignores laser! Needs Loudspeaker or Drone.',
+    scaredBy: ['sound', 'sky_interceptor', 'drone'],
+    immuneNote: 'Ha gli occhiali scuri: serve l\'onda sonora (Lv 2+) o il Radar/Drone!',
+    immuneNoteEn: 'Wearing sunglasses: needs sonic deterrent (Lv 2+) or Sky Radar/Drone!',
   },
   vip: {
     id: 'vip',
     name: 'Corvo VIP (cuffie + occhiali)', nameEn: 'VIP Raven (earmuffs + shades)',
-    scaredBy: ['drone'],
-    immuneNote: 'Cuffie + occhiali da sole! Solo il Drone guardiano IA (o doppio clic) lo scaccia!',
-    immuneNoteEn: 'Earmuffs + sunglasses! Only the Guardian AI Drone (or 2 manual taps) scares it!',
+    scaredBy: ['sky_interceptor', 'drone'],
+    immuneNote: 'Cuffie + occhiali da sole! Serve Radar Pre-Atterraggio (Lv 4) o Drone Guardiano (Lv 5)!',
+    immuneNoteEn: 'Earmuffs + sunglasses! Needs Pre-Landing Sky Radar (Lv 4) or Guardian Drone (Lv 5)!',
   },
 };
 
 export const DEFENSE_TOOLS = [
   { id: 'scarecrow', minLv: 1, name: 'Spaventapasseri', nameEn: 'Scarecrow' },
-  { id: 'sound', minLv: 2, name: 'Altoparlante', nameEn: 'Loudspeaker' },
-  { id: 'laser', minLv: 3, name: 'Laser', nameEn: 'Laser' },
-  { id: 'drone', minLv: 4, name: 'Drone IA', nameEn: 'AI Drone' },
+  { id: 'sound', minLv: 2, name: 'Altoparlante IA', nameEn: 'AI Sonic Speaker' },
+  { id: 'laser', minLv: 3, name: 'Laser-Sonoro', nameEn: 'Laser-Sonic Turret' },
+  { id: 'sky_interceptor', minLv: 4, name: 'Radar Aereo IA', nameEn: 'Sky Radar AI' },
+  { id: 'drone', minLv: 5, name: 'Drone Guardiano', nameEn: 'Guardian Drone' },
 ];
 
 // Pick the best unlocked defense tool on `field` that actually scares `birdType`.
@@ -232,7 +233,6 @@ export function bestDefenseForBird(birdDefenseLv, birdType) {
   const b = BIRD_TYPES[birdType];
   if (!b) return null;
   const owned = DEFENSE_TOOLS.filter((d) => birdDefenseLv >= d.minLv).map((d) => d.id);
-  // Prefer highest tech tool that scares this bird
   for (let i = owned.length - 1; i >= 0; i--) {
     if (b.scaredBy.includes(owned[i])) return owned[i];
   }
@@ -253,25 +253,16 @@ export const UPGRADE_TRACKS = [
     ],
   },
   {
-    id: 'camera',
-    cat: 'birds',
-    name: 'Fotocamera e Modello IA', nameEn: 'Bird Camera & AI',
-    tiers: [
-      { cost: 0, name: 'Nessuna fotocamera', nameEn: 'No Camera', desc: 'Tocca gli uccelli: il contadino corre a cacciarli a mano.', descEn: 'Tap birds: the farmer runs over to shoo them away by hand.' },
-      { cost: 65, name: 'Fotocamera da campo', nameEn: 'Field Camera', desc: 'Scatta foto agli uccelli (cielo e terra) per raccogliere dati.', descEn: 'Snap bird photos (sky & earth) to collect training data.' },
-      { cost: 160, name: 'Rilevatore IA uccelli', nameEn: 'AI Bird Detector', desc: 'Sblocca l\'addestramento train/test: attiva le difese da solo!', descEn: 'Unlocks train/test dataset curation: triggers defenses automatically!' },
-    ],
-  },
-  {
     id: 'birdDefense',
     cat: 'birds',
-    name: 'Difese anti-uccelli', nameEn: 'Bird Defenses',
+    name: 'Sistema Anti-Uccelli & IA', nameEn: 'Bird Deterrent & AI System',
     tiers: [
-      { cost: 0, name: 'Contadino a piedi', nameEn: 'Farmer on Foot', desc: 'Nessuna macchina: devi toccare ogni uccello a mano.', descEn: 'No device installed: you must tap birds manually.' },
-      { cost: 75, name: 'Spaventapasseri a molla', nameEn: 'Pop-up Scarecrow', desc: 'Salta fuori e scaccia i corvi comuni.', descEn: 'Pops up and scares common crows.' },
-      { cost: 180, name: 'Altoparlante sonoro', nameEn: 'Sonic Loudspeaker', desc: 'Onde sonore: scaccia anche uccelli con occhiali (non cuffie!).', descEn: 'Sound waves: scares sunglasses birds too (not earmuffs!).' },
-      { cost: 360, name: 'Torretta laser verde', nameEn: 'Green Laser Turret', desc: 'Raggio laser: scaccia anche uccelli con cuffie (non occhiali!).', descEn: 'Laser beam: scares earmuff birds too (not sunglasses!).' },
-      { cost: 880, name: 'Drone guardiano IA', nameEn: 'AI Guardian Drone', desc: 'Pattuglia il cielo: scaccia TUTTI gli uccelli, anche i VIP!', descEn: 'Patrols the sky: scares ALL bird species including VIPs!' },
+      { cost: 0, name: 'Contadino a piedi', nameEn: 'Farmer on Foot', desc: 'Nessun impianto: clicca l\'uccello e il contadino corre a cacciarlo a mano.', descEn: 'No device: tap a bird and the farmer runs over to shoo it by hand.' },
+      { cost: 80, name: 'Spaventapasseri digitale', nameEn: 'Digital Pop-up Scarecrow', desc: 'Comando manuale rapido (1 clic senza impegnare il contadino; scaccia i corvi).', descEn: '1-click manual remote trigger (frees the farmer; scares common crows).' },
+      { cost: 190, name: 'Altoparlante Smart IA (5 slot)', nameEn: 'AI Sonic Deterrent (5 slots)', desc: 'Fotocamera IA (Training Set vuoto 0/5): clicca gli uccelli "?" o i falsi allarmi per addestrarlo! (Scansione dopo l\'atterraggio).', descEn: 'AI camera (starts with 0/5 Training Set): click "?" missed birds or false alarms to train it! (Scans after landing).' },
+      { cost: 380, name: 'Torretta Laser-Sonora Rapida (7 slot)', nameEn: 'Fast Laser-Sonic Turret (7 slots)', desc: 'Reazione istantanea all\'atterraggio + Laser e Suono (scaccia cuffie e occhiali) + 7 slot memoria!', descEn: 'Fast touchdown reaction + Dual Laser & Sound (scares earmuffs & shades) + 7 memory slots!' },
+      { cost: 640, name: 'Radar Aereo Pre-Atterraggio (9 slot)', nameEn: 'Pre-Landing Sky Radar AI (9 slots)', desc: 'Intercetta gli uccelli IN VOLO prima che tocchino terra (0 danni, anche VIP!) + 9 slot memoria!', descEn: 'Intercepts recognized birds MID-AIR before they even land (0 crop loss, incl. VIP!) + 9 memory slots!' },
+      { cost: 1150, name: 'Drone Guardiano Autonomo', nameEn: 'Autonomous Guardian Drone', desc: 'Modello fondazionale pre-addestrato: intercetta in volo il 100% degli uccelli senza addestramento!', descEn: 'Pre-trained foundation model: intercepts 100% of all birds mid-air automatically!' },
     ],
   },
   {
@@ -356,7 +347,7 @@ export function fieldAutomationScore(field) {
   const u = field.upgrades;
   let pts = 0;
   if (u.seeder >= 2) pts += 1;
-  if (u.camera >= 2 && u.birdDefense >= 1 && field.birdModel?.accuracy >= 0.75) pts += 1;
+  if (u.birdDefense >= 5 || (u.birdDefense >= 2 && (field.birdModel?.accuracy || 0) >= 0.72)) pts += 1;
   if (u.fungusLab >= 2) pts += 1;
   if (u.irrigation >= 2) pts += 1;
   if (u.fertilizer >= 2) pts += 1;
@@ -791,7 +782,6 @@ export function defaultField(owned = false) {
     unlockedCrops: ['wheat'],
     upgrades: {
       seeder: 0,
-      camera: 0,
       birdDefense: 0,
       fungicide: 0,
       fungusLab: 0,
@@ -800,13 +790,20 @@ export function defaultField(owned = false) {
       fertilizer: 0,
       autoSorter: 0,
     },
-    // Collected camera photos & trained Bird AI capabilities for this field
     photos: ['crow_sky', 'crow_earth', 'decoy_leaf', 'decoy_tractor'],
+    // Training Set starts completely EMPTY (0 images!) when Bird AI is freshly installed
     birdModel: {
+      samples: [],
       trained: false,
       accuracy: 0,
       hasSky: false,
       hasEarth: false,
+      hasLeft: false,
+      hasRight: false,
+      hasLarge: false,
+      hasSmall: false,
+      hasNegSky: false,
+      hasNegEarth: false,
       species: [],
     },
     harvestBoard: null, // Saved decision-tree gate choices for current crop
@@ -838,6 +835,7 @@ export function sanitizeFarm(raw) {
   const posInt = (v, def = 0) => (Number.isInteger(v) && v >= 0 ? v : def);
   const validCrops = new Set(CROPS.map((c) => c.id));
   const validSpecies = new Set(Object.keys(BIRD_TYPES));
+  const validVisitors = new Set(['leaves', 'bee', 'hedgehog', 'tractor']);
 
   const fields = Array.from({ length: MAX_FIELDS }, (_, idx) => {
     const rf = Array.isArray(raw.fields) ? raw.fields[idx] : null;
@@ -857,15 +855,46 @@ export function sanitizeFarm(raw) {
       const v = rf.upgrades && Number.isInteger(rf.upgrades[trk.id]) ? rf.upgrades[trk.id] : 0;
       upgrades[trk.id] = Math.max(0, Math.min(maxLv, v));
     }
+    // Seamless migration of legacy two-track saves (camera + 4-tier birdDefense)
+    const hadLegacyCamera = rf.upgrades && Object.prototype.hasOwnProperty.call(rf.upgrades, 'camera');
+    if (hadLegacyCamera) {
+      if (rf.upgrades.birdDefense === 4 && !Array.isArray(rf.birdModel?.samples)) {
+        upgrades.birdDefense = 5; // Legacy max-tier Autonomous Drone -> new Lv 5 Drone
+      } else if ((rf.upgrades.camera || 0) >= 2 && upgrades.birdDefense === 1) {
+        upgrades.birdDefense = 2; // Legacy Scarecrow + AI Detector -> Lv 2 AI Sonic Deterrent
+      }
+    }
     const photos = Array.isArray(rf.photos) && rf.photos.length
       ? [...new Set(rf.photos.filter((p) => typeof p === 'string' && p.length < 32))]
       : fd.photos;
     const bm = rf.birdModel && typeof rf.birdModel === 'object' ? rf.birdModel : {};
+    const samples = Array.isArray(bm.samples)
+      ? bm.samples
+          .filter((s) => s && typeof s === 'object' && (s.kind === 'bird' || s.kind === 'visitor'))
+          .slice(0, 12)
+          .map((s, sIdx) => ({
+            uid: typeof s.uid === 'string' && s.uid.length < 40 ? s.uid : `bs_${idx}_${sIdx}`,
+            kind: s.kind === 'visitor' ? 'visitor' : 'bird',
+            species: s.kind === 'bird' && validSpecies.has(s.species) ? s.species : (s.kind === 'bird' ? 'crow' : null),
+            visitor: s.kind === 'visitor' && validVisitors.has(s.visitor) ? s.visitor : (s.kind === 'visitor' ? 'leaves' : null),
+            bg: s.bg === 'sky' ? 'sky' : 'earth',
+            dir: s.dir === 'left' ? 'left' : 'right',
+            scale: s.scale === 'small' ? 'small' : 'large',
+            label: s.label === 'nobird' ? 'nobird' : 'bird',
+          }))
+      : [];
     const birdModel = {
-      trained: bm.trained === true,
-      accuracy: typeof bm.accuracy === 'number' && Number.isFinite(bm.accuracy) ? Math.max(0, Math.min(1, bm.accuracy)) : 0,
+      samples,
+      trained: upgrades.birdDefense >= 5 ? true : (samples.length > 0 ? samples.some((s) => s.label === 'bird' && s.kind === 'bird') : bm.trained === true),
+      accuracy: upgrades.birdDefense >= 5 ? 1 : (typeof bm.accuracy === 'number' && Number.isFinite(bm.accuracy) ? Math.max(0, Math.min(1, bm.accuracy)) : 0),
       hasSky: bm.hasSky === true,
       hasEarth: bm.hasEarth === true,
+      hasLeft: bm.hasLeft === true,
+      hasRight: bm.hasRight === true,
+      hasLarge: bm.hasLarge === true,
+      hasSmall: bm.hasSmall === true,
+      hasNegSky: bm.hasNegSky === true,
+      hasNegEarth: bm.hasNegEarth === true,
       species: Array.isArray(bm.species) ? [...new Set(bm.species.filter((s) => validSpecies.has(s)))] : [],
     };
     const cropObj = CROP_BY_ID[cropId];

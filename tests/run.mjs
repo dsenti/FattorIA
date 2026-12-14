@@ -37,16 +37,19 @@ import {
 } from '../js/farm/data.js';
 import {
   makeWinterCurves, scoreWinterCurve, buildBirdPhotoPool, evaluateBirdDataset,
+  BIRD_DEFENSE_SPECS, BIRD_VISITORS, classifyBirdSnapshot, syncBirdModelSummary,
   makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
 import {
-  fieldUVToNorm, tractorSeedPose, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
+  fieldUVToNorm, farmhouseDoorNorm, getComputerDeskNorm, drawCentralComputerDeskPx,
+  tractorSeedPose, drawFieldWarningSignPx, drawFieldFarmerPx, drawShopItemIcon,
+  drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
   drawNeighborReaction, NEIGHBOR_CELEBRATIONS, NEIGHBOR_ANGER_STYLES,
 } from '../js/farm/art.js';
-import { healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
+import { computeFieldPerimeterRoute, healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
 import {
   ETHICS_DIMENSIONS, ETHICS_QUESTIONS, ETHICS_ARCHETYPES, EXAMPLE_PARTICIPANTS,
-  HAIR_STYLES, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
+  HAIR_STYLES, HAIR_COLORS, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
   isValidEthicsAnswers, computeEthicsDimensions, dimensionToPercent,
   matchEthicsArchetypes, computeInfluentialQuestions, evaluateEthicsProfile,
   defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas,
@@ -1303,7 +1306,9 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
     assert.ok(bad.acc < 1 && bad.mult < 1.5, `${crop.id}: wrong tree scores below 1.5x`);
   });
 
-  // 2. Bird species gear vs defense hardware (scarecrow -> sound -> laser -> drone)
+  // 2. Unified 6-tier Bird Deterrent track (Lv 0=manual, 1=scarecrow, 2=AI sound, 3=laser+sound, 4=sky interceptor, 5=autonomous drone)
+  assert.equal(UPGRADE_TRACKS.length, 8, 'camera + birdDefense unified into 8 farm upgrade tracks');
+  assert.equal(UPGRADE_TRACKS.find((t) => t.id === 'birdDefense').tiers.length, 6, 'unified birdDefense has Lv 0..5');
   assert.equal(bestDefenseForBird(0, 'crow'), null);
   assert.equal(bestDefenseForBird(1, 'crow'), 'scarecrow');
   assert.equal(bestDefenseForBird(2, 'earmuff'), null, 'earmuff starling ignores scarecrow & loudspeaker');
@@ -1311,7 +1316,8 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(bestDefenseForBird(2, 'shades'), 'sound', 'loudspeaker scares sunglasses magpie');
   assert.equal(bestDefenseForBird(3, 'shades'), 'sound', 'field with sound+laser automatically routes sound to sunglasses magpie');
   assert.equal(bestDefenseForBird(3, 'vip'), null, 'VIP earmuff+shades raven ignores scarecrow, sound & laser');
-  assert.equal(bestDefenseForBird(4, 'vip'), 'drone', 'AI Guardian Drone scares VIP raven');
+  assert.equal(bestDefenseForBird(4, 'vip'), 'sky_interceptor', 'Lv 4 Pre-Landing Sky Radar AI scares VIP raven');
+  assert.equal(bestDefenseForBird(5, 'vip'), 'drone', 'Lv 5 Autonomous Guardian Drone scares VIP raven');
 
   // 3. Winter PC Overfitting Curves
   const wCurves = makeWinterCurves(1);
@@ -1322,16 +1328,49 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
     assert.ok(scores.some((s) => !s.pass), 'winter curve penalizes extreme under/overfitting');
   }
 
-  // 4. Bird Camera Train/Test Dataset Curation (Sky vs Earth background shortcut & decoys)
+  // 4. Unified Active-Learning Bird Snapshot Trainer (empty set -> shortcuts -> memory cap -> false alarms -> negatives)
+  assert.deepEqual(
+    [BIRD_DEFENSE_SPECS[2].memCap, BIRD_DEFENSE_SPECS[3].memCap, BIRD_DEFENSE_SPECS[4].memCap],
+    [5, 7, 9],
+    'AI deterrent tiers expand Training Set memory cap 5 -> 7 -> 9',
+  );
+  assert.equal(BIRD_DEFENSE_SPECS[5].foundation, true, 'Lv 5 Drone uses pre-trained foundation model');
+  for (const v of Object.values(BIRD_VISITORS)) assert.ok(v.name && v.nameEn, `visitor i18n: ${v.id}`);
+  const activeFld = defaultFarm().fields[0];
+  activeFld.upgrades.birdDefense = 2;
+  assert.equal(activeFld.birdModel.samples.length, 0, 'freshly installed AI Sonic Deterrent starts with 0 training images');
+  const emptyCls = classifyBirdSnapshot({ kind: 'bird', species: 'crow', bg: 'sky', dir: 'right', scale: 'large' }, []);
+  assert.equal(emptyCls.pred, 'nobird');
+  assert.equal(emptyCls.correct, false);
+  assert.equal(emptyCls.reasonCode, 'empty');
+
+  const oneShot = [{ id: 's1', label: 'bird', kind: 'bird', species: 'crow', bg: 'sky', dir: 'right', scale: 'large' }];
+  assert.equal(classifyBirdSnapshot({ kind: 'bird', species: 'crow', bg: 'sky', dir: 'right', scale: 'large' }, oneShot).pred, 'bird');
+  assert.equal(classifyBirdSnapshot({ kind: 'bird', species: 'crow', bg: 'earth', dir: 'right', scale: 'large' }, oneShot).reasonCode, 'bg', 'sky-only crow fails on earth background');
+  assert.equal(classifyBirdSnapshot({ kind: 'bird', species: 'crow', bg: 'sky', dir: 'left', scale: 'large' }, oneShot).reasonCode, 'dir', 'right-only crow fails on left facing');
+  assert.equal(classifyBirdSnapshot({ kind: 'bird', species: 'crow', bg: 'sky', dir: 'right', scale: 'small' }, oneShot).reasonCode, 'scale', 'large-only crow fails on distant small scale');
+  assert.equal(classifyBirdSnapshot({ kind: 'bird', species: 'earmuff', bg: 'sky', dir: 'right', scale: 'large' }, oneShot).reasonCode, 'species', 'crow-only set fails on unseen earmuff species');
+
+  // Harmless visitor triggers FALSE ALARM on sky when no negative example exists, and stops once negative is added!
+  const misfire = classifyBirdSnapshot({ kind: 'visitor', visitor: 'bee', bg: 'sky', dir: 'left', scale: 'small' }, oneShot);
+  assert.equal(misfire.pred, 'bird', 'harmless bee on sky triggers false alarm when no negative sky sample exists');
+  assert.equal(misfire.correct, false);
+  assert.equal(misfire.reasonCode, 'missing_neg');
+  const withNegative = [
+    ...oneShot,
+    { id: 'n1', label: 'nobird', kind: 'visitor', visitor: 'bee', bg: 'sky', dir: 'left', scale: 'small' },
+  ];
+  const cured = classifyBirdSnapshot({ kind: 'visitor', visitor: 'leaves', bg: 'sky', dir: 'right', scale: 'small' }, withNegative);
+  assert.equal(cured.pred, 'nobird', 'adding a negative NOT A BIRD sky example cures false alarms on sky');
+  assert.equal(cured.correct, true);
+  syncBirdModelSummary(activeFld);
+  assert.equal(activeFld.birdModel.trained, false);
+
+  // Legacy photo pool helper backward-compat check
   const fld = defaultFarm().fields[0];
   fld.cropId = 'straw';
   fld.photos = ['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth'];
   const pool = buildBirdPhotoPool(fld);
-  const skyOnly = evaluateBirdDataset(['crow_sky', 'earmuff_sky'], pool, 'straw');
-  assert.equal(skyOnly.hasSky, true);
-  assert.equal(skyOnly.hasEarth, false, 'detects missing earth background');
-  const withDecoy = evaluateBirdDataset(['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth', 'decoy_tractor'], pool, 'straw');
-  assert.equal(withDecoy.pass, false, 'including non-bird decoy fails clean check');
   const balanced = evaluateBirdDataset(['crow_sky', 'crow_earth', 'earmuff_sky', 'earmuff_earth'], pool, 'straw');
   assert.equal(balanced.pass, true);
   assert.equal(balanced.accuracy, 1.0);
@@ -1370,11 +1409,11 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   freshFarm.totalHarvests = 1;
   assert.equal(canUnlockAdditionalFields(freshFarm), true, 'second field unlocks after completing 1 whole season');
 
-  // 6. Automation speeds up season & sanitizeFarm preserves existing accounts
+  // 6. Automation speeds up season & sanitizeFarm preserves/migrates existing accounts
   const manualFarm = defaultFarm();
   const autoFarm = defaultFarm();
   autoFarm.fields[0].upgrades = {
-    seeder: 2, camera: 2, birdDefense: 4, fungicide: 2, fungusLab: 2,
+    seeder: 2, birdDefense: 5, fungicide: 2, fungusLab: 2,
     soilProbe: 2, irrigation: 2, fertilizer: 2, autoSorter: 1,
   };
   autoFarm.fields[0].birdModel = { trained: true, accuracy: 1, hasSky: true, hasEarth: true, species: ['crow'] };
@@ -1394,7 +1433,7 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(true, true, false)), 0.5, 'half-speed 0.5x when shop/profile/settings/modal is open');
   assert.equal(FarmGame.prototype.getTimeScale.call(mkFg(false, false, true)), 0.5, 'half-speed 0.5x when farm minigame/email/harvest popup is open');
 
-  // Non-linear wavy / contained-island soil patterns & multi-circle / multi-line precision
+  // Non-linear wavy / contained-island soil patterns & multi-circle / multi-line cancellation precision
   for (let comp = 1; comp <= 4; comp++) {
     for (let sd = 1; sd <= 6; sd++) {
       const st = makeSoilTruth(comp, sd);
@@ -1426,9 +1465,63 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   ], false, 1);
   assert.ok(twinCirclesEv.coverage >= 0.95 && twinCirclesEv.wasteFrac < 0.05, '2 circles union cleanly to wrap twin contained islands');
 
-  const cleanedFarm = sanitizeFarm({ unlocked: true, season: 4, fields: [{ owned: true, cropId: 'straw', unlockedCrops: ['wheat', 'straw'], upgrades: { seeder: 99 } }, { owned: true, cropId: 'bogus' }] });
+  // Drag-direction-invariant 2-line diagonal corridor cancellation (user screenshot regression test!)
+  const diagBandTruth = (u, v) => {
+    const s = 0.85 * u + 0.52 * v;
+    return s >= 0.36 && s <= 0.68;
+  };
+  const bandSensors = [
+    { u: 0.15, v: 0.15, dry: false, done: true },
+    { u: 0.45, v: 0.32, dry: true, done: true },
+    { u: 0.52, v: 0.40, dry: true, done: true },
+    { u: 0.85, v: 0.80, dry: false, done: true },
+    { u: 0.82, v: 0.82, dry: true, done: false }, // pending sensor ignored!
+  ];
+  // Both lines dragged left-to-right (0.85*u + 0.52*v = 0.36 and = 0.68)
+  const twoLinesSameDir = evaluateSoilPlan(diagBandTruth, [
+    { type: 'line', x1: 0.0, y1: 0.36 / 0.52, x2: 0.36 / 0.85, y2: 0.0 },
+    { type: 'line', x1: 0.0, y1: 0.68 / 0.52, x2: 0.68 / 0.85, y2: 0.0 },
+  ], false, 1, bandSensors);
+  assert.ok(twoLinesSameDir.coverage >= 0.92 && twoLinesSameDir.wasteFrac < 0.06, `2 parallel lines dragged same direction isolate middle dry band (cov=${twoLinesSameDir.coverage.toFixed(2)}, waste=${twoLinesSameDir.wasteFrac.toFixed(2)})`);
+  // Opposite drag direction produces identical cancellation!
+  const twoLinesOppDir = evaluateSoilPlan(diagBandTruth, [
+    { type: 'line', x1: 0.0, y1: 0.36 / 0.52, x2: 0.36 / 0.85, y2: 0.0 },
+    { type: 'line', x1: 0.68 / 0.85, y1: 0.0, x2: 0.0, y2: 0.68 / 0.52 },
+  ], false, 1, bandSensors);
+  assert.ok(twoLinesOppDir.coverage >= 0.92 && twoLinesOppDir.wasteFrac < 0.06, '2 parallel lines dragged opposite directions also isolate middle dry band');
+
+  // 3 lines enclosing a central dry triangle cancel all outer regions regardless of drag direction
+  const triTruth = (u, v) => v > 0.25 && v < 0.82 && (v - 0.22) > 1.3 * Math.abs(u - 0.5);
+  const triEv = evaluateSoilPlan(triTruth, [
+    { type: 'line', x1: 0.10, y1: 0.82, x2: 0.90, y2: 0.82 },
+    { type: 'line', x1: 0.50, y1: 0.22, x2: 0.06, y2: 0.79 },
+    { type: 'line', x1: 0.50, y1: 0.22, x2: 0.94, y2: 0.79 },
+  ], false, 2);
+  assert.ok(triEv.coverage >= 0.88 && triEv.wasteFrac < 0.08, `3 lines isolate enclosed triangle (cov=${triEv.coverage.toFixed(2)}, waste=${triEv.wasteFrac.toFixed(2)})`);
+
+  // 2 concentric circles cancel out the inner healthy oasis (donut ring)
+  const donutTruth = (u, v) => {
+    const r = Math.hypot(u - 0.5, v - 0.5);
+    return r >= 0.16 && r <= 0.34;
+  };
+  const donutEv = evaluateSoilPlan(donutTruth, [
+    { type: 'circle', cx: 0.5, cy: 0.5, r: 0.34 },
+    { type: 'circle', cx: 0.5, cy: 0.5, r: 0.16 },
+  ], false, 2);
+  assert.ok(donutEv.coverage >= 0.92 && donutEv.wasteFrac < 0.06, `2 nested circles cancel inner oasis into donut ring (cov=${donutEv.coverage.toFixed(2)}, waste=${donutEv.wasteFrac.toFixed(2)})`);
+
+  const cleanedFarm = sanitizeFarm({
+    unlocked: true,
+    season: 4,
+    fields: [
+      { owned: true, cropId: 'straw', unlockedCrops: ['wheat', 'straw'], upgrades: { seeder: 99, camera: 2, birdDefense: 4 } },
+      { owned: true, cropId: 'bogus', upgrades: { camera: 2, birdDefense: 1 } },
+    ],
+  });
   assert.equal(cleanedFarm.unlocked, true);
   assert.equal(cleanedFarm.fields[0].upgrades.seeder, 2, 'clamps upgrade to max tier');
+  assert.equal(cleanedFarm.fields[0].upgrades.birdDefense, 5, 'migrates legacy birdDefense=4 Drone save to Lv 5 Drone');
+  assert.equal(cleanedFarm.fields[1].upgrades.birdDefense, 2, 'migrates legacy camera=2 + birdDefense=1 save to Lv 2 AI Sonic Deterrent');
   assert.equal(cleanedFarm.fields[1].owned, true);
   assert.equal(cleanedFarm.fields[1].cropId, 'wheat', 'new/sanitized field defaults safely to wheat');
 
@@ -1580,42 +1673,242 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(sanitize({ farmTips: false }).farmTips, false);
 });
 
-test('farmer profile, wardrobe & 15-question 7D AI ethics spider test (Maya, Leo, Noor, Eli + counterfactuals)', () => {
-  assert.equal(ETHICS_DIMENSIONS.length, 7);
-  assert.equal(ETHICS_QUESTIONS.length, 15);
-  assert.equal(ETHICS_ARCHETYPES.length, 12);
+test('my farm polish: perimeter route to/from P0, shop icons, 3-stage warning signs, central computer desk, farmhouse haul & accelerating untreated damage', () => {
+  const makeColorMockCtx = () => {
+    let draws = 0;
+    const colors = [];
+    let curFill = '#000';
+    return {
+      get count() { return draws; },
+      colors,
+      imageSmoothingEnabled: false,
+      get fillStyle() { return curFill; },
+      set fillStyle(v) { curFill = String(v).toLowerCase(); },
+      strokeStyle: '#000',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      save() {},
+      restore() {},
+      translate() {},
+      scale() {},
+      clearRect() {},
+      fillRect() { draws++; colors.push(curFill); },
+      strokeRect() { draws++; },
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, ellipse() {},
+      fill() { draws++; colors.push(curFill); },
+      stroke() { draws++; },
+      fillText() { draws++; colors.push(curFill); },
+      measureText(s) { return { width: String(s).length * 5 }; },
+    };
+  };
 
-  // Bilingual 100% IT + EN coverage across all questions, dimensions, archetypes & wardrobe items
+  // 1. Rectangular perimeter route: closest point P0 along the 4 edges, loops all 4 corners, closes back at exact P0!
+  const fnNorm = (fi, u, v) => fieldUVToNorm(360, 320, fi, u, v);
+  const desk = getComputerDeskNorm(360, 320);
+  assert.ok(Math.abs(desk.nx - 0.50) < 0.015, `central computer desk centered horizontally at nx~0.50 (got ${desk.nx})`);
+  const f0Bottom = fnNorm(0, 0.5, 1.0);
+  const f2Top = fnNorm(2, 0.5, 0.0);
+  assert.ok(desk.ny > f0Bottom.ny && desk.ny < f2Top.ny, `central computer desk sits at crossroads between top & bottom fields (${f0Bottom.ny} < ${desk.ny} < ${f2Top.ny})`);
+
+  const door = farmhouseDoorNorm(360, 320);
+  assert.ok(Math.abs(door.nx - 0.503) < 0.02 && door.ny > 0.22 && door.ny < 0.34, `farmhouse door aligns with central path top (${door.nx}, ${door.ny})`);
+
+  for (let fi = 0; fi < 4; fi++) {
+    const route = computeFieldPerimeterRoute(fnNorm, fi, desk.nx, desk.ny);
+    assert.equal(route.travelWps.length, 1, `field ${fi}: travel goes straight to P0`);
+    assert.deepEqual(route.travelWps[0], route.p0);
+    const lastWp = route.workWps[route.workWps.length - 1];
+    assert.ok(Math.hypot(lastWp.nx - route.p0.nx, lastWp.ny - route.p0.ny) < 1e-9, `field ${fi}: perimeter loop closes back at exact P0`);
+    assert.ok(route.workWps.length >= 4 && route.workWps.length <= 5, `field ${fi}: visits all 4 corners and closes at P0 (${route.workWps.length} wps)`);
+
+    // Verify P0 is genuinely minimal distance along the rectangle perimeter
+    const [c0, c1, c2, c3] = route.corners;
+    const perimExpected =
+      Math.hypot(c1.nx - c0.nx, c1.ny - c0.ny) +
+      Math.hypot(c2.nx - c1.nx, c2.ny - c1.ny) +
+      Math.hypot(c3.nx - c2.nx, c3.ny - c2.ny) +
+      Math.hypot(c0.nx - c3.nx, c0.ny - c3.ny);
+    let perimGot = 0;
+    let prev = route.p0;
+    for (const wp of route.workWps) {
+      perimGot += Math.hypot(wp.nx - prev.nx, wp.ny - prev.ny);
+      prev = wp;
+    }
+    assert.ok(Math.abs(perimGot - perimExpected) < 1e-6, `field ${fi}: workWps traverses 100% of perimeter (${perimGot} vs ${perimExpected})`);
+    const dP0 = Math.hypot(desk.nx - route.p0.nx, desk.ny - route.p0.ny);
+    for (let s = 0; s < 4; s++) {
+      const a = route.corners[s], b = route.corners[(s + 1) % 4];
+      for (let k = 0; k <= 20; k++) {
+        const t = k / 20;
+        const candD = Math.hypot(desk.nx - (a.nx + (b.nx - a.nx) * t), desk.ny - (a.ny + (b.ny - a.ny) * t));
+        assert.ok(dP0 <= candD + 1e-9, `field ${fi}: P0 is closest point on perimeter`);
+      }
+    }
+  }
+
+  // 2. Shop icons: all 8 unified upgrade tracks + all 4 crops render crisp pixels
+  const shopKeys = [...UPGRADE_TRACKS.map((t) => t.id), ...CROPS.map((c) => c.id)];
+  assert.equal(shopKeys.length, 12);
+  for (const key of shopKeys) {
+    const m = makeColorMockCtx();
+    const cv = { width: 0, height: 0, getContext: () => m };
+    drawShopItemIcon(cv, key);
+    assert.equal(cv.width, 28, `${key}: sets 28px base width`);
+    assert.equal(cv.height, 28, `${key}: sets 28px base height`);
+    assert.ok(m.count >= 10, `${key}: shop icon renders detailed pixel art (${m.count} ops)`);
+  }
+
+  // 3. Redesigned warning signs: custom blue drop, green drop, purple fungus + 3-stage '!' -> red '!' -> two red '!!' -> treating check
+  const ctxDry1 = makeColorMockCtx();
+  drawFieldWarningSignPx(ctxDry1, 60, 20, 68, { kind: 'dry', lbl: 'ACQUA', col: '#1b769e', urg: 0.20 }, 0.5);
+  assert.ok(ctxDry1.colors.includes('#2696e8'), 'dry warning draws blue water drop (#2696e8)');
+  assert.ok(ctxDry1.colors.includes('#fff3c4') && ctxDry1.colors.includes('#1b2631'), 'Stage 1 draws non-red charcoal ! on cream halo');
+  assert.ok(!ctxDry1.colors.includes('#e52521'), 'Stage 1 (urg < 0.42) has ZERO bright red ! pixels');
+
+  const ctxNut2 = makeColorMockCtx();
+  drawFieldWarningSignPx(ctxNut2, 60, 20, 68, { kind: 'nut', lbl: ' CONCIME', col: '#2f8a4c', urg: 0.55 }, 0.5);
+  assert.ok(ctxNut2.colors.includes('#3eb54a'), 'nut warning draws green nutrient drop (#3eb54a)');
+  const redStage2 = ctxNut2.colors.filter((c) => c === '#e52521').length;
+  assert.ok(redStage2 >= 2, `Stage 2 (0.42 <= urg < 0.75) draws single bright red ! (${redStage2} ops)`);
+
+  const ctxFungus3 = makeColorMockCtx();
+  drawFieldWarningSignPx(ctxFungus3, 60, 20, 68, { kind: 'fungus', lbl: 'FUNGHI', col: '#7b2cbf', urg: 0.85 }, 0.1);
+  assert.ok(ctxFungus3.colors.includes('#7b2cbf'), 'fungus warning draws purple mushroom cap (#7b2cbf)');
+  const redStage3 = ctxFungus3.colors.filter((c) => c === '#e52521').length;
+  assert.ok(redStage3 >= redStage2 * 2, `Stage 3 (urg >= 0.75) draws TWO bright red !! (${redStage3} vs ${redStage2})`);
+
+  const ctxTreating = makeColorMockCtx();
+  drawFieldWarningSignPx(ctxTreating, 60, 20, 68, { kind: 'dry', lbl: 'ACQUA', col: '#1b769e', urg: 0.90, treating: true }, 0.5);
+  assert.ok(ctxTreating.colors.includes('#1f9d62') && !ctxTreating.colors.includes('#e52521'), 'treating warning draws emerald checkmark badge instead of red !');
+
+  // 4. Central computer desk & farmer stacked crates / pulsating OCCUPATO! banner render cleanly
+  const ctxDesk = makeColorMockCtx();
+  drawCentralComputerDeskPx(ctxDesk, 180, 175, true, 1.0);
+  assert.ok(ctxDesk.count >= 20, 'central computer desk draws monitor, keyboard, antenna & stool');
+
+  const ctxFarmerHaul = makeColorMockCtx();
+  drawFieldFarmerPx(ctxFarmerHaul, 180, 150, {
+    dir: 1, moving: true, task: 'haul', carriedCrates: 4, perspScale: 0.55, busyFlash: 1.6, busyPulse: 1.0,
+  }, 1.0, defaultProfile());
+  assert.ok(ctxFarmerHaul.colors.includes('#ff2525') || ctxFarmerHaul.colors.includes('#e02424'), 'busy farmer draws red OCCUPATO!/BUSY! banner');
+  assert.ok(ctxFarmerHaul.colors.includes('#c89658'), 'hauling farmer draws stacked wooden harvest crates');
+
+  // 5. Headless FarmGame check: flashFarmerBusy produces zero toast + bounces busyPulse; untreated stressor age accelerates & escalates urg!
+  let toastCalls = 0;
+  const mockState = { coins: 100, farm: defaultFarm(), profile: defaultProfile(), farmTips: true };
+  const mockRoot = { querySelector: () => null };
+  const fg = new FarmGame(mockRoot, {
+    getState: () => mockState,
+    save() {},
+    toast() { toastCalls++; },
+    syncCoins() {},
+  });
+  fg.farmer = {
+    fieldIdx: 0, nx: 0.25, ny: 0.65, dir: 1, facing: 1, moving: false,
+    waypoints: [], job: null, sowQueue: [], busyFlash: 0, busyPulse: 0,
+    carriedCrates: 0, crateColors: [], perspScale: 1, inHouse: false,
+    tip: null, tipCooldown: 999,
+  };
+  fg.flashFarmerBusy();
+  assert.equal(toastCalls, 0, 'flashFarmerBusy triggers ZERO toast popups');
+  assert.equal(fg.farmer.busyFlash, 1.8);
+  assert.equal(fg.farmer.busyPulse, 0.65, 'initial busy click gives subtle 0.65 pop');
+  fg.flashFarmerBusy();
+  assert.equal(toastCalls, 0, 'repeated busy click still triggers ZERO toast popups');
+  assert.equal(fg.farmer.busyPulse, 1.0, 'repeated busy click while visible bounces busyPulse to 1.0');
+
+  // Accelerating untreated dryness stress & escalating urgency (<0.42 -> 0.42..0.75 -> >=0.75)
+  fg.phase = 'growing';
+  fg.seasonEnded = false;
+  fg.seasonDur = 60;
+  fg.seasonTime = 10;
+  fg.runtime = [fg.makeFieldRuntime(fg.farm.fields[0], 0)];
+  const rt = fg.runtime[0];
+  rt.seededCount = 16;
+  rt.seededFrac = 1;
+  rt.spotPlanted = Array(16).fill(true);
+  rt.birdCooldown = 999;
+  rt.fungusCooldown = 999;
+  rt.nutTimer = 999;
+  rt.dryAlert = true;
+  rt.dryAge = 0;
+  rt.dryDmg = 0;
+
+  const stressBefore = rt.stress;
+  fg.stepGrowing(1.0);
+  const rateEarly = rt.stress - stressBefore;
+  const urgStage1 = rt.dryUrgency;
+  assert.ok(urgStage1 < 0.42, `fresh dryness starts in Stage 1 non-red ! (urg=${urgStage1.toFixed(3)})`);
+
+  for (let i = 0; i < 8; i++) fg.stepGrowing(1.0);
+  const urgStage2 = rt.dryUrgency;
+  assert.ok(urgStage2 >= 0.42 && urgStage2 < 0.75, `medium untreated dryness escalates to Stage 2 single red ! (urg=${urgStage2.toFixed(3)})`);
+
+  for (let i = 0; i < 10; i++) fg.stepGrowing(1.0);
+  const stressPreLate = rt.stress;
+  fg.stepGrowing(1.0);
+  const rateLate = rt.stress - stressPreLate;
+  const urgStage3 = rt.dryUrgency;
+  assert.ok(urgStage3 >= 0.75, `long untreated dryness escalates to Stage 3 double red !! (urg=${urgStage3.toFixed(3)})`);
+  assert.ok(rateLate > rateEarly * 2.0, `untreated dryness damage accelerates significantly over time (${rateLate.toFixed(4)} > 2x ${rateEarly.toFixed(4)})`);
+
+  // 6. Strict zero raw emoji check across js/farm/*, js/profile.js, My Farm/Profile CSS, and #screen-farm in index.html
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  for (const rel of ['js/farm/game.js', 'js/farm/art.js', 'js/farm/data.js', 'js/farm/minigames.js', 'js/profile.js']) {
+    const txt = readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+    assert.equal(emojiRe.test(txt), false, `${rel} must contain ZERO raw emoji`);
+  }
+  const styleCss = readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  const farmCssIdx = styleCss.indexOf('MY FARM (CAPSTONE MAP)');
+  assert.ok(farmCssIdx > 0, 'MY FARM section exists in css/style.css');
+  assert.equal(emojiRe.test(styleCss.slice(farmCssIdx)), false, 'My Farm & Profile CSS must contain ZERO raw emoji');
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const farmStart = indexHtml.indexOf('id="screen-farm"');
+  assert.ok(farmStart > 0, '#screen-farm exists in index.html');
+  const nextSection = indexHtml.indexOf('<section', farmStart + 10);
+  const farmHtml = indexHtml.slice(farmStart, nextSection > 0 ? nextSection : undefined);
+  assert.equal(emojiRe.test(farmHtml), false, '#screen-farm HTML must contain ZERO raw emoji');
+});
+
+test('farmer profile, free hair colors, & 19-question 8D AI ethics spider test (Life vs Farm split + Maya, Leo, Noor, Eli, Sofia)', () => {
+  assert.equal(ETHICS_DIMENSIONS.length, 8);
+  assert.equal(ETHICS_QUESTIONS.length, 19);
+  assert.equal(ETHICS_ARCHETYPES.length, 13);
+  assert.deepEqual(HAIR_COLORS.map((c) => c.id), ['black', 'brown', 'blonde']);
+
+  // Bilingual 100% IT + EN coverage across all questions, dimensions, archetypes, hair styles/colors & wardrobe items
   for (const d of ETHICS_DIMENSIONS) assert.ok(d.name && d.nameEn && d.low && d.lowEn && d.high && d.highEn, `dim i18n: ${d.id}`);
   for (const q of ETHICS_QUESTIONS) assert.ok(q.q && q.qEn && q.minLbl && q.minLblEn && q.maxLbl && q.maxLblEn && q.labels.length === 5 && q.labelsEn.length === 5, `q i18n: ${q.id}`);
   for (const a of ETHICS_ARCHETYPES) assert.ok(a.playfulName && a.playfulNameEn && a.canonicalName && a.canonicalNameEn && a.desc && a.descEn, `arch i18n: ${a.id}`);
   for (const h of HAIR_STYLES) assert.ok(h.name && h.nameEn);
+  for (const hc of HAIR_COLORS) assert.ok(hc.name && hc.nameEn && hc.dark && hc.main && hc.hi);
   for (const it of [...FARMER_HATS, ...FARMER_OUTFITS, ...FARMER_GADGETS]) assert.ok(it.name && it.nameEn && it.desc && it.descEn, `wardrobe i18n: ${it.id}`);
 
-  // Validation rules (Section 10): reject untouched nulls, floats, out-of-range, or wrong length
-  assert.equal(isValidEthicsAnswers(Array(15).fill(null)), false, 'untouched sliders rejected');
-  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), null]), false, '14/15 answered rejected');
-  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 3.5]), false, 'float rejected');
-  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 0]), false, '0 rejected');
-  assert.equal(isValidEthicsAnswers([...Array(14).fill(3), 6]), false, '6 rejected');
-  assert.equal(isValidEthicsAnswers(Array(15).fill(3)), true, '15 integers 1..5 accepted');
+  // Validation rules: reject untouched nulls, floats, out-of-range, or wrong length
+  assert.equal(isValidEthicsAnswers(Array(19).fill(null)), false, 'untouched sliders rejected');
+  assert.equal(isValidEthicsAnswers([...Array(18).fill(3), null]), false, '18/19 answered rejected');
+  assert.equal(isValidEthicsAnswers([...Array(18).fill(3), 3.5]), false, 'float rejected');
+  assert.equal(isValidEthicsAnswers([...Array(18).fill(3), 0]), false, '0 rejected');
+  assert.equal(isValidEthicsAnswers([...Array(18).fill(3), 6]), false, '6 rejected');
+  assert.equal(isValidEthicsAnswers(Array(19).fill(3)), true, '19 integers 1..5 accepted');
 
-  // All 3s -> exact seven scores of 3, 50% each, and zero single-question positive counterfactual influence
-  const neutral = evaluateEthicsProfile(Array(15).fill(3));
-  assert.deepEqual(neutral.dims, [3, 3, 3, 3, 3, 3, 3], 'all 3s produce seven exact scores of 3');
-  assert.deepEqual(neutral.percentages, [50, 50, 50, 50, 50, 50, 50]);
+  // All 3s -> exact eight scores of 3, 50% each, and zero single-question positive counterfactual influence
+  const neutral = evaluateEthicsProfile(Array(19).fill(3));
+  assert.deepEqual(neutral.dims, [3, 3, 3, 3, 3, 3, 3, 3], 'all 3s produce eight exact scores of 3');
+  assert.deepEqual(neutral.percentages, [50, 50, 50, 50, 50, 50, 50, 50]);
   assert.equal(neutral.influential.noPositiveInfluence, true, 'all-3s reports overall combination determined result');
 
   // Extreme answers stay strictly in [1, 5]
   for (const fillVal of [1, 5]) {
-    const d = computeEthicsDimensions(Array(15).fill(fillVal));
+    const d = computeEthicsDimensions(Array(19).fill(fillVal));
     assert.ok(d.every((v) => v >= 1 && v <= 5), `extreme ${fillVal} stays in [1, 5]`);
   }
   assert.equal(dimensionToPercent(1), 0);
   assert.equal(dimensionToPercent(3), 50);
   assert.equal(dimensionToPercent(5), 100);
 
-  // Validate all 4 Example Participants (Maya, Leo, Noor, Eli) to full floating-point precision!
+  // Validate all 5 Example Participants (Maya, Leo, Noor, Eli, Sofia) to full floating-point precision!
   for (const ex of EXAMPLE_PARTICIPANTS) {
     const res = evaluateEthicsProfile(ex.answers);
     assert.ok(res, `${ex.name}: valid profile`);
@@ -1632,12 +1925,28 @@ test('farmer profile, wardrobe & 15-question 7D AI ethics spider test (Maya, Leo
     assert.ok(res.influential.mostInfluential.affectedDims.length >= 1, `${ex.name}: most influential question lists affected dimensions`);
   }
 
-  // Save sanitization & uncustomized shadow face -> quiz unlock free dual rewards
+  // Legacy 15-answer saved profile migrates seamlessly without losing quizDone or unlocks!
+  const migrated15 = sanitizeProfile({
+    hair: 'long',
+    hairColor: 'blonde',
+    quizDone: true,
+    rewardClaimed: true,
+    answers: [5, 4, 2, 1, 5, 4, 3, 2, 1, 1, 5, 5, 1, 2, 3],
+    hat: 'ethics_emerald',
+    outfit: 'ethics_gold',
+  });
+  assert.equal(migrated15.quizDone, true, 'legacy 15-answer profile stays quizDone=true');
+  assert.equal(migrated15.answers.length, 19);
+  assert.equal(migrated15.hairColor, 'blonde');
+
+  // Save sanitization & uncustomized shadow face -> quiz unlock free dual rewards + hairColor
   const defP = defaultProfile();
   assert.equal(defP.quizDone, false);
+  assert.equal(defP.hairColor, 'brown');
   assert.equal(resolveFarmerAppearance(defP).customized, false, 'starts uncustomized in shadow');
   const sanUnlocked = sanitizeProfile({
     hair: 'long',
+    hairColor: 'black',
     quizDone: true,
     rewardClaimed: true,
     answers: EXAMPLE_PARTICIPANTS[0].answers,
@@ -1648,17 +1957,19 @@ test('farmer profile, wardrobe & 15-question 7D AI ethics spider test (Maya, Leo
   });
   assert.equal(sanUnlocked.quizDone, true);
   assert.equal(sanUnlocked.hair, 'long');
+  assert.equal(sanUnlocked.hairColor, 'black');
   assert.equal(sanUnlocked.hat, 'ethics_emerald');
   assert.equal(sanUnlocked.outfit, 'ethics_gold');
   assert.equal(sanUnlocked.gadget, 'bee_drone');
   const app = resolveFarmerAppearance(sanUnlocked);
   assert.equal(app.customized, true);
   assert.equal(app.hair, 'long');
+  assert.equal(app.hairColor, 'black');
   assert.equal(app.hatId, 'ethics_emerald');
   assert.equal(app.outfitId, 'ethics_gold');
   assert.equal(app.gadgetId, 'bee_drone');
 
-  // Shadow vs revealed avatar drawing works in mock canvas
+  // Shadow vs revealed avatar drawing works in mock canvas across hair styles & colors
   let shadowRects = 0, colorRects = 0;
   const mockCv = (counter) => ({
     width: 28, height: 28,

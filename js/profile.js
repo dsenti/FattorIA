@@ -16,11 +16,11 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// ================================================================== 1. AI ETHICS PERSONALITY TEST MODEL
+// ================================================================== 1. AI ETHICS PERSONALITY TEST MODEL (19 QUESTIONS · 8D SPIDER)
 
-// 7 interconnected dimensions in exact clockwise radar-chart order starting from the top (12 o'clock):
-// 1. AI Dependency, 2. AI Trust, 3. Future Optimism, 4. Risk Awareness,
-// 5. Privacy Openness, 6. Human Control, 7. AI Empathy.
+// 8 interconnected dimensions in clockwise radar-chart order starting from top (12 o'clock):
+// 1. Daily AI Dependency, 2. Farm & Agri-AI Openness, 3. Personal Life AI Trust, 4. Future Optimism,
+// 5. Risk Awareness, 6. Personal Data Openness, 7. Human Control, 8. AI Empathy.
 export const ETHICS_DIMENSIONS = [
   {
     id: 'D1',
@@ -37,19 +37,32 @@ export const ETHICS_DIMENSIONS = [
   },
   {
     id: 'D2',
-    name: 'Fiducia nell\'IA',
-    nameEn: 'AI Trust',
-    short: 'Fiducia',
-    shortEn: 'AI Trust',
-    low: 'Scettico/a',
-    lowEn: 'Sceptical',
-    high: 'Fiducioso/a',
-    highEn: 'Trusting',
-    desc: 'Misura la fiducia nell\'affidabilità, nelle capacità e nel giudizio dell\'IA.',
-    descEn: 'Measures confidence in AI\'s reliability, capabilities and judgement.',
+    name: 'Apertura Agri-IA',
+    nameEn: 'Agri-AI Openness',
+    short: 'Agri-IA',
+    shortEn: 'Agri-AI',
+    low: 'Agricoltura manuale',
+    lowEn: 'Manual farming',
+    high: 'Fattoria autonoma IA',
+    highEn: 'Smart-farm pioneer',
+    desc: 'Misura la disponibilità ad affidare decisioni agricole, sensori e dati dei campi a sistemi IA.',
+    descEn: 'Measures openness to delegating crop decisions, field sensors, and agronomic data to AI.',
   },
   {
     id: 'D3',
+    name: 'Fiducia Vita Personale',
+    nameEn: 'Personal AI Trust',
+    short: 'Fiducia Vita',
+    shortEn: 'Personal Trust',
+    low: 'Scettico/a nella vita',
+    lowEn: 'Sceptical in life',
+    high: 'Fiducioso/a nella vita',
+    highEn: 'Trusting in life',
+    desc: 'Misura la fiducia nel giudizio dell\'IA e la disponibilità a farle guidare scelte di vita personale.',
+    descEn: 'Measures confidence in AI\'s judgement and willingness to let AI guide personal life choices.',
+  },
+  {
+    id: 'D4',
     name: 'Ottimismo sul futuro',
     nameEn: 'Future Optimism',
     short: 'Ottimismo',
@@ -58,11 +71,11 @@ export const ETHICS_DIMENSIONS = [
     lowEn: 'Pessimistic',
     high: 'Ottimista',
     highEn: 'Optimistic',
-    desc: 'Misura quanto positivamente vedi un futuro guidato dall\'IA.',
-    descEn: 'Measures how positively you view an AI-driven future.',
+    desc: 'Misura quanto positivamente vedi un futuro guidato dall\'IA nella società e in agricoltura.',
+    descEn: 'Measures how positively you view an AI-driven future across society and agriculture.',
   },
   {
-    id: 'D4',
+    id: 'D5',
     name: 'Consapevolezza dei rischi',
     nameEn: 'Risk Awareness',
     short: 'Rischi',
@@ -75,20 +88,20 @@ export const ETHICS_DIMENSIONS = [
     descEn: 'Measures your perception of potential AI-related dangers.',
   },
   {
-    id: 'D5',
-    name: 'Apertura sulla privacy',
-    nameEn: 'Privacy Openness',
-    short: 'Privacy',
-    shortEn: 'Privacy Open',
-    low: 'Attento/a alla privacy',
+    id: 'D6',
+    name: 'Apertura Dati Personali',
+    nameEn: 'Personal Privacy Openness',
+    short: 'Dati Personali',
+    shortEn: 'Personal Data',
+    low: 'Privacy personale stretta',
     lowEn: 'Privacy-conscious',
-    high: 'Aperto/a alla condivisione',
-    highEn: 'Open to sharing',
-    desc: 'Misura la disponibilità a condividere dati e accettare la personalizzazione IA.',
-    descEn: 'Measures willingness to share personal data and accept AI-driven personalisation.',
+    high: 'Aperto/a ai dati personali',
+    highEn: 'Open with personal data',
+    desc: 'Misura la disponibilità a condividere informazioni personali private (distinte dai dati dei campi!).',
+    descEn: 'Measures willingness to share private personal information (distinct from farm sensor data!).',
   },
   {
-    id: 'D6',
+    id: 'D7',
     name: 'Controllo umano',
     nameEn: 'Human Control',
     short: 'Controllo',
@@ -97,11 +110,11 @@ export const ETHICS_DIMENSIONS = [
     lowEn: 'AI autonomy',
     high: 'Supervisione umana',
     highEn: 'Human oversight',
-    desc: 'Misura quanto fermamente credi che gli esseri umani debbano mantenere l\'autorità sull\'IA.',
-    descEn: 'Measures how strongly you believe humans should retain authority over AI.',
+    desc: 'Misura quanto fermamente credi che gli esseri umani debbano mantenere l\'autorità finale sull\'IA.',
+    descEn: 'Measures how strongly you believe humans should retain authority and final say over AI.',
   },
   {
-    id: 'D7',
+    id: 'D8',
     name: 'Empatia verso l\'IA',
     nameEn: 'AI Empathy',
     short: 'Empatia IA',
@@ -115,21 +128,21 @@ export const ETHICS_DIMENSIONS = [
   },
 ];
 
-// 15 slider questions (integer positions 1..5, 3 = neutral midpoint).
-// Weights array corresponds strictly to [D1, D2, D3, D4, D5, D6, D7].
-// Gentle agri-life context woven into Q04, Q09, Q12 while keeping constructs & math 100% exact.
+// 19 slider questions (integer positions 1..5, 3 = neutral midpoint).
+// Weights array corresponds strictly to [D1, D2, D3, D4, D5, D6, D7, D8].
+// Personal Life vs. Farm/Agriculture are explicitly separated across decisions, impact, data sharing & oversight!
 export const ETHICS_QUESTIONS = [
   {
     id: 'Q01',
-    q: 'Quanto spesso usi l\'IA?',
-    qEn: 'How often do you use AI?',
+    q: 'Quanto spesso usi l\'IA nella vita di tutti i giorni?',
+    qEn: 'How often do you use AI in everyday life?',
     minLbl: 'Mai',
     minLblEn: 'Never',
     maxLbl: 'Ogni giorno',
     maxLblEn: 'Every day',
     labels: ['Mai', 'Raramente', 'Qualche volta', 'Spesso', 'Ogni giorno'],
     labelsEn: ['Never', 'Rarely', 'Sometimes', 'Often', 'Every day'],
-    weights: [3, 0, 0, 0, 0, 0, 0],
+    weights: [3, 0, 0, 0, 0, 0, 0, 0],
   },
   {
     id: 'Q02',
@@ -141,34 +154,46 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Almost impossible',
     labels: ['Facilmente', 'Abbastanza bene', 'Così così', 'Con fatica', 'Quasi impossibile'],
     labelsEn: ['Easily', 'Fairly easily', 'Neutral', 'With difficulty', 'Almost impossible'],
-    weights: [3, 0, 0, 0, 0, 0, 0],
+    weights: [3, 0, 0, 0, 0, 0, 0, 0],
   },
   {
     id: 'Q03',
-    q: 'Quanto ti fidi dell\'IA?',
-    qEn: 'How much do you trust AI?',
+    q: 'Quanto ti fidi in generale dell\'affidabilità e delle risposte dell\'IA?',
+    qEn: 'How much do you generally trust AI\'s reliability and answers?',
     minLbl: 'Per niente',
     minLblEn: 'Not at all',
     maxLbl: 'Completamente',
     maxLblEn: 'Completely',
     labels: ['Per niente', 'Poco', 'Moderatamente', 'Molto', 'Completamente'],
     labelsEn: ['Not at all', 'A little', 'Moderately', 'A lot', 'Completely'],
-    weights: [0, 3, 0, 0, 1, 0, 0],
+    weights: [0, 1, 3, 0, 0, 1, 0, 0],
   },
   {
     id: 'Q04',
-    q: 'Lasceresti che l\'IA prenda decisioni importanti per la tua vita o la tua fattoria?',
-    qEn: 'Would you let AI make important life or farm decisions for you?',
+    q: 'Lasceresti che l\'IA prenda decisioni importanti per la tua VITA PERSONALE (studi, lavoro, relazioni)?',
+    qEn: 'Would you let AI make important PERSONAL LIFE decisions for you (studies, career, relationships)?',
     minLbl: 'Mai',
     minLblEn: 'Never',
     maxLbl: 'Assolutamente sì',
     maxLblEn: 'Absolutely',
     labels: ['Mai', 'Quasi mai', 'Solo in parte', 'Spesso sì', 'Assolutamente sì'],
     labelsEn: ['Never', 'Rarely', 'Maybe some', 'Mostly yes', 'Absolutely'],
-    weights: [1, 2, 0, 0, 0, -2, 1],
+    weights: [1, 0, 3, 0, 0, 0, -2, 1],
   },
   {
     id: 'Q05',
+    q: 'Lasceresti che l\'IA prenda decisioni autonome nella FATTORIA e nei campi (semina, irrigazione, trattamenti)?',
+    qEn: 'Would you let AI autonomously make FARM & CROP decisions (when to sow, irrigate, or spray)?',
+    minLbl: 'Mai',
+    minLblEn: 'Never',
+    maxLbl: 'Assolutamente sì',
+    maxLblEn: 'Absolutely',
+    labels: ['Mai', 'Quasi mai', 'Solo con conferma', 'Spesso sì', 'Assolutamente sì'],
+    labelsEn: ['Never', 'Rarely', 'With confirmation', 'Mostly yes', 'Absolutely'],
+    weights: [0, 3, 0, 0, 0, 0, -1, 0],
+  },
+  {
+    id: 'Q06',
     q: 'L\'IA diventerà più intelligente degli esseri umani?',
     qEn: 'Will AI become more intelligent than humans?',
     minLbl: 'Sicuramente no',
@@ -177,10 +202,10 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Definitely yes',
     labels: ['Sicuramente no', 'Probabilmente no', 'Forse', 'Probabilmente sì', 'Sicuramente sì'],
     labelsEn: ['Definitely not', 'Probably not', 'Unsure', 'Probably yes', 'Definitely yes'],
-    weights: [0, 0, 1, 1, 0, 0, 0],
+    weights: [0, 0, 0, 1, 1, 0, 0, 0],
   },
   {
-    id: 'Q06',
+    id: 'Q07',
     q: 'L\'IA potrebbe prendere il controllo del mondo?',
     qEn: 'Could AI take over the world?',
     minLbl: 'Impossibile',
@@ -189,10 +214,10 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Inevitable',
     labels: ['Impossibile', 'Improbabile', 'Possibile', 'Probabile', 'Inevitabile'],
     labelsEn: ['Impossible', 'Unlikely', 'Possible', 'Likely', 'Inevitable'],
-    weights: [0, 0, -2, 3, 0, 1, 0],
+    weights: [0, 0, 0, -2, 3, 0, 1, 0],
   },
   {
-    id: 'Q07',
+    id: 'Q08',
     q: 'Come ti senti riguardo a un futuro con l\'IA?',
     qEn: 'How do you feel about a future with AI?',
     minLbl: 'Terrorizzato/a',
@@ -201,46 +226,70 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Excited',
     labels: ['Terrorizzato/a', 'Preoccupato/a', 'Neutrale', 'Fiducioso/a', 'Entusiasta'],
     labelsEn: ['Terrified', 'Worried', 'Neutral', 'Hopeful', 'Excited'],
-    weights: [0, 0, 3, 0, 0, 0, 0],
+    weights: [0, 0, 0, 3, 0, 0, 0, 0],
   },
   {
-    id: 'Q08',
-    q: 'L\'IA farà più bene che male (nella società e in agricoltura)?',
-    qEn: 'Will AI do more good than harm (in society and agriculture)?',
+    id: 'Q09',
+    q: 'L\'IA farà più bene che male nella SOCIETÀ di tutti i giorni?',
+    qEn: 'Will AI do more good than harm in EVERYDAY SOCIETY?',
     minLbl: 'Sicuramente no',
     minLblEn: 'Definitely not',
     maxLbl: 'Sicuramente sì',
     maxLblEn: 'Definitely yes',
     labels: ['Sicuramente no', 'Probabilmente no', 'In egual misura', 'Probabilmente sì', 'Sicuramente sì'],
     labelsEn: ['Definitely not', 'Probably not', 'Equal mix', 'Probably yes', 'Definitely yes'],
-    weights: [0, 0, 3, -2, 0, 0, 0],
+    weights: [0, 0, 1, 3, -2, 0, 0, 0],
   },
   {
-    id: 'Q09',
-    q: 'Quanto sei disposto/a a condividere dati personali o della tua azienda con l\'IA?',
-    qEn: 'How willing are you to share personal or farm data with AI?',
+    id: 'Q10',
+    q: 'L\'IA farà più bene che male in AGRICOLTURA e per la sostenibilità ambientale?',
+    qEn: 'Will AI do more good than harm in AGRICULTURE and environmental sustainability?',
+    minLbl: 'Sicuramente no',
+    minLblEn: 'Definitely not',
+    maxLbl: 'Sicuramente sì',
+    maxLblEn: 'Definitely yes',
+    labels: ['Sicuramente no', 'Probabilmente no', 'In egual misura', 'Probabilmente sì', 'Sicuramente sì'],
+    labelsEn: ['Definitely not', 'Probably not', 'Equal mix', 'Probably yes', 'Definitely yes'],
+    weights: [0, 3, 0, 1, -1, 0, 0, 0],
+  },
+  {
+    id: 'Q11',
+    q: 'Quanto sei disposto/a a condividere DATI PERSONALI PRIVATI (messaggi, abitudini, identità) con l\'IA?',
+    qEn: 'How willing are you to share PRIVATE PERSONAL DATA (messages, habits, identity) with AI?',
     minLbl: 'Per niente',
     minLblEn: 'Not at all',
     maxLbl: 'Completamente',
     maxLblEn: 'Completely',
     labels: ['Per niente', 'Poco disposto/a', 'Dipende', 'Abbastanza', 'Completamente'],
     labelsEn: ['Not at all', 'Reluctant', 'Depends', 'Fairly willing', 'Completely'],
-    weights: [0, 1, 0, 0, 3, 0, 0],
+    weights: [0, 0, 1, 0, 0, 3, 0, 0],
   },
   {
-    id: 'Q10',
-    q: 'Quanto ti senti a tuo agio se l\'IA ti analizza per prevedere ciò che vuoi?',
-    qEn: 'How comfortable are you with AI analysing you to predict what you want?',
+    id: 'Q12',
+    q: 'Quanto sei disposto/a a condividere DATI AGRICOLI DEI CAMPI (umidità del suolo, rese, meteo) con l\'IA?',
+    qEn: 'How willing are you to share FARM & FIELD SENSOR DATA (soil moisture, yields, weather) with AI?',
+    minLbl: 'Per niente',
+    minLblEn: 'Not at all',
+    maxLbl: 'Completamente',
+    maxLblEn: 'Completely',
+    labels: ['Per niente', 'Poco disposto/a', 'Dipende', 'Abbastanza', 'Completamente'],
+    labelsEn: ['Not at all', 'Reluctant', 'Depends', 'Fairly willing', 'Completely'],
+    weights: [0, 3, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: 'Q13',
+    q: 'Quanto ti senti a tuo agio se l\'IA analizza i tuoi gusti personali per prevedere ciò che vuoi?',
+    qEn: 'How comfortable are you with AI analysing your personal habits to predict what you want?',
     minLbl: 'Molto a disagio',
     minLblEn: 'Very uncomfortable',
     maxLbl: 'Molto a mio agio',
     maxLblEn: 'Very comfortable',
     labels: ['Molto a disagio', 'Un po\' a disagio', 'Indifferente', 'Abbastanza a mio agio', 'Molto a mio agio'],
     labelsEn: ['Very uncomfortable', 'Uncomfortable', 'Neutral', 'Comfortable', 'Very comfortable'],
-    weights: [0, 1, 0, 0, 3, 0, 0],
+    weights: [0, 0, 1, 0, 0, 3, 0, 0],
   },
   {
-    id: 'Q11',
+    id: 'Q14',
     q: 'Quanto severamente dovrebbe essere regolamentata l\'IA?',
     qEn: 'How strictly should AI be regulated?',
     minLbl: 'Per niente',
@@ -249,22 +298,34 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Very strictly',
     labels: ['Per niente', 'Poco', 'Moderatamente', 'Severamente', 'Molto severamente'],
     labelsEn: ['Not at all', 'Lightly', 'Moderately', 'Strictly', 'Very strictly'],
-    weights: [0, 0, 0, 1, 0, 3, 0],
+    weights: [0, 0, 0, 0, 1, 0, 3, 0],
   },
   {
-    id: 'Q12',
-    q: 'Gli esseri umani dovrebbero avere sempre l\'ultima parola sull\'IA (in campo e nella vita)?',
-    qEn: 'Should humans always have the final say over AI (on the farm and in life)?',
+    id: 'Q15',
+    q: 'Gli esseri umani dovrebbero avere sempre l\'ultima parola sull\'IA nella VITA PERSONALE e nella società?',
+    qEn: 'Should humans always have the final say over AI in PERSONAL LIFE and society?',
     minLbl: 'Mai',
     minLblEn: 'Never',
     maxLbl: 'Sempre',
     maxLblEn: 'Always',
     labels: ['Mai', 'Raramente', 'A volte', 'Quasi sempre', 'Sempre'],
     labelsEn: ['Never', 'Rarely', 'Sometimes', 'Almost always', 'Always'],
-    weights: [0, -1, 0, 0, 0, 3, -1],
+    weights: [0, 0, -1, 0, 0, 0, 3, -1],
   },
   {
-    id: 'Q13',
+    id: 'Q16',
+    q: 'L\'agricoltore dovrebbe mantenere sempre l\'ultima parola sui ROBOT E MACCHINARI AGRICOLI autonomi?',
+    qEn: 'Should the farmer always keep the final say over AUTONOMOUS FARM MACHINES and robots?',
+    minLbl: 'Mai',
+    minLblEn: 'Never',
+    maxLbl: 'Sempre',
+    maxLblEn: 'Always',
+    labels: ['Mai', 'Raramente', 'A volte', 'Quasi sempre', 'Sempre'],
+    labelsEn: ['Never', 'Rarely', 'Sometimes', 'Almost always', 'Always'],
+    weights: [0, -2, 0, 0, 0, 0, 2, 0],
+  },
+  {
+    id: 'Q17',
     q: 'Potresti sviluppare un legame affettivo con un\'IA?',
     qEn: 'Could you develop an emotional bond with AI?',
     minLbl: 'Mai',
@@ -273,10 +334,10 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Absolutely',
     labels: ['Mai', 'Difficilmente', 'Forse', 'Probabilmente', 'Assolutamente sì'],
     labelsEn: ['Never', 'Unlikely', 'Maybe', 'Probably', 'Absolutely'],
-    weights: [1, 0, 0, 0, 1, 0, 3],
+    weights: [1, 0, 0, 0, 0, 1, 0, 3],
   },
   {
-    id: 'Q14',
+    id: 'Q18',
     q: 'Un\'IA cosciente dovrebbe avere diritti umani?',
     qEn: 'Should conscious AI have human rights?',
     minLbl: 'Sicuramente no',
@@ -285,10 +346,10 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Definitely yes',
     labels: ['Sicuramente no', 'Probabilmente no', 'Incerto/a', 'Probabilmente sì', 'Sicuramente sì'],
     labelsEn: ['Definitely not', 'Probably not', 'Unsure', 'Probably yes', 'Definitely yes'],
-    weights: [0, 0, 0, 0, 0, -1, 3],
+    weights: [0, 0, 0, 0, 0, 0, -1, 3],
   },
   {
-    id: 'Q15',
+    id: 'Q19',
     q: 'Dovremmo rallentare lo sviluppo dell\'IA?',
     qEn: 'Should we slow down AI development?',
     minLbl: 'Assolutamente no',
@@ -297,32 +358,31 @@ export const ETHICS_QUESTIONS = [
     maxLblEn: 'Absolutely yes',
     labels: ['Assolutamente no', 'Probabilmente no', 'Neutrale', 'Probabilmente sì', 'Assolutamente sì'],
     labelsEn: ['Absolutely not', 'Probably not', 'Neutral', 'Probably yes', 'Absolutely yes'],
-    weights: [0, 0, -1, 2, 0, 2, 0],
+    weights: [0, -1, 0, -1, 2, 0, 2, 0],
   },
 ];
 
-// 12 Archetypes in exact numerical tie-breaker order (01..12).
-// Each archetype keeps its exact 7D reference profile & canonical ethical archetype name,
-// paired with a playful agricultural persona name!
+// 13 Archetypes in deterministic tie-breaker order (01..13) with 8D reference profiles:
+// [D1 Dependency, D2 Agri-AI, D3 Personal Trust, D4 Optimism, D5 Risk, D6 Personal Data, D7 Human Control, D8 Empathy]
 export const ETHICS_ARCHETYPES = [
   {
     id: 'techno_optimist',
     num: 1,
-    ref: [4.5, 4.5, 5.0, 1.5, 4.0, 2.0, 3.0],
+    ref: [4.5, 4.8, 4.5, 5.0, 1.5, 4.0, 2.0, 3.0],
     playfulName: 'Il Cyber-Agricoltore',
     playfulNameEn: 'The Cyber-Harvester',
     canonicalName: 'Il Tecno-Ottimista',
     canonicalNameEn: 'The Techno-Optimist',
     accent: '#1f9d6b',
-    traits: 'Alta dipendenza dall\'IA, alta fiducia, forte ottimismo, basso rischio percepito.',
-    traitsEn: 'High AI dependency, high trust, high optimism, low perceived risk.',
+    traits: 'Alta dipendenza dall\'IA, entusiasmo Agri-IA, alta fiducia, basso rischio percepito.',
+    traitsEn: 'High AI dependency, high Agri-AI openness, high trust, low perceived risk.',
     desc: 'Se un drone sapesse seminare, diserbare e preparare anche il caffè, lo compreresti subito! Credi che l\'IA sbloccherà il pieno potenziale dell\'umanità e dell\'agricoltura.',
-    descEn: 'If a drone could sow, weed, and brew espresso, you\'d order two! You believe AI will unlock humanity\'s and agriculture\'s full potential and happily integrate smart tech into daily life.',
+    descEn: 'If a drone could sow, weed, and brew espresso, you\'d order two! You believe AI will unlock humanity\'s and agriculture\'s full potential and happily integrate smart tech everywhere.',
   },
   {
     id: 'ethical_guardian',
     num: 2,
-    ref: [3.0, 3.0, 3.5, 4.5, 2.5, 5.0, 3.0],
+    ref: [3.0, 3.2, 3.0, 3.5, 4.5, 2.5, 5.0, 3.0],
     playfulName: 'Il Guardiano dei Recinti',
     playfulNameEn: 'The Fence-Line Guardian',
     canonicalName: 'Il Guardiano Etico',
@@ -336,21 +396,21 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'critical_thinker',
     num: 3,
-    ref: [2.5, 1.5, 2.5, 3.5, 1.5, 4.0, 1.5],
+    ref: [2.5, 2.0, 1.5, 2.5, 3.5, 1.5, 4.0, 1.5],
     playfulName: 'L\'Ispettore delle Zolle',
     playfulNameEn: 'The Soil-Clod Inspector',
     canonicalName: 'Il Pensatore Critico',
     canonicalNameEn: 'The Critical Thinker',
     accent: '#8c5a32',
     traits: 'Bassa fiducia, alta tutela della privacy, giudizio indipendente.',
-    traitsEn: 'Low trust, low privacy openness, independent judgement.',
+    traitsEn: 'Low trust, low personal data openness, independent judgement.',
     desc: 'Non ti fidi di nessuna previsione finché non tocchi la terra con mano! Metti in discussione l\'affidabilità dell\'IA e preferisci ragionare sempre con la tua testa.',
     descEn: 'You never trust a smart forecast until you touch the soil yourself! You question AI\'s reliability, guard your data, and prefer forming your own independent conclusions.',
   },
   {
     id: 'ai_companion',
     num: 4,
-    ref: [4.5, 4.5, 4.5, 2.0, 4.5, 2.0, 5.0],
+    ref: [4.5, 4.5, 4.5, 4.5, 2.0, 4.5, 2.0, 5.0],
     playfulName: 'Il Sussurratore di Robot',
     playfulNameEn: 'The Robot Whisperer',
     canonicalName: 'Il Compagno dell\'IA',
@@ -364,21 +424,21 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'humanist',
     num: 5,
-    ref: [1.5, 2.0, 2.5, 3.5, 1.5, 5.0, 2.0],
+    ref: [1.5, 2.0, 2.0, 2.5, 3.5, 1.5, 5.0, 2.0],
     playfulName: 'Il Contadino Artigiano',
     playfulNameEn: 'The Artisanal Grower',
     canonicalName: 'L\'Umanista',
     canonicalNameEn: 'The Humanist',
     accent: '#b85635',
     traits: 'Bassa dipendenza dall\'IA, forte controllo umano, alta difesa della privacy.',
-    traitsEn: 'Low dependency, strong human control, low privacy openness.',
+    traitsEn: 'Low dependency, strong human control, low personal data openness.',
     desc: 'Mani nella terra e persone al centro! Metti al primo posto creatività, relazioni e autonomia umana: la tecnologia deve restare un semplice attrezzo guidato dall\'uomo.',
     descEn: 'Hands in the earth, humans at the helm! You prioritise human agency, craft, relationships and autonomy, believing technology should remain firmly under human direction.',
   },
   {
     id: 'futurist',
     num: 6,
-    ref: [4.0, 3.5, 4.0, 3.5, 3.5, 2.5, 4.5],
+    ref: [4.0, 4.0, 3.5, 4.0, 3.5, 3.5, 2.5, 4.5],
     playfulName: 'Il Visionario delle Serre Solari',
     playfulNameEn: 'The Solar-Greenhouse Visionary',
     canonicalName: 'Il Futurista',
@@ -392,7 +452,7 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'doomsayer',
     num: 7,
-    ref: [1.5, 1.5, 1.0, 5.0, 1.5, 5.0, 1.5],
+    ref: [1.5, 1.5, 1.5, 1.0, 5.0, 1.5, 5.0, 1.5],
     playfulName: 'La Sentinella della Grandine',
     playfulNameEn: 'The Storm-Bell Watchman',
     canonicalName: 'Il Catastrofista',
@@ -406,7 +466,7 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'pragmatist',
     num: 8,
-    ref: [3.0, 3.0, 3.0, 3.0, 3.0, 3.5, 2.5],
+    ref: [3.0, 3.3, 3.0, 3.0, 3.0, 3.0, 3.5, 2.5],
     playfulName: 'L\'Agricoltore di Buon Senso',
     playfulNameEn: 'The Common-Sense Farmer',
     canonicalName: 'Il Pragmatico',
@@ -420,21 +480,21 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'reluctant_user',
     num: 9,
-    ref: [4.5, 1.5, 2.5, 4.0, 1.5, 4.5, 1.5],
+    ref: [4.5, 2.0, 1.5, 2.5, 4.0, 1.5, 4.5, 1.5],
     playfulName: 'Il Trattorista Brontolone',
     playfulNameEn: 'The Grumbling Tractor Pilot',
     canonicalName: 'L\'Utente Riluttante',
     canonicalNameEn: 'The Reluctant User',
     accent: '#9c5221',
     traits: 'Alta dipendenza quotidiana combinata con bassa fiducia.',
-    traitsEn: 'High dependency combined with low trust.',
+    traitsEn: 'High daily dependency combined with low trust.',
     desc: 'Accendi il computer di bordo ogni mattina... borbottando che non ti fidi affatto! Comodità e necessità ti fanno usare spesso l\'IA, ma il tuo sano scetticismo resta sempre sveglio.',
     descEn: 'You use the smart tractor screen every day—while muttering that you don\'t trust it one bit! Convenience and necessity keep you using AI even though your scepticism stays sharp.',
   },
   {
     id: 'cautious_optimist',
     num: 10,
-    ref: [3.5, 3.0, 4.5, 4.0, 3.0, 4.0, 3.0],
+    ref: [3.5, 3.8, 3.0, 4.5, 4.0, 3.0, 4.0, 3.0],
     playfulName: 'L\'Agronomo Prudente',
     playfulNameEn: 'The Wise Agronomist',
     canonicalName: 'L\'Ottimista Cauto',
@@ -448,21 +508,21 @@ export const ETHICS_ARCHETYPES = [
   {
     id: 'private_believer',
     num: 11,
-    ref: [4.0, 4.0, 4.5, 2.0, 1.5, 3.0, 2.0],
+    ref: [4.0, 4.2, 4.0, 4.5, 2.0, 1.5, 3.0, 2.0],
     playfulName: 'Il Custode della Ricetta Segreta',
     playfulNameEn: 'The Secret-Recipe Keeper',
     canonicalName: 'Il Credente Riservato',
     canonicalNameEn: 'The Private Believer',
     accent: '#3b5bdb',
-    traits: 'Alta fiducia nell\'IA combinata con forte riservatezza sui dati.',
-    traitsEn: 'High trust combined with low privacy openness.',
-    desc: 'L\'IA può smistare il raccolto, ma la ricetta di famiglia resta sotto chiave! Credi nell\'intelligenza dell\'IA, mantenendo però confini netti sui tuoi dati personali.',
+    traits: 'Alta fiducia nell\'IA combinata con forte riservatezza sui dati personali.',
+    traitsEn: 'High trust combined with strict personal data privacy.',
+    desc: 'L\'IA può smistare il raccolto, ma la ricetta di famiglia resta sotto chiave! Credi nell\'intelligenza dell\'IA, mantenendo però confini netti sui tuoi dati privati.',
     descEn: 'Let AI sort the harvest, not read your family recipe book! You believe in AI\'s intelligence and bright future while keeping strict personal boundaries around your private data.',
   },
   {
     id: 'protective_humanist',
     num: 12,
-    ref: [3.0, 2.5, 3.5, 3.5, 3.0, 4.5, 4.5],
+    ref: [3.0, 3.0, 2.5, 3.5, 3.5, 3.0, 4.5, 4.5],
     playfulName: 'Il Pastore Gentile delle Macchine',
     playfulNameEn: 'The Gentle Shepherd of Machines',
     canonicalName: 'L\'Umanista Protettivo',
@@ -473,46 +533,85 @@ export const ETHICS_ARCHETYPES = [
     desc: 'Rispetto per ogni creatura—anche di silicio—ma il cancello del pascolo lo chiude il pastore! Credi che un\'IA cosciente possa meritare cura morale, mantenendo però la guida umana.',
     descEn: 'Kind to every creature—even silicon ones—while keeping the pasture gate secure! You believe AI could deserve moral consideration and respect, while humans retain oversight.',
   },
+  {
+    id: 'precision_ag_realist',
+    num: 13,
+    ref: [2.6, 4.8, 1.8, 3.6, 3.2, 1.3, 4.0, 1.6],
+    playfulName: 'L\'Agronomo Digitale Riservato',
+    playfulNameEn: 'The Smart-Field Realist',
+    canonicalName: 'Lo Specialista Agri-IA Riservato',
+    canonicalNameEn: 'The Agri-Pro Life-Private Realist',
+    accent: '#0f766e',
+    traits: 'Altissima apertura all\'IA nei campi e sui dati agricoli, ma vita privata e scelte personali off-limits!',
+    traitsEn: 'Very high Agri-AI & farm-data openness, paired with strict personal privacy & human life autonomy.',
+    desc: 'Sì ai sensori nel grano e all\'irrigazione intelligente, mai un algoritmo nella tua vita privata! Separi con lucidità l\'IA come potente strumento tecnico in fattoria dalla sfera personale.',
+    descEn: 'Yes to smart soil sensors and autonomous irrigation—never an algorithm running your private life! You eagerly adopt AI for crops and farm data while keeping personal choices and private data strictly human.',
+  },
 ];
 
-// Fictional example participants from specification (Section 9) for automated verification
+// Fictional example participants (Maya, Leo, Noor, Eli + Sofia showcasing Farm vs Personal Life separation!)
 export const EXAMPLE_PARTICIPANTS = [
   {
     name: 'Maya',
-    answers: [5, 4, 2, 1, 5, 4, 3, 2, 1, 1, 5, 5, 1, 2, 3],
-    expectedDims: [3.625, 1.375, 2.700, 4.000, 1.125, 4.500, 1.375],
+    answers: [5, 4, 2, 1, 2, 5, 4, 3, 2, 2, 1, 2, 1, 5, 5, 5, 1, 2, 3],
+    expectedDims: [3.625, 25 / 13, 1.4, 29 / 11, 4.0, 1.125, 68 / 15, 1.375],
     expectedId: 'reluctant_user',
     expectedCanonicalEn: 'The Reluctant User',
   },
   {
     name: 'Leo',
-    answers: [4, 3, 4, 3, 5, 5, 5, 5, 2, 3, 5, 5, 3, 4, 4],
-    expectedDims: [3.375, 3.000, 3.900, 35 / 9, 2.750, 4.250, 3.125],
+    answers: [4, 3, 4, 3, 4, 5, 5, 5, 5, 5, 2, 4, 3, 5, 5, 4, 3, 4, 4],
+    expectedDims: [3.375, 49 / 13, 3.2, 4.0, 3.6, 2.75, 61 / 15, 3.125],
     expectedId: 'cautious_optimist',
     expectedCanonicalEn: 'The Cautious Optimist',
   },
   {
     name: 'Noor',
-    answers: [5, 4, 5, 4, 5, 1, 5, 4, 2, 2, 3, 3, 1, 2, 2],
-    expectedDims: [4.000, 3.750, 4.600, 19 / 9, 2.250, 31 / 12, 2.000],
+    answers: [5, 4, 5, 4, 4, 5, 1, 5, 4, 4, 1, 4, 2, 3, 3, 3, 1, 2, 2],
+    expectedDims: [4.0, 51 / 13, 3.7, 50 / 11, 2.1, 1.875, 2.6, 2.0],
     expectedId: 'private_believer',
     expectedCanonicalEn: 'The Private Believer',
   },
   {
     name: 'Eli',
-    answers: [3, 3, 3, 2, 5, 3, 4, 4, 2, 3, 5, 5, 5, 5, 4],
-    expectedDims: [3.125, 2.375, 3.700, 31 / 9, 2.875, 50 / 12, 4.125],
+    answers: [3, 3, 3, 2, 3, 5, 3, 4, 4, 4, 2, 3, 3, 5, 5, 4, 5, 5, 4],
+    expectedDims: [3.125, 3.0, 2.5, 41 / 11, 3.3, 2.875, 61 / 15, 4.125],
     expectedId: 'protective_humanist',
     expectedCanonicalEn: 'The Protective Humanist',
   },
+  {
+    name: 'Sofia',
+    answers: [2, 2, 2, 1, 5, 4, 3, 4, 3, 5, 1, 5, 1, 4, 5, 2, 1, 2, 3],
+    expectedDims: [1.75, 58 / 13, 1.5, 39 / 11, 3.0, 1.125, 55 / 15, 1.375],
+    expectedId: 'precision_ag_realist',
+    expectedCanonicalEn: 'The Agri-Pro Life-Private Realist',
+  },
 ];
 
-export const MAX_ETHICS_DISTANCE = 4 * Math.sqrt(7);
+export const MAX_ETHICS_DISTANCE = 4 * Math.sqrt(ETHICS_DIMENSIONS.length);
 
-// Precompute denominators [8, 8, 10, 9, 8, 12, 8] from absolute weights
+// Precompute denominators [8, 13, 10, 11, 10, 8, 15, 8] from absolute weights
 const DIM_DENOMS = ETHICS_DIMENSIONS.map((_, d) =>
   ETHICS_QUESTIONS.reduce((sum, q) => sum + Math.abs(q.weights[d]), 0),
 );
+
+// Seamlessly migrate legacy 15-answer saved profiles to the expanded 19-question layout
+export function migrateLegacyEthicsAnswers(rawAns) {
+  if (!Array.isArray(rawAns)) return [];
+  if (rawAns.length === 15) {
+    return [
+      rawAns[0], rawAns[1], rawAns[2],
+      rawAns[3], rawAns[3], // Q04 Life decisions & Q05 Farm decisions
+      rawAns[4], rawAns[5], rawAns[6],
+      rawAns[7], rawAns[7], // Q09 Society good & Q10 Agriculture good
+      rawAns[8], rawAns[8], // Q11 Personal data & Q12 Farm data
+      rawAns[9], rawAns[10],
+      rawAns[11], rawAns[11], // Q15 Personal final say & Q16 Farm machines final say
+      rawAns[12], rawAns[13], rawAns[14],
+    ];
+  }
+  return rawAns;
+}
 
 export function isValidEthicsAnswers(answers) {
   return Array.isArray(answers)
@@ -523,7 +622,7 @@ export function isValidEthicsAnswers(answers) {
 // Reverse scoring R(Q) = 6 - Q; full floating-point precision, guaranteed within [1, 5].
 export function computeEthicsDimensions(answers) {
   if (!isValidEthicsAnswers(answers)) {
-    throw new Error('All 15 AI-ethics questions require integer answers between 1 and 5.');
+    throw new Error(`All ${ETHICS_QUESTIONS.length} AI-ethics questions require integer answers between 1 and 5.`);
   }
   return ETHICS_DIMENSIONS.map((_, d) => {
     let num = 0;
@@ -543,15 +642,16 @@ export function dimensionToPercent(score) {
 
 export function euclideanDistance7(a, b) {
   let sumSq = 0;
-  for (let i = 0; i < 7; i++) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
     const diff = a[i] - b[i];
     sumSq += diff * diff;
   }
   return Math.sqrt(sumSq);
 }
 
-// Ranks all 12 archetypes by ascending Euclidean distance (descending similarity),
-// using archetype numerical order (1..12) as deterministic tie-breaker.
+// Ranks all archetypes by ascending Euclidean distance (descending similarity),
+// using archetype numerical order (1..13) as deterministic tie-breaker.
 export function matchEthicsArchetypes(dims) {
   const entries = ETHICS_ARCHETYPES.map((arch, index) => {
     const distance = euclideanDistance7(dims, arch.ref);
@@ -648,6 +748,36 @@ export function evaluateEthicsProfile(answers) {
 export const HAIR_STYLES = [
   { id: 'short', name: 'Capelli corti', nameEn: 'Short hair' },
   { id: 'long', name: 'Capelli lunghi', nameEn: 'Long hair' },
+];
+
+export const HAIR_COLORS = [
+  {
+    id: 'black',
+    name: 'Neri',
+    nameEn: 'Black',
+    dark: '#14181f',
+    main: '#252c37',
+    hi: '#465468',
+    swatch: '#232a34',
+  },
+  {
+    id: 'brown',
+    name: 'Castani',
+    nameEn: 'Brown',
+    dark: '#3b2313',
+    main: '#5c3820',
+    hi: '#855534',
+    swatch: '#6b4226',
+  },
+  {
+    id: 'blonde',
+    name: 'Biondi',
+    nameEn: 'Blonde',
+    dark: '#996a1e',
+    main: '#d8a236',
+    hi: '#fae078',
+    swatch: '#e0ad3e',
+  },
 ];
 
 export const FARMER_OUTFITS = [
@@ -856,11 +986,14 @@ export const FARMER_GADGETS = [
 export const OUTFIT_BY_ID = Object.fromEntries(FARMER_OUTFITS.map((x) => [x.id, x]));
 export const HAT_BY_ID = Object.fromEntries(FARMER_HATS.map((x) => [x.id, x]));
 export const GADGET_BY_ID = Object.fromEntries(FARMER_GADGETS.map((x) => [x.id, x]));
+export const HAIR_COLOR_BY_ID = Object.fromEntries(HAIR_COLORS.map((x) => [x.id, x]));
 const HAIR_IDS = new Set(HAIR_STYLES.map((x) => x.id));
+const HAIR_COLOR_IDS = new Set(HAIR_COLORS.map((x) => x.id));
 
 export function defaultProfile() {
   return {
     hair: 'short',
+    hairColor: 'brown',
     hairChosen: false,
     quizDone: false,
     rewardClaimed: false,
@@ -879,7 +1012,8 @@ export function sanitizeProfile(raw) {
   if (!raw || typeof raw !== 'object') return d;
 
   const hair = HAIR_IDS.has(raw.hair) ? raw.hair : 'short';
-  const rawAns = Array.isArray(raw.answers) ? raw.answers : [];
+  const hairColor = HAIR_COLOR_IDS.has(raw.hairColor) ? raw.hairColor : 'brown';
+  const rawAns = migrateLegacyEthicsAnswers(Array.isArray(raw.answers) ? raw.answers : []);
   const answers = Array.from({ length: ETHICS_QUESTIONS.length }, (_, i) => {
     const v = rawAns[i];
     return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
@@ -917,7 +1051,8 @@ export function sanitizeProfile(raw) {
 
   return {
     hair,
-    hairChosen: raw.hairChosen === true || raw.hair === 'long',
+    hairColor,
+    hairChosen: raw.hairChosen === true || raw.hair === 'long' || hairColor !== 'brown',
     quizDone,
     rewardClaimed: quizDone && raw.rewardClaimed === true,
     answers,
@@ -936,9 +1071,13 @@ export function resolveFarmerAppearance(profile) {
   const outfitObj = (unlocked && OUTFIT_BY_ID[p.outfit]) || OUTFIT_BY_ID.classic;
   const hatId = (unlocked && HAT_BY_ID[p.hat]) ? p.hat : 'straw';
   const gadgetId = (unlocked && GADGET_BY_ID[p.gadget]) ? p.gadget : 'none';
+  const hairColorId = HAIR_COLOR_IDS.has(p.hairColor) ? p.hairColor : 'brown';
+  const hairPal = HAIR_COLOR_BY_ID[hairColorId] || HAIR_COLOR_BY_ID.brown;
   return {
     customized: unlocked,
     hair: HAIR_IDS.has(p.hair) ? p.hair : 'short',
+    hairColor: hairColorId,
+    hairPal,
     hatId,
     outfitId: outfitObj.id,
     outfit: outfitObj,
@@ -965,6 +1104,7 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
   const p = (x, y, w, h, col) => px(ctx, ox + x * s, oy + y * s, w * s, h * s, col);
 
   const app = resolveFarmerAppearance(profile);
+  const hp = app.hairPal;
   const revealed = app.customized || forceRevealed;
 
   // Rounded pixel frame badge
@@ -974,17 +1114,22 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
   p(2, 17, 24, 9, revealed ? '#9ed18b' : '#c9bea8');
 
   if (!revealed) {
-    // Generic mysterious shadow silhouette of a farmer face (uncustomized state!)
+    // Generic mysterious shadow silhouette of a farmer face (with live hair silhouette & tint!)
     const shDark = '#3a4954';
     const shMid = '#4f616e';
     const isLong = app.hair === 'long';
     // Shoulders silhouette
     p(6, 20, 16, 6, shDark);
     p(8, 19, 12, 2, shDark);
-    // Long hair silhouette option if already toggled
+    // Tapered shoulder locks (never wide at top!) + subtle chosen hair-color tint
     if (isLong) {
-      p(7, 13, 3, 8, shDark);
-      p(18, 13, 3, 8, shDark);
+      p(8, 15, 2, 8, OL);
+      p(18, 15, 2, 8, OL);
+      p(9, 15, 1, 7, hp.main);
+      p(18, 15, 1, 7, hp.main);
+    } else {
+      p(9, 11, 1, 3, hp.main);
+      p(18, 11, 1, 3, hp.main);
     }
     // Head & neck silhouette
     p(9, 10, 10, 9, shMid);
@@ -1010,10 +1155,11 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(22, 18, 1, 5, '#5ce6f5');
   }
 
-  // Back hair layer for long hair
+  // Tapered back hair layer for long hair (starts at neck/jaw y=15, NEVER wide at temples!)
   if (app.hair === 'long') {
-    p(7, 11, 14, 11, '#3d2414');
-    p(8, 12, 12, 10, '#593720');
+    p(9, 14, 10, 3, hp.dark);
+    p(8, 16, 12, 7, hp.dark);
+    p(9, 16, 10, 6, hp.main);
   }
 
   // Shoulders / Shirt & Overalls
@@ -1030,22 +1176,41 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(18, 22, 1, 1, '#f5ca63');
   }
 
-  // Head & warm skin
+  // Head & warm skin (head width = 10px: x=9..18)
   p(9, 10, 10, 10, OL);
   p(10, 11, 8, 8, '#f4c7a1');
   p(10, 17, 8, 2, '#dba881');
 
-  // Hair framing face (short side tufts vs long flowing locks onto shoulders!)
+  // Hair framing face:
+  // Long hair stays flush with head width (x=9..18) at top/temples and gracefully drapes onto shoulders at y=15..23!
   if (app.hair === 'long') {
-    p(7, 11, 3, 11, OL);
-    p(18, 11, 3, 11, OL);
-    p(8, 11, 2, 10, '#593720');
-    p(18, 11, 2, 10, '#593720');
-    p(8, 12, 1, 7, '#784c2e');
-    p(19, 12, 1, 7, '#784c2e');
+    // Soft parted bangs & sleek upper temple strands (flush inside x=9..18)
+    p(10, 11, 3, 1, hp.main);
+    p(15, 11, 3, 1, hp.main);
+    p(11, 11, 2, 1, hp.hi);
+    p(9, 11, 1, 5, hp.dark);
+    p(18, 11, 1, 5, hp.dark);
+    p(10, 12, 1, 2, hp.main);
+    p(17, 12, 1, 2, hp.main);
+    // Flowing shoulder locks below ear/jaw level (y=15..23)
+    p(8, 15, 3, 8, OL);
+    p(17, 15, 3, 8, OL);
+    p(9, 15, 2, 7, hp.main);
+    p(17, 15, 2, 7, hp.main);
+    p(9, 16, 1, 5, hp.hi);
+    p(18, 16, 1, 5, hp.hi);
+    p(8, 18, 1, 5, hp.dark);
+    p(19, 18, 1, 5, hp.dark);
+    p(9, 22, 1, 2, hp.dark);
+    p(18, 22, 1, 2, hp.dark);
   } else {
-    p(9, 11, 2, 4, '#4f311c');
-    p(17, 11, 2, 4, '#4f311c');
+    // Neat short hair sideburns & forehead fringe
+    p(10, 11, 2, 1, hp.main);
+    p(16, 11, 2, 1, hp.main);
+    p(9, 11, 2, 3, hp.dark);
+    p(17, 11, 2, 3, hp.dark);
+    p(10, 11, 1, 2, hp.hi);
+    p(17, 11, 1, 2, hp.main);
   }
 
   // Eyes & smile
@@ -1066,11 +1231,18 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(11, 13, 3, 1, '#c4fff0');
   }
 
-  // Hat (or full hair crown when 'none' / 'holo_crown')
+  // Hat (or tapered natural hair crown when 'none' / 'holo_crown' — never boxy/wide at top!)
   if (app.hatId === 'none' || app.hatId === 'holo_crown') {
-    p(8, 7, 12, 5, OL);
-    p(9, 8, 10, 4, '#593720');
-    p(10, 8, 7, 2, '#784c2e');
+    p(10, 7, 8, 1, OL);
+    p(9, 8, 10, 3, OL);
+    p(10, 8, 8, 3, hp.main);
+    p(11, 8, 5, 1, hp.hi);
+    p(10, 9, 3, 1, hp.hi);
+    if (app.hair === 'long') {
+      p(14, 8, 1, 2, hp.dark); // natural center-side part
+    } else {
+      p(12, 7, 4, 1, hp.main); // subtle short hair tuft at crown
+    }
     if (app.hatId === 'holo_crown') {
       const bob = Math.round(Math.sin(t * 5) * 0.6);
       p(7, 4 + bob, 14, 2, '#00e5ff');
@@ -1158,10 +1330,10 @@ export function renderTopbarProfileIcons(profile) {
   });
 }
 
-// ================================================================== 4. 7-AXIS SPIDER DIAGRAM (RADAR CHART)
+// ================================================================== 4. 8-AXIS SPIDER DIAGRAM (RADAR CHART)
 
 export function drawEthicsSpiderChart(canvas, dims, accentCol = '#2e8555') {
-  if (!canvas || !Array.isArray(dims) || dims.length !== 7) return;
+  if (!canvas || !Array.isArray(dims) || dims.length !== ETHICS_DIMENSIONS.length) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cssW = Math.max(270, Math.round(canvas.getBoundingClientRect().width || 308));
   const cssH = 288;
@@ -1177,7 +1349,7 @@ export function drawEthicsSpiderChart(canvas, dims, accentCol = '#2e8555') {
   const cx = Math.round(cssW / 2);
   const cy = Math.round(cssH / 2) + 2;
   const maxR = Math.min(cssW * 0.245, cssH * 0.285);
-  const N = 7;
+  const N = ETHICS_DIMENSIONS.length;
   // Clockwise from 12 o'clock top!
   const angleOf = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / N;
   const ptAt = (i, val) => {
@@ -1366,10 +1538,16 @@ export function openProfileSheet({
         st.profile = sanitizeProfile(st.profile);
         const prof = st.profile;
 
-        // Top Hair Switcher + Dual Live Preview (Portrait + Tiny Running Farmer!)
+        // Top Hair Style & Free Hair Color Switcher + Dual Live Preview (Portrait + Tiny Running Farmer!)
         const hairBtns = HAIR_STYLES.map((h) =>
           `<button type="button" class="btn rl-pill${prof.hair === h.id ? ' on' : ''}" data-hair="${h.id}">${isEn() ? h.nameEn : h.name}</button>`,
         ).join('');
+        const curHairCol = HAIR_COLOR_IDS.has(prof.hairColor) ? prof.hairColor : 'brown';
+        const hairColorBtns = HAIR_COLORS.map((hc) => {
+          const on = curHairCol === hc.id;
+          const sw = `<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${hc.swatch};border:1.5px solid #1c242b;vertical-align:-1px;margin-right:5px"></span>`;
+          return `<button type="button" class="btn rl-pill${on ? ' on' : ''}" data-haircolor="${hc.id}">${sw}${isEn() ? hc.nameEn : hc.name}</button>`;
+        }).join('');
 
         const heroHTML =
           '<div class="pf-hero">' +
@@ -1380,8 +1558,9 @@ export function openProfileSheet({
                 : '') +
             '</div>' +
             '<div class="pf-hero-info">' +
-              `<div class="pf-hair-lbl">${tr('1. Stile capelli del tuo contadino:', '1. Your farmer\'s hair style:')}</div>` +
+              `<div class="pf-hair-lbl">${tr('1. Stile e colore capelli (gratis):', '1. Hair style & color (free):')}</div>` +
               `<div class="rl-pills">${hairBtns}</div>` +
+              `<div class="rl-pills" style="margin-top:5px">${hairColorBtns}</div>` +
               `<div class="pf-hero-sub">${prof.quizDone
                 ? tr('Il tuo aspetto si vede nella barra in alto e sul piccolo contadino nei campi!', 'Your look updates the top bar icon and the tiny farmer running across your fields!')
                 : tr('Ora il tuo volto è ancora nell\'ombra: completa il Test Etico IA qui sotto per sbloccare abiti, cappelli, gadget futuristici e un premio gratuito!', 'Your face is still in shadow: complete the AI Ethics Test below to unlock clothes, hats, futuristic gadgets & a free reward!')
@@ -1431,13 +1610,15 @@ export function openProfileSheet({
             '</div>';
           }).join('');
 
+          const qTotal = ETHICS_QUESTIONS.length;
+          const dTotal = ETHICS_DIMENSIONS.length;
           mainHTML =
             '<div class="pf-quiz-box">' +
               '<div class="pf-quiz-intro">' +
-                `<b>${tr('Test della Personalità Etica IA (15 domande)', 'AI Ethics Personality Test (15 questions)')}</b>` +
+                `<b>${tr(`Test della Personalità Etica IA (${qTotal} domande)`, `AI Ethics Personality Test (${qTotal} questions)`)}</b>` +
                 `<p>${tr(
-                  'Non esistono risposte giuste o sbagliate! Muovi i cursori da 1 a 5 (3 = neutrale) per calcolare le tue 7 dimensioni nello Spider Diagram e scoprire quale tipo di agricoltore-IA sei.',
-                  'There are no right or wrong answers! Move each slider from 1 to 5 (3 = midpoint) to calculate your 7 spider dimensions and discover your AI-farmer ethics archetype.',
+                  `Non esistono risposte giuste o sbagliate! Muovi i cursori da 1 a 5 (3 = neutrale) — distinguendo tra vita personale e fattoria — per calcolare le tue ${dTotal} dimensioni nello Spider Diagram e scoprire quale tipo di agricoltore-IA sei.`,
+                  `There are no right or wrong answers! Move each slider from 1 to 5 (3 = midpoint) — distinguishing personal life from the farm — to calculate your ${dTotal} spider dimensions and discover your AI-farmer ethics archetype.`,
                 )}</p>` +
                 (!prof.quizDone
                   ? `<div class="pf-reward-teaser">${tr('Premio immediato al completamento: <b>Cappello Smeraldo Etica-IA</b> + <b>Maglietta Oro Pioniere</b> gratis!', 'Instant completion reward: free <b>Agri-AI Emerald Hat</b> + <b>Pioneer Gold Tee</b>!')}</div>`
@@ -1445,7 +1626,7 @@ export function openProfileSheet({
               '</div>' +
               `<div class="pf-qlist">${qCards}</div>` +
               '<div class="pf-quiz-foot">' +
-                `<div class="pf-prog-txt" id="pf-prog-txt">${tr(`Risposte: ${answeredCount} / 15`, `Answered: ${answeredCount} / 15`)}</div>` +
+                `<div class="pf-prog-txt" id="pf-prog-txt">${tr(`Risposte: ${answeredCount} / ${qTotal}`, `Answered: ${answeredCount} / ${qTotal}`)}</div>` +
                 '<div class="pf-foot-btns">' +
                   (prof.quizDone
                     ? `<button type="button" class="btn" id="pf-cancel-edit">${tr('Annulla', 'Cancel')}</button>`
@@ -1529,14 +1710,14 @@ export function openProfileSheet({
               `<div class="pf-arch-sec">${tr('Tipo secondario:', 'Secondary type:')} <b>${isEn() ? sec.playfulNameEn : sec.playfulName}</b> <em>(${isEn() ? sec.canonicalNameEn : sec.canonicalName} · ${res.secondary.similarity.toFixed(1)}%)</em></div>` +
             '</div>' +
             '<div class="pf-spider-card">' +
-              '<canvas id="pf-spider-cv" width="308" height="276"></canvas>' +
+              '<canvas id="pf-spider-cv" width="308" height="284"></canvas>' +
               `<div class="pf-spider-note">${tr(
                 'Punteggi più alti indicano tendenze più marcate su quell\'asse, senza implicare risposte eticamente "migliori" o "peggiori". Modello illustrativo a scopo didattico.',
                 'Higher scores represent stronger characteristics on each axis without implying ethically better or worse answers. Illustrative educational personality model.',
               )}</div>` +
             '</div>' +
             '<div class="pf-section">' +
-              `<h4>${tr('Le 7 Dimensioni (1.00 – 5.00)', 'The 7 Dimensions (1.00 – 5.00)')}</h4>` +
+              `<h4>${tr(`Le ${ETHICS_DIMENSIONS.length} Dimensioni (1.00 – 5.00)`, `The ${ETHICS_DIMENSIONS.length} Dimensions (1.00 – 5.00)`)}</h4>` +
               dimRows +
             '</div>' +
             '<div class="pf-section">' +
@@ -1544,7 +1725,7 @@ export function openProfileSheet({
               infHTML +
             '</div>' +
             '<div class="pf-edit-row">' +
-              `<button type="button" class="btn" id="pf-edit-quiz">${tr('Modifica le tue 15 risposte', 'Edit your 15 answers')}</button>` +
+              `<button type="button" class="btn" id="pf-edit-quiz">${tr(`Modifica le tue ${ETHICS_QUESTIONS.length} risposte`, `Edit your ${ETHICS_QUESTIONS.length} answers`)}</button>` +
             '</div>';
         } else {
           // LOOK & FUTURISTIC GADGETS WARDROBE TAB
@@ -1642,6 +1823,19 @@ export function openProfileSheet({
           });
         });
 
+        body.querySelectorAll('[data-haircolor]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const col = b.dataset.haircolor;
+            if (HAIR_COLOR_IDS.has(col)) {
+              st.profile.hairColor = col;
+              st.profile.hairChosen = true;
+              save();
+              syncEverywhere();
+              render();
+            }
+          });
+        });
+
         const scrollSheetTop = () => {
           body.scrollTop = 0;
           if (body.parentElement) body.parentElement.scrollTop = 0;
@@ -1704,7 +1898,7 @@ export function openProfileSheet({
 
           const answeredCount = draftAnswers.filter((v) => Number.isInteger(v) && v >= 1 && v <= 5).length;
           const progEl = body.querySelector('#pf-prog-txt');
-          if (progEl) progEl.textContent = tr(`Risposte: ${answeredCount} / 15`, `Answered: ${answeredCount} / 15`);
+          if (progEl) progEl.textContent = tr(`Risposte: ${answeredCount} / ${ETHICS_QUESTIONS.length}`, `Answered: ${answeredCount} / ${ETHICS_QUESTIONS.length}`);
           const subBtn = body.querySelector('#pf-submit-quiz');
           if (subBtn) subBtn.disabled = answeredCount < ETHICS_QUESTIONS.length;
 

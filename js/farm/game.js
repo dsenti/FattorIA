@@ -19,11 +19,14 @@ import {
   canUnlockAdditionalFields, evaluateHarvestTree, getHarvestTreeVariant, pickNextHarvestVariantIdx,
   defaultField, cropTitle, trackTitle, tierTitle, tierDesc, farmHelpHTML,
 } from './data.js';
-import { drawFarmsteadScene, fieldUVToNorm, tractorSeedPose } from './art.js';
+import {
+  drawFarmsteadScene, fieldUVToNorm, farmhouseDoorNorm, getComputerDeskNorm, tractorSeedPose, drawShopItemIcon,
+} from './art.js';
 import { drawFarmerAvatarCanvas } from '../profile.js';
 import {
   openWinterAnalytics, openBirdTrainer, openFungusLab, openSoilSampler,
   openConsultingModal, openHarvestModal,
+  getBirdDefenseSpec, classifyBirdSnapshot, syncBirdModelSummary, getBirdSamples,
 } from './minigames.js';
 
 const PLANT_SPOTS = 16; // 4 x 4 plant-by-plant grid per field
@@ -47,6 +50,61 @@ function urgencyClass(u) {
 
 function clampVal(v, a, b) {
   return Math.max(a, Math.min(b, v));
+}
+
+// Computes the closest point P0 along the 4 edges of a target field's perimeter rectangle
+// to the farmer's current (farmerNx, farmerNy), walking straight to P0 (travelWps) and then
+// running once around all 4 sides passing every corner in order and closing back at P0 (workWps)!
+export function computeFieldPerimeterRoute(fieldNormFn, fieldIdx, farmerNx, farmerNy, rect = null) {
+  const { uMin = 0.08, uMax = 0.92, vMin = 0.14, vMax = 0.88 } = rect || {};
+  const corners = [
+    fieldNormFn(fieldIdx, uMin, vMin),
+    fieldNormFn(fieldIdx, uMax, vMin),
+    fieldNormFn(fieldIdx, uMax, vMax),
+    fieldNormFn(fieldIdx, uMin, vMax),
+  ];
+
+  let bestSeg = 0;
+  let bestD2 = Infinity;
+  let p0 = { nx: corners[0].nx, ny: corners[0].ny };
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % 4];
+    const vx = b.nx - a.nx;
+    const vy = b.ny - a.ny;
+    const lenSq = vx * vx + vy * vy;
+    const t = lenSq > 1e-12
+      ? clampVal(((farmerNx - a.nx) * vx + (farmerNy - a.ny) * vy) / lenSq, 0, 1)
+      : 0;
+    const px = a.nx + t * vx;
+    const py = a.ny + t * vy;
+    const d2 = (farmerNx - px) ** 2 + (farmerNy - py) ** 2;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestSeg = i;
+      p0 = { nx: px, ny: py };
+    }
+  }
+
+  const travelWps = [{ nx: p0.nx, ny: p0.ny }];
+  const workWps = [];
+  const pushDistinct = (pt) => {
+    const prev = workWps.length > 0 ? workWps[workWps.length - 1] : p0;
+    if (Math.hypot(pt.nx - prev.nx, pt.ny - prev.ny) > 1e-5) {
+      workWps.push({ nx: pt.nx, ny: pt.ny });
+    }
+  };
+  for (let k = 1; k <= 4; k++) {
+    pushDistinct(corners[(bestSeg + k) % 4]);
+  }
+  pushDistinct(p0);
+  // Guarantee final waypoint is exact P0
+  if (workWps.length > 0) {
+    workWps[workWps.length - 1] = { nx: p0.nx, ny: p0.ny };
+  } else {
+    workWps.push({ nx: p0.nx, ny: p0.ny });
+  }
+  return { p0, corners, bestSeg, travelWps, workWps };
 }
 
 // Log-hyperbolic diminishing-loss curve: first few percent drop fast, then slow down smoothly,
@@ -89,43 +147,44 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
       }
     }
 
-    // 2. Birds
+    // 2. Birds (Unified 6-tier Bird Deterrent & AI System)
     const liveBirds = Array.isArray(rt.birds) ? rt.birds.filter((b) => b.state !== 'flee') : [];
     const birdScore = (loss.birds || 0) + liveBirds.length * 0.44 + (rt.killedByBirds || 0) * 0.35;
-    if (birdScore >= 0.14 && ((up.birdDefense || 0) < 4 || (up.camera || 0) < 2)) {
-      const uncoveredBird = liveBirds.some((b) => !bestDefenseForBird(up.birdDefense || 0, b.type))
-        || crop.birds.some((sp) => !bestDefenseForBird(up.birdDefense || 0, sp));
-      if ((up.birdDefense || 0) === 0) {
+    const bLv = up.birdDefense || 0;
+    if (birdScore >= 0.14 && bLv < 5) {
+      const uncoveredBird = liveBirds.some((b) => !bestDefenseForBird(bLv, b.type))
+        || crop.birds.some((sp) => !bestDefenseForBird(bLv, sp));
+      if (bLv === 0) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'birdDefense',
           cause: 'birds',
           score: birdScore,
           text: tr(
-            `Gli uccelli ti stanno costando più raccolto sul Campo ${fn}: compra lo Spaventapasseri nel Negozio!`,
-            `Birds are costing you the most harvest on Field ${fn} — buy a Scarecrow in the Shop!`,
+            `Gli uccelli ti stanno costando più raccolto sul Campo ${fn}: compra lo Spaventapasseri digitale nel Negozio!`,
+            `Birds are costing you the most harvest on Field ${fn} — buy the Digital Scarecrow in the Shop!`,
           ),
         });
-      } else if (uncoveredBird && (up.birdDefense || 0) < 4) {
+      } else if (bLv === 1 || uncoveredBird) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'birdDefense',
           cause: 'birds',
           score: birdScore,
           text: tr(
-            `Gli uccelli sul Campo ${fn} superano la tua difesa: potenzia Difesa uccelli (Suono/Laser/Drone)!`,
-            `Birds on Field ${fn} bypass your current gear — upgrade Bird Defense (Sound/Laser/Drone)!`,
+            `Automatizza o potenzia il Sistema Anti-Uccelli & IA sul Campo ${fn} per reazioni più rapide!`,
+            `Upgrade the Bird Deterrent & AI System on Field ${fn} for faster AI reaction & stronger gear!`,
           ),
         });
-      } else if ((up.camera || 0) < 2 || !f.birdModel?.trained) {
+      } else if ((f.birdModel?.accuracy || 0) < 0.72) {
         candidates.push({
           fieldIdx: idx,
-          trackId: 'camera',
+          trackId: 'birdDefense',
           cause: 'birds',
           score: birdScore,
           text: tr(
-            `Scacciare uccelli a mano ti costa tempo sul Campo ${fn}: potenzia Fotocamera & Rilevatore IA!`,
-            `Manual bird chasing is costing Field ${fn} — upgrade Bird Camera & AI Detector!`,
+            `Clicca gli uccelli "?" o i falsi allarmi sul Campo ${fn} per completare il Training Set IA al computer!`,
+            `Click "?" unrecognized birds or false alarms on Field ${fn} to add snapshots to your Bird AI Training Set!`,
           ),
         });
       }
@@ -238,6 +297,16 @@ export class FarmGame {
     this.emailCooldown = 12;
     this.usedEmails = new Set();
 
+    this.haulSteps = [];
+    this.haulPickupWait = 0;
+    this.haulElapsed = 0;
+    this.houseEmailQueue = [];
+    this.houseEmailShown = false;
+    this.emergeTimer = 0;
+    this.emergeDuration = 1.3;
+    this.emergeStartNy = 0.28;
+    this.emergeEndNy = 0.43;
+
     this.hitBoxes = [];
     this.raf = 0;
     this.lastTs = 0;
@@ -275,6 +344,24 @@ export class FarmGame {
   fieldNorm(fieldIdx, u, v) {
     const { W, H } = this.canvasSize();
     return fieldUVToNorm(W, H, fieldIdx, u, v);
+  }
+
+  doorNorm() {
+    const { W, H } = this.canvasSize();
+    return farmhouseDoorNorm(W, H);
+  }
+
+  deskNorm() {
+    const { W, H } = this.canvasSize();
+    return getComputerDeskNorm(W, H);
+  }
+
+  computeFarmerPerspScale(ny) {
+    const door = this.doorNorm();
+    const nearNy = Math.min(0.62, door.ny + 0.26);
+    if (ny >= nearNy) return 1.0;
+    const t = clampVal((ny - door.ny) / Math.max(0.05, nearNy - door.ny), 0, 1);
+    return 0.40 + 0.60 * t;
   }
 
   show() {
@@ -340,6 +427,12 @@ export class FarmGame {
     this.usedEmails.clear();
     this.emailCooldown = 12;
     this.pendingEmail = null;
+    this.haulSteps = [];
+    this.haulPickupWait = 0;
+    this.haulElapsed = 0;
+    this.houseEmailQueue = [];
+    this.houseEmailShown = false;
+    this.emergeTimer = 0;
     this.sceneTime = 0;
     this._statusSig = '';
     this._infoSig = '';
@@ -365,8 +458,14 @@ export class FarmGame {
       const popupOpen = this.isPopupOpen();
       const scale = this.getTimeScale();
       this.sceneTime += dt * (popupOpen ? 0.5 : 1.0);
-      if (this.phase === 'growing' && !this.seasonEnded) {
-        this.stepGrowing(dt * scale);
+      if (this.phase === 'growing') {
+        if (!this.seasonEnded) {
+          this.stepGrowing(dt * scale);
+        } else {
+          this.stepGlobalFarmer(dt * (popupOpen ? 0.5 : (this.turbo ? 1.85 : 1.0)));
+        }
+      } else if (this.phase === 'hauling' || this.phase === 'house_emails' || this.phase === 'emerging') {
+        this.stepEndSeason(dt * (popupOpen ? 0 : (this.turbo ? 1.85 : 1.0)));
       }
       if (!popupOpen) {
         if (this.pendingNextYear) {
@@ -389,14 +488,18 @@ export class FarmGame {
   viewSnapshot() {
     return {
       phase: this.phase,
-      progress: this.phase === 'growing' ? Math.min(1, this.seasonElapsed / Math.max(1, this.seasonTotal)) : 0,
+      progress: this.phase === 'prep'
+        ? 0
+        : this.phase === 'growing'
+          ? Math.min(1, this.seasonElapsed / Math.max(1, this.seasonTotal))
+          : 1,
       totalHarvests: this.farm.totalHarvests || 0,
       fields: this.farm.fields,
       runtime: this.runtime,
       farmer: this.farmer,
       profile: this.app.getState()?.profile || null,
       selectedField: this.selectedField,
-      pendingEmail: this.phase === 'growing' && !this.seasonEnded ? this.pendingEmail : null,
+      pendingEmail: (this.phase === 'house_emails' || this.phase === 'emerging') ? this.pendingEmail : null,
     };
   }
 
@@ -427,6 +530,7 @@ export class FarmGame {
 
   // ------------------------------------------------------------------ Growing Season Initialization
   makeFieldRuntime(f, idx) {
+    syncBirdModelSummary(f);
     const autoSeed = f.upgrades.seeder >= 2;
     const crop = CROP_BY_ID[f.cropId] || CROP_BY_ID.wheat;
     return {
@@ -447,7 +551,12 @@ export class FarmGame {
       autumnReady: false,
       harvestingNow: false,
       harvested: false,
+      fieldCrates: 0,
       birds: [],
+      visitors: [],
+      visitorSeq: 1,
+      nextVisitorIn: 10.5 + idx * 2.5,
+      turretCooldown: 0,
       birdUrgency: 0,
       nextBirdIn: 7.5 + idx * 2.5,
       birdSeq: 1,
@@ -462,6 +571,8 @@ export class FarmGame {
       dryAlert: false,
       dryPending: false,
       dryUrgency: 0,
+      dryAge: 0,
+      dryDmg: 0,
       drySpotScale: 1,
       autoDry: null,
       dryWavesDone: 0,
@@ -469,6 +580,8 @@ export class FarmGame {
       nutAlert: false,
       nutPending: false,
       nutUrgency: 0,
+      nutAge: 0,
+      nutDmg: 0,
       nutSpotScale: 1,
       autoNut: null,
       nutWavesDone: 0,
@@ -508,6 +621,12 @@ export class FarmGame {
     this.seasonTotal = Math.max(42, Math.round(seasonDurationSec(this.farm, this.winterSpeedBonus)));
     this.emailCooldown = 12;
     this.pendingEmail = null;
+    this.haulSteps = [];
+    this.haulPickupWait = 0;
+    this.haulElapsed = 0;
+    this.houseEmailQueue = [];
+    this.houseEmailShown = false;
+    this.emergeTimer = 0;
     this.dismissedTips.clear();
 
     const p0 = this.fieldNorm(0, 0.16, 0.82);
@@ -516,11 +635,17 @@ export class FarmGame {
       nx: p0.nx,
       ny: p0.ny,
       dir: 1,
+      facing: 1,
       moving: false,
       waypoints: [],
       job: null,
       sowQueue: [],
       busyFlash: 0,
+      busyPulse: 0,
+      carriedCrates: 0,
+      crateColors: [],
+      perspScale: 1,
+      inHouse: false,
       tip: null,
       tipCooldown: 7.0,
     };
@@ -582,7 +707,7 @@ export class FarmGame {
     }
 
     const prof = this.app.getState()?.profile;
-    const sig = `${tip.fieldIdx}|${tip.trackId}|${tip.text}|${prof?.quizDone}|${prof?.hair}|${prof?.hat}|${prof?.outfit}|${prof?.gadget}|${isEn()}`;
+    const sig = `${tip.fieldIdx}|${tip.trackId}|${tip.text}|${prof?.quizDone}|${prof?.hair}|${prof?.hairColor}|${prof?.hat}|${prof?.outfit}|${prof?.gadget}|${isEn()}`;
     bar.hidden = false;
     if (this._tipSig === sig) return;
     this._tipSig = sig;
@@ -616,24 +741,78 @@ export class FarmGame {
       case 'fert': return tr(`Concima ${fn}`, `Fertilizing ${fn}`);
       case 'spray': return tr(`Spruzza ${fn}`, `Spraying ${fn}`);
       case 'snap': return tr(`Foto ${fn}`, `Photo ${fn}`);
+      case 'computer': return tr('Al PC…', 'To PC…');
       case 'chase':
       default: return tr(`Caccia uccelli ${fn}`, `Chasing bird ${fn}`);
     }
   }
 
+  isFarmerBusy(excludeComputer = false) {
+    if (!this.farmer || !this.farmer.job) return false;
+    if (excludeComputer && this.farmer.job.type === 'computer') return false;
+    return true;
+  }
+
   flashFarmerBusy(customMsg = null) {
     if (!this.farmer) return;
-    this.farmer.busyFlash = 1.3;
+    const alreadyShowing = (this.farmer.busyFlash || 0) > 0;
+    this.farmer.busyPulse = alreadyShowing ? 1.0 : 0.65;
+    this.farmer.busyFlash = 1.8;
     const curJob = this.farmer.job;
     const doing = curJob ? this.farmerTaskLabel(curJob.type, curJob.fieldIdx) : '';
     const msg = customMsg || tr(
       `Contadino occupato (${doing})! Automatizza nel Negozio per fare più cose insieme!`,
       `Farmer is busy (${doing})! Buy AI automation in the Shop to multitask!`,
     );
-    this.app.toast(msg, 2200);
     const rt = this.runtime?.[this.selectedField];
     if (rt && !rt.harvested && !rt.ruined) rt.diag = msg;
     this.renderDock();
+  }
+
+  // Sends the farmer running to the Central Crossroads Computer Desk before opening an on-field minigame!
+  // If already at the desk (dist < 0.03), opens the minigame immediately.
+  runFarmerToComputerThen(fieldIdx, statusText, openFn) {
+    if (!this.farmer) {
+      openFn();
+      return true;
+    }
+    if (this.isFarmerBusy(true)) {
+      this.flashFarmerBusy();
+      return false;
+    }
+    const desk = this.deskNorm();
+    const dist = Math.hypot(desk.nx - this.farmer.nx, desk.ny - this.farmer.ny);
+    if (dist < 0.03 && !this.farmer.job) {
+      this.farmer.nx = desk.nx;
+      this.farmer.ny = desk.ny;
+      this.farmer.moving = false;
+      openFn();
+      return true;
+    }
+    const rt = this.runtime?.[fieldIdx];
+    if (rt && !rt.harvested && !rt.ruined) {
+      rt.diag = tr('Il contadino corre al PC centrale per analizzare il campo…', 'Farmer running to the central computer desk…');
+    }
+    this.farmer.waypoints = [{ nx: desk.nx, ny: desk.ny }];
+    this.farmer.moving = true;
+    this.farmer.job = {
+      type: 'computer',
+      fieldIdx,
+      arrived: false,
+      travelSpeed: 0.54,
+      workTotal: 0.04,
+      workLeft: 0.04,
+      workWps: [],
+      workSpeed: 0.54,
+      endPos: { nx: desk.nx, ny: desk.ny },
+      faceTargetNx: null,
+      statusText: statusText || tr('PC…', 'PC…'),
+      onComplete: () => {
+        if (this.active) openFn();
+      },
+    };
+    this.renderDock();
+    return true;
   }
 
   buildFarmerRoute(toFieldIdx, u, v, extraUVs = []) {
@@ -650,16 +829,34 @@ export class FarmGame {
     return wps;
   }
 
-  assignFarmerJob({ type, fieldIdx, u, v, workSec, extraUVs = [], faceTargetNx = null, statusText = '', onComplete = null }) {
+  assignFarmerJob({ type, fieldIdx, u = 0.5, v = 0.5, workSec, extraUVs = [], faceTargetNx = null, birdId = null, statusText = '', onComplete = null }) {
     if (!this.farmer) return false;
-    const route = this.buildFarmerRoute(fieldIdx, u, v, extraUVs);
-    const travelWps = extraUVs.length > 0 ? route.slice(0, route.length - extraUVs.length) : route;
-    const workWps = extraUVs.length > 0 ? route.slice(route.length - extraUVs.length) : [];
+    let travelWps;
+    let workWps;
+    let p0 = null;
+    if (type === 'water' || type === 'spray' || type === 'fert') {
+      const perim = computeFieldPerimeterRoute(
+        (fi, u0, v0) => this.fieldNorm(fi, u0, v0),
+        fieldIdx,
+        this.farmer.nx,
+        this.farmer.ny,
+      );
+      travelWps = perim.travelWps;
+      workWps = perim.workWps;
+      p0 = perim.p0;
+    } else {
+      const route = this.buildFarmerRoute(fieldIdx, u, v, extraUVs);
+      travelWps = extraUVs.length > 0 ? route.slice(0, route.length - extraUVs.length) : route;
+      workWps = extraUVs.length > 0 ? route.slice(route.length - extraUVs.length) : [];
+    }
     this.farmer.waypoints = travelWps;
     this.farmer.moving = true;
     this.farmer.job = {
       type,
       fieldIdx,
+      birdId,
+      p0,
+      endPos: p0 ? { nx: p0.nx, ny: p0.ny } : null,
       arrived: false,
       workTotal: workSec,
       workLeft: workSec,
@@ -713,6 +910,7 @@ export class FarmGame {
     const fm = this.farmer;
     if (!fm) return;
     if (fm.busyFlash > 0) fm.busyFlash = Math.max(0, fm.busyFlash - dt);
+    if ((fm.busyPulse || 0) > 0) fm.busyPulse = Math.max(0, fm.busyPulse - dt * 2.0);
 
     // Step bottom-of-screen loss-driven farmer hint bar!
     if (!this.tipsEnabled()) {
@@ -726,7 +924,7 @@ export class FarmGame {
         fm.tip = null;
         this.renderTipBar();
       }
-    } else {
+    } else if (!this.seasonEnded) {
       fm.tipCooldown = (fm.tipCooldown ?? 14) - dt;
       if (fm.tipCooldown <= 0) {
         this.maybeTriggerFarmerTip();
@@ -734,7 +932,7 @@ export class FarmGame {
       }
     }
 
-    if (!fm.job && fm.sowQueue.length > 0) {
+    if (!fm.job && fm.sowQueue.length > 0 && !this.seasonEnded) {
       this.startNextQueuedSow();
     }
     if (!fm.job) {
@@ -742,17 +940,21 @@ export class FarmGame {
       return;
     }
 
-    // Phase 1: Sprinting to the target spot / field corner BEFORE workSec starts!
+    // Phase 1: Sprinting to the target spot / closest perimeter point P0 / central PC desk BEFORE workSec starts!
     if (!fm.job.arrived) {
+      const travelSpd = fm.job.travelSpeed || FARMER_SPEED;
       if (fm.waypoints.length > 0) {
         const wp = fm.waypoints[0];
         const dx = wp.nx - fm.nx, dy = wp.ny - fm.ny;
         const dist = Math.hypot(dx, dy);
         if (dist > 0.008) {
-          const step = Math.min(dist, dt * FARMER_SPEED);
+          const step = Math.min(dist, dt * travelSpd);
           fm.nx += (dx / dist) * step;
           fm.ny += (dy / dist) * step;
-          if (Math.abs(dx) > 0.002) fm.dir = dx >= 0 ? 1 : -1;
+          if (Math.abs(dx) > 0.002) {
+            fm.dir = dx >= 0 ? 1 : -1;
+            fm.facing = fm.dir;
+          }
           fm.moving = true;
         } else {
           fm.nx = wp.nx;
@@ -765,7 +967,7 @@ export class FarmGame {
       fm.job.arrived = true;
       fm.fieldIdx = fm.job.fieldIdx;
       if (fm.job.workWps && fm.job.workWps.length > 0) {
-        // Pace the field-walk speed across all rows so the farmer walks continuously for the entire workTotal buff!
+        // Pace the perimeter walk speed so the farmer loops around all 4 sides and closes back at P0 over workTotal!
         let pathLen = 0;
         let px0 = fm.nx, py0 = fm.ny;
         for (const w of fm.job.workWps) {
@@ -780,11 +982,12 @@ export class FarmGame {
         fm.moving = false;
         if (typeof fm.job.faceTargetNx === 'number') {
           fm.dir = fm.job.faceTargetNx >= fm.nx ? 1 : -1;
+          fm.facing = fm.dir;
         }
       }
     }
 
-    // Phase 2: Performing the task! If workWps were loaded (water / spray / fert), walk across the field WHILE workLeft ticks down!
+    // Phase 2: Performing the task! If workWps were loaded (water / spray / fert), run around the perimeter rectangle WHILE workLeft ticks down!
     if (fm.waypoints.length > 0) {
       const spd = fm.job.workSpeed || FARMER_SPEED;
       let remMove = dt * spd;
@@ -795,7 +998,10 @@ export class FarmGame {
         if (dist > remMove) {
           fm.nx += (dx / dist) * remMove;
           fm.ny += (dy / dist) * remMove;
-          if (Math.abs(dx) > 0.001) fm.dir = dx >= 0 ? 1 : -1;
+          if (Math.abs(dx) > 0.001) {
+            fm.dir = dx >= 0 ? 1 : -1;
+            fm.facing = fm.dir;
+          }
           remMove = 0;
           fm.moving = true;
         } else {
@@ -806,10 +1012,11 @@ export class FarmGame {
         }
       }
       if (fm.waypoints.length === 0) fm.moving = false;
-    } else {
+    } else if (fm.job.type !== 'chase') {
       fm.moving = false;
       if (typeof fm.job.faceTargetNx === 'number') {
         fm.dir = fm.job.faceTargetNx >= fm.nx ? 1 : -1;
+        fm.facing = fm.dir;
       }
     }
 
@@ -817,11 +1024,15 @@ export class FarmGame {
 
     if (fm.job.workLeft <= 0) {
       const doneJob = fm.job;
+      if (doneJob.endPos) {
+        fm.nx = doneJob.endPos.nx;
+        fm.ny = doneJob.endPos.ny;
+      }
       fm.job = null;
       fm.waypoints = [];
       fm.moving = false;
       doneJob.onComplete?.();
-      if (!fm.job && fm.sowQueue.length > 0) {
+      if (!fm.job && fm.sowQueue.length > 0 && !this.seasonEnded) {
         this.startNextQueuedSow();
       }
     }
@@ -913,25 +1124,6 @@ export class FarmGame {
 
     this.stepGlobalFarmer(dt);
 
-    // Neighbor Consulting Email director
-    if (this.pendingEmail) {
-      this.pendingEmail.ttl -= dt;
-      if (this.pendingEmail.ttl <= 0) {
-        this.pendingEmail = null;
-        this.emailCooldown = 16;
-      }
-    } else {
-      this.emailCooldown -= dt;
-      if (this.emailCooldown <= 0) {
-        const pool = CONSULTING_EMAILS.filter((e) => !this.usedEmails.has(e.id));
-        const src = pool.length ? pool : CONSULTING_EMAILS;
-        if (!pool.length) this.usedEmails.clear();
-        const pick = src[Math.floor(Math.random() * src.length)];
-        this.usedEmails.add(pick.id);
-        this.pendingEmail = { email: pick, ttl: 26 };
-      }
-    }
-
     // Step each owned field simultaneously!
     this.farm.fields.forEach((f, idx) => {
       const rt = this.runtime?.[idx];
@@ -993,7 +1185,10 @@ export class FarmGame {
         rt.lossByCause.seeding += sLoss;
       }
 
-      // ---- 1. Birds: visibly fly onto the field -> get treated ('deterred') if automated, or land & peck -> flee!
+      // ---- 1. Birds: Lv 4-5 intercept mid-air BEFORE landing; Lv 2-3 scan after landing (1.70s slow vs 0.38s fast); unrecognized show '?'!
+      rt.turretCooldown = Math.max(0, (rt.turretCooldown || 0) - dt);
+      const bSpec = getBirdDefenseSpec(up.birdDefense || 0);
+
       for (const b of rt.birds) {
         b.age += dt;
         if (b.state === 'fly') {
@@ -1003,57 +1198,125 @@ export class FarmGame {
             b.u = b.startU + (b.destU - b.startU) * ease;
             b.v = b.startV + (b.destV - b.startV) * ease;
           }
-          // Once the bird has visibly flown over the field (~1.05s), fire any sky-capable automated defense!
-          if (!b.skyChecked && b.age >= 1.05) {
+          // Pre-Landing Sky Radar (Lv 4) & Foundation Guardian Drone (Lv 5) intercept birds MID-AIR before touchdown (0% crop loss)!
+          if (bSpec.preLand && !b.skyChecked && b.age >= (0.68 + bSpec.reactionSec) && (rt.turretCooldown || 0) <= 0) {
             b.skyChecked = true;
-            this.tryAutoBirdDefense(f, rt, b, 'sky');
+            this.tryAutoBirdDefense(f, rt, b);
           }
           if (b.state === 'fly' && b.age >= 1.48) {
             b.state = 'peck';
             b.peckAge = 0;
-            b.peckTimer = 6.2;
+            b.untreatedAge = 0;
+            b.peckTimer = 6.4;
             b.killsDone = 0;
           }
         } else if (b.state === 'peck' && !rt.harvestReady) {
           b.peckAge = (b.peckAge || 0) + dt;
-          // Let earth-only AI models visibly observe the landed bird pecking for ~0.75s before firing!
-          const autoEarthReady = up.birdDefense >= 1 && (up.birdDefense >= 4 || (up.camera >= 2 && f.birdModel?.trained && f.birdModel?.hasEarth));
-          if (!b.earthChecked && b.peckAge >= 0.75) {
+          // At Lv 2 (reactionSec=1.70s), bird lands & nibbles briefly while scanned; at Lv 3 (0.38s), blasted right on touchdown!
+          const fastTouchdownShield = bSpec.hasAI && bSpec.reactionSec <= 0.5 && !b.earthChecked && (rt.turretCooldown || 0) <= 0;
+          if (bSpec.hasAI && !b.earthChecked && b.peckAge >= bSpec.reactionSec && (rt.turretCooldown || 0) <= 0) {
             b.earthChecked = true;
-            this.tryAutoBirdDefense(f, rt, b, 'earth');
+            this.tryAutoBirdDefense(f, rt, b);
           }
           if (b.state === 'peck') {
-            if (!autoEarthReady || b.earthChecked) {
-              const bLoss = dt * (b.beingShooed ? 0.085 : 0.040);
-              rt.stress += bLoss;
-              rt.lossByCause.birds += bLoss;
-            }
-            if (typeof b.targetSpot !== 'number' || !rt.planted[b.targetSpot] || rt.spotState[b.targetSpot] === 'dead') {
-              const live = this.findLiveSpots(rt);
-              b.targetSpot = live.length ? live[Math.floor(Math.random() * live.length)] : null;
-            }
-            if (typeof b.targetSpot === 'number') {
-              const sc = spotCoords(b.targetSpot);
-              b.u += (sc.u - b.u) * Math.min(1, dt * 3.0);
-              b.v += (sc.v - b.v) * Math.min(1, dt * 3.0);
+            const activeChase = Boolean(
+              b.beingShooed &&
+              this.farmer?.job?.type === 'chase' &&
+              this.farmer.job.arrived &&
+              this.farmer.job.fieldIdx === idx &&
+              (!this.farmer.job.birdId || this.farmer.job.birdId === b.id),
+            );
+
+            if (activeChase) {
+              // Evading bird darts/hops around the field every ~0.45s while the farmer chases close behind waving hands!
+              const cLoss = dt * 0.055;
+              rt.stress += cLoss;
+              rt.lossByCause.birds += cLoss;
+
+              b.evadeTimer = (b.evadeTimer ?? 0) - dt;
+              if (b.evadeTimer <= 0 || typeof b.evadeU !== 'number') {
+                b.evadeTimer = 0.43 + Math.random() * 0.08;
+                let candU = b.u;
+                let candV = b.v;
+                for (let tries = 0; tries < 5; tries++) {
+                  const ang = Math.random() * Math.PI * 2;
+                  candU = clampVal(b.u + (0.22 + Math.random() * 0.14) * Math.cos(ang), 0.16, 0.84);
+                  candV = clampVal(b.v + (0.16 + Math.random() * 0.12) * Math.sin(ang), 0.22, 0.80);
+                  if (Math.hypot(candU - b.u, candV - b.v) >= 0.15) break;
+                }
+                if (Math.hypot(candU - b.u, candV - b.v) < 0.12) {
+                  candU = b.u < 0.5 ? 0.70 : 0.30;
+                  candV = b.v < 0.5 ? 0.66 : 0.34;
+                }
+                b.evadeU = candU;
+                b.evadeV = candV;
+              }
+
+              const du = b.evadeU - b.u;
+              const dv = b.evadeV - b.v;
+              const d = Math.hypot(du, dv);
+              if (d > 0.003) {
+                const stepB = Math.min(d, dt * 0.56);
+                b.u += (du / d) * stepB;
+                b.v += (dv / d) * stepB;
+                if (Math.abs(du) > 0.002) b.facing = du >= 0 ? 1 : -1;
+              }
+
+              const fm = this.farmer;
+              const birdNorm = this.fieldNorm(idx, b.u, b.v);
+              const toDx = birdNorm.nx - fm.nx;
+              const toDy = birdNorm.ny - fm.ny;
+              const toDist = Math.hypot(toDx, toDy);
+              const closeRange = 0.026;
+              if (toDist > closeRange) {
+                const stepF = Math.min(toDist - closeRange, dt * (FARMER_SPEED * 0.96));
+                fm.nx += (toDx / toDist) * stepF;
+                fm.ny += (toDy / toDist) * stepF;
+                fm.moving = stepF > 0.0003;
+              } else {
+                fm.moving = false;
+              }
+              if (Math.abs(toDx) > 0.001) {
+                fm.dir = toDx >= 0 ? 1 : -1;
+                fm.facing = fm.dir;
+              }
+              fm.job.faceTargetNx = birdNorm.nx;
+            } else {
               if (!b.beingShooed) {
-                b.peckTimer = (b.peckTimer ?? 6.2) - dt;
+                b.untreatedAge = (b.untreatedAge || 0) + dt;
+              }
+              const birdAccel = b.beingShooed ? 1 : (1 + Math.min(1.5, (b.untreatedAge || 0) * 0.065));
+              if (!fastTouchdownShield) {
+                const bLoss = dt * (b.beingShooed ? 0.055 : 0.035 * birdAccel);
+                rt.stress += bLoss;
+                rt.lossByCause.birds += bLoss;
+              }
+              if (typeof b.targetSpot !== 'number' || !rt.planted[b.targetSpot] || rt.spotState[b.targetSpot] === 'dead') {
+                const live = this.findLiveSpots(rt);
+                b.targetSpot = live.length ? live[Math.floor(Math.random() * live.length)] : null;
+              }
+              if (typeof b.targetSpot === 'number' && !b.beingShooed) {
+                const sc = spotCoords(b.targetSpot);
+                const sdx = sc.u - b.u;
+                b.u += sdx * Math.min(1, dt * 3.0);
+                b.v += (sc.v - b.v) * Math.min(1, dt * 3.0);
+                b.peckTimer = (b.peckTimer ?? 6.4) - dt * birdAccel;
                 if (b.peckTimer <= 0) {
                   const killed = this.killPlantSpot(rt, b.targetSpot, 'bird-kill');
                   b.killsDone = (b.killsDone || 0) + 1;
                   if (killed) {
-                    rt.diag = tr(
-                      'Un uccello ha beccato una pianta (-1)! Toccalo o compra Difese anti-uccelli!',
-                      'A bird killed a plant (-1)! Tap it or buy Bird Defenses in the Shop!',
-                    );
+                    rt.diag = b.aiMissed
+                      ? tr('Uccello "?" non riconosciuto ha beccato una pianta! Cliccalo per aggiungerlo al Training Set!', 'Unrecognized "?" bird killed a plant! Click it to add its snapshot to your Training Set!')
+                      : tr('Un uccello ha beccato una pianta (-1)! Toccalo o potenzia il Sistema Anti-Uccelli!', 'A bird killed a plant (-1)! Tap it or upgrade Bird Deterrent in the Shop!');
                   }
                   if (b.killsDone >= 2) {
+                    b.leaving = true;
                     b.state = 'flee';
                     b.fleeVx = b.u < 0.5 ? -0.30 : 0.30;
                   } else {
                     const remaining = this.findLiveSpots(rt);
                     b.targetSpot = remaining.length ? remaining[Math.floor(Math.random() * remaining.length)] : null;
-                    b.peckTimer = 6.5 + rt.killedByBirds * 2.0;
+                    b.peckTimer = Math.max(4.5, 6.5 + rt.killedByBirds * 1.5 - Math.min(2.2, (b.untreatedAge || 0) * 0.12));
                   }
                   this.renderDock();
                 }
@@ -1061,7 +1324,6 @@ export class FarmGame {
             }
           }
         } else if (b.state === 'deterred') {
-          // Visible deterrent treatment reaction (~0.95s: startled flutter + beam/sound/scarecrow/drone FX) before fleeing!
           b.deterTtl = (b.deterTtl ?? 0.95) - dt;
           b.v -= dt * 0.07;
           if (rt.activeFx) {
@@ -1069,6 +1331,7 @@ export class FarmGame {
             rt.activeFx.targetV = b.v;
           }
           if (b.deterTtl <= 0) {
+            b.leaving = true;
             b.state = 'flee';
           }
         } else if (b.state === 'flee') {
@@ -1078,12 +1341,44 @@ export class FarmGame {
       }
       rt.birds = rt.birds.filter((b) => !(b.state === 'flee' && (b.v < -0.22 || b.u < -0.25 || b.u > 1.25)) && b.age < 24);
 
-      const liveBirds = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck');
-      rt.birdUrgency = liveBirds.length > 0
-        ? Math.min(1, Math.max(0.22, (rt.birdUrgency || 0.22) + dt * 0.055 * liveBirds.length))
-        : 0;
+      // ---- 1B. Harmless Farm Visitors (Leaves, Pollinating Bee, Hedgehog) -> trigger FALSE ALARM if no negative example!
+      if (!Array.isArray(rt.visitors)) rt.visitors = [];
+      for (const v of rt.visitors) {
+        v.age = (v.age || 0) + dt;
+        v.ttl -= dt;
+        const spdMul = v.falseAlarm ? 0.18 : 1.0;
+        v.u += v.vx * dt * spdMul;
+        if (!v.checked && bSpec.hasAI && !bSpec.foundation && v.u >= 0.26 && v.u <= 0.74 && (rt.turretCooldown || 0) <= 0) {
+          v.checked = true;
+          const cls = classifyBirdSnapshot(v.snap, getBirdSamples(f));
+          if (cls.pred === 'bird') {
+            v.falseAlarm = true;
+            v.ttl = Math.max(v.ttl, 6.8);
+            rt.turretCooldown = 5.5;
+            const faTool = up.birdDefense >= 4 ? 'sky_interceptor' : up.birdDefense >= 3 ? 'laser' : 'sound';
+            rt.activeFx = { type: faTool, ttl: 1.15, maxTtl: 1.15, targetU: v.u, targetV: v.v, falseAlarm: true };
+            if (this.coins > 0) this.spendCoins(1);
+            rt.stress += 0.03;
+            rt.lossByCause.birds += 0.03;
+            rt.diag = tr(
+              'FALSO ALLARME! La difesa ha sparato a un visitatore innocuo (-1 moneta, ricarica 5s): clicca "FALSO ALLARME!" per aggiungere −NON UCCELLO!',
+              'FALSE ALARM! Deterrent fired at a harmless visitor (-1 coin, 5s cooldown) — click "FALSE ALARM!" to add a −NOT A BIRD negative example!',
+            );
+            this.renderDock();
+          }
+        }
+      }
+      rt.visitors = rt.visitors.filter((v) => v.ttl > 0 && v.u > -0.15 && v.u < 1.15);
 
-      // ---- 2. Field-Wide Fungus Warning (visibly commences -> either automated rover sprays & dissolves it, or awaits player!)
+      const liveBirds = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck');
+      if (liveBirds.length > 0) {
+        const maxBirdAge = Math.max(...liveBirds.map((b) => b.untreatedAge || 0));
+        rt.birdUrgency = clampVal(0.18 + maxBirdAge * 0.048 + (liveBirds.length - 1) * 0.18, 0.18, 1.0);
+      } else {
+        rt.birdUrgency = 0;
+      }
+
+      // ---- 2. Field-Wide Fungus Warning (accelerating spread & damage the longer it stays untreated!)
       if (rt.fungus) {
         if (rt.fungus.autoStage === 'onset') {
           rt.fungus.autoTimer -= dt;
@@ -1113,14 +1408,19 @@ export class FarmGame {
           }
         } else {
           rt.fungus.spotScale = 1;
-          rt.fungus.severity = Math.min(1, rt.fungus.severity + dt * 0.024);
           if (!rt.harvestReady && !rt.fungusPending) {
-            const fLoss = dt * 0.044;
+            rt.fungus.age = (rt.fungus.age || 0) + dt;
+            const fungAccel = 1 + Math.min(2.2, rt.fungus.age * 0.085);
+            rt.fungus.spread = Math.min(1, (rt.fungus.spread ?? 0.25) + dt * 0.028 * fungAccel);
+            const fLoss = dt * 0.036 * fungAccel;
             rt.stress += fLoss;
+            rt.fungus.dmg = (rt.fungus.dmg || 0) + fLoss;
             rt.lossByCause.fungus += fLoss;
-            rt.fungus.killTimer = (rt.fungus.killTimer ?? 9.5) - dt;
+            rt.fungus.severity = clampVal(0.16 + rt.fungus.age * 0.042 + rt.fungus.dmg * 0.28, 0.16, 1.0);
+            const killAccel = 1 + Math.min(1.6, rt.fungus.age * 0.065);
+            rt.fungus.killTimer = (rt.fungus.killTimer ?? 9.8) - dt * killAccel;
             if (rt.fungus.killTimer <= 0) {
-              rt.fungus.killTimer = 10.5;
+              rt.fungus.killTimer = Math.max(5.2, 10.2 - Math.min(4.5, rt.fungus.age * 0.18));
               const live = this.findLiveSpots(rt);
               if (live.length > 0) {
                 const pick = live[Math.floor(Math.random() * live.length)];
@@ -1137,7 +1437,7 @@ export class FarmGame {
         }
       }
 
-      // ---- 3. Field-Wide Dryness & Nutrient Warnings (visibly commence -> visibly shut down by sprinklers / rover!)
+      // ---- 3. Field-Wide Dryness & Nutrient Warnings (accelerating untreated stress & escalating ! -> red ! -> red !!)
       if (rt.dryAlert) {
         if (rt.autoDry) {
           rt.autoDry.timer -= dt;
@@ -1156,6 +1456,8 @@ export class FarmGame {
               rt.autoDry = null;
               rt.dryAlert = false;
               rt.dryUrgency = 0;
+              rt.dryAge = 0;
+              rt.dryDmg = 0;
               rt.drySpotScale = 1;
               if (crop.soilComplexity === 1) rt.stressorCooldown = 3.0;
               this.renderDock();
@@ -1163,15 +1465,20 @@ export class FarmGame {
           }
         } else {
           rt.drySpotScale = 1;
-          rt.dryUrgency = Math.min(1, Math.max(0.22, (rt.dryUrgency || 0.22) + dt * 0.040));
           if (!rt.harvestReady && !rt.dryPending) {
-            const dLoss = dt * 0.038;
+            rt.dryAge = (rt.dryAge || 0) + dt;
+            const dryAccel = 1 + Math.min(2.2, rt.dryAge * 0.08);
+            const dLoss = dt * 0.032 * dryAccel;
             rt.stress += dLoss;
+            rt.dryDmg = (rt.dryDmg || 0) + dLoss;
             rt.lossByCause.dry += dLoss;
+            rt.dryUrgency = clampVal(0.16 + rt.dryAge * 0.042 + rt.dryDmg * 0.28, 0.16, 1.0);
           }
         }
       } else {
         rt.dryUrgency = 0;
+        rt.dryAge = 0;
+        rt.dryDmg = 0;
         rt.drySpotScale = 1;
       }
 
@@ -1193,21 +1500,28 @@ export class FarmGame {
               rt.autoNut = null;
               rt.nutAlert = false;
               rt.nutUrgency = 0;
+              rt.nutAge = 0;
+              rt.nutDmg = 0;
               rt.nutSpotScale = 1;
               this.renderDock();
             }
           }
         } else {
           rt.nutSpotScale = 1;
-          rt.nutUrgency = Math.min(1, Math.max(0.22, (rt.nutUrgency || 0.22) + dt * 0.038));
           if (!rt.harvestReady && !rt.nutPending) {
-            const nLoss = dt * 0.034;
+            rt.nutAge = (rt.nutAge || 0) + dt;
+            const nutAccel = 1 + Math.min(2.2, rt.nutAge * 0.08);
+            const nLoss = dt * 0.029 * nutAccel;
             rt.stress += nLoss;
+            rt.nutDmg = (rt.nutDmg || 0) + nLoss;
             rt.lossByCause.nut += nLoss;
+            rt.nutUrgency = clampVal(0.16 + rt.nutAge * 0.042 + rt.nutDmg * 0.28, 0.16, 1.0);
           }
         }
       } else {
         rt.nutUrgency = 0;
+        rt.nutAge = 0;
+        rt.nutDmg = 0;
         rt.nutSpotScale = 1;
       }
 
@@ -1254,7 +1568,9 @@ export class FarmGame {
           rt.dryWavesDone += 1;
           rt.dryAlert = true;
           rt.dryPending = false;
-          rt.dryUrgency = 0.32;
+          rt.dryAge = 0;
+          rt.dryDmg = 0;
+          rt.dryUrgency = 0.18;
           if (up.irrigation >= 2) {
             rt.drySpotScale = 0.42;
             rt.autoDry = { stage: 'onset', timer: 1.4, dur: 1.4 };
@@ -1271,7 +1587,9 @@ export class FarmGame {
           rt.nutWavesDone += 1;
           rt.nutAlert = true;
           rt.nutPending = false;
-          rt.nutUrgency = 0.32;
+          rt.nutAge = 0;
+          rt.nutDmg = 0;
+          rt.nutUrgency = 0.18;
           if (up.fertilizer >= 2) {
             rt.nutSpotScale = 0.42;
             rt.autoNut = { stage: 'onset', timer: 1.4, dur: 1.4 };
@@ -1289,8 +1607,11 @@ export class FarmGame {
           const hasAllChems = (up.fungicide + 1) >= crop.fungusStrains;
           rt.fungus = {
             strains: crop.fungusStrains,
-            severity: 0.34,
-            killTimer: 9.5,
+            age: 0,
+            dmg: 0,
+            spread: 0.25,
+            severity: 0.18,
+            killTimer: 9.8,
             seed: Math.floor(Math.random() * 9000) + 1,
             spotScale: up.fungusLab >= 2 ? 0.42 : 1,
             autoStage: up.fungusLab >= 2 ? 'onset' : null,
@@ -1307,7 +1628,7 @@ export class FarmGame {
           this.renderDock();
         }
 
-        // Birds: fly visibly in from above the field edge; on Soft Wheat they wait calmly until no other issue is active!
+        // Birds: fly visibly in from above the field edge, challenging uncovered Training Set axes (species/bg/dir/scale) naturally!
         const maxBirds = crop.birds.length >= 3 ? 2 : 1;
         const activeBirdCount = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck').length;
         rt.nextBirdIn -= dt;
@@ -1315,13 +1636,50 @@ export class FarmGame {
           rt.nextBirdIn = crop.soilComplexity === 1
             ? 14.5
             : Math.max(8.5, 13.5 - crop.birds.length * 1.1);
-          const sp = crop.birds[Math.floor(Math.random() * crop.birds.length)];
+
+          const samples = getBirdSamples(f);
+          const posBirds = samples.filter((s) => s.label === 'bird' && s.kind === 'bird');
+          const unseenSp = crop.birds.filter((s) => !posBirds.some((p) => p.species === s));
+          const sp = (up.birdDefense >= 2 && up.birdDefense < 5 && unseenSp.length > 0 && Math.random() < 0.78)
+            ? unseenSp[Math.floor(Math.random() * unseenSp.length)]
+            : crop.birds[Math.floor(Math.random() * crop.birds.length)];
+
+          // Pick snapshot features (bg, dir, scale) so fresh installs experience 2-3 clear generalization steps!
+          let snapBg = Math.random() < 0.5 ? 'earth' : 'sky';
+          let snapDir = Math.random() < 0.5 ? 'right' : 'left';
+          let snapScale = Math.random() < 0.5 ? 'large' : 'small';
+          if (up.birdDefense >= 2 && up.birdDefense < 5) {
+            if (posBirds.length === 0) {
+              snapBg = up.birdDefense >= 4 ? 'sky' : 'earth';
+              snapDir = 'right';
+              snapScale = 'large';
+            } else if (!posBirds.some((p) => p.bg === 'sky')) {
+              snapBg = 'sky';
+              snapDir = posBirds[0].dir || 'right';
+              snapScale = posBirds[0].scale || 'large';
+            } else if (!posBirds.some((p) => p.bg === 'earth')) {
+              snapBg = 'earth';
+              snapDir = posBirds[0].dir || 'right';
+              snapScale = posBirds[0].scale || 'large';
+            } else if (!posBirds.some((p) => p.dir === 'left')) {
+              snapDir = 'left';
+              snapScale = !posBirds.some((p) => p.scale === 'small') ? 'small' : 'large';
+            } else if (!posBirds.some((p) => p.dir === 'right')) {
+              snapDir = 'right';
+              snapScale = !posBirds.some((p) => p.scale === 'small') ? 'small' : 'large';
+            } else if (!posBirds.some((p) => p.scale === 'small')) {
+              snapScale = 'small';
+            } else if (!posBirds.some((p) => p.scale === 'large')) {
+              snapScale = 'large';
+            }
+          }
+
           const live = this.findLiveSpots(rt);
           const pickSpot = live.length ? live[Math.floor(Math.random() * live.length)] : Math.floor(Math.random() * PLANT_SPOTS);
           const sc = spotCoords(pickSpot);
           const destU = clampVal(sc.u + (Math.random() - 0.5) * 0.14, 0.18, 0.82);
           const destV = clampVal(sc.v + (Math.random() - 0.5) * 0.12, 0.24, 0.78);
-          const startU = destU < 0.5 ? Math.max(0.04, destU - 0.24) : Math.min(0.96, destU + 0.24);
+          const startU = snapDir === 'right' ? Math.max(0.04, destU - 0.24) : Math.min(0.96, destU + 0.24);
           const startV = -0.10;
           const bird = {
             id: rt.birdSeq++,
@@ -1332,24 +1690,63 @@ export class FarmGame {
             startV,
             destU,
             destV,
+            facing: snapDir === 'left' ? -1 : 1,
+            scale: snapScale,
+            snap: { kind: 'bird', species: sp, bg: snapBg, dir: snapDir, scale: snapScale },
+            aiMissed: false,
             targetSpot: pickSpot,
-            peckTimer: 6.2,
+            peckTimer: 6.4,
             killsDone: 0,
             beingShooed: false,
+            leaving: false,
             state: 'fly',
             skyChecked: false,
             earthChecked: false,
             age: 0,
+            untreatedAge: 0,
             hp: sp === 'vip' ? 2 : 1,
           };
           rt.birds.push(bird);
           if (up.birdDefense === 0) {
-            rt.diag = tr('Un uccello entra nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'A bird is flying onto the field! Tap it to shoo it off or buy a Scarecrow!');
+            rt.diag = tr('Un uccello entra nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'A bird is flying onto the field! Tap it to shoo it off or buy a Digital Scarecrow!');
             if (!this.farmer?.tip && (this.farmer?.tipCooldown ?? 0) < 6) {
               this.maybeTriggerFarmerTip('birdDefense');
             }
           }
           this.renderDock();
+        }
+
+        // Harmless Visitors (Leaves / Pollinating Bee / Friendly Hedgehog) -> test negative decision boundary when AI is active!
+        if (up.birdDefense >= 2 && up.birdDefense < 5) {
+          rt.nextVisitorIn = (rt.nextVisitorIn ?? 11.5) - dt;
+          if (rt.nextVisitorIn <= 0 && (!rt.visitors || rt.visitors.length === 0) && activeBirdCount === 0) {
+            rt.nextVisitorIn = 12.5 + Math.random() * 4.5;
+            const samples = getBirdSamples(f);
+            const posBirds = samples.filter((s) => s.label === 'bird' && s.kind === 'bird');
+            if (posBirds.length > 0) {
+              const needSkyNeg = posBirds.some((s) => s.bg === 'sky') && !samples.some((s) => s.label === 'nobird' && s.kind === 'visitor' && s.bg === 'sky');
+              const needEarthNeg = posBirds.some((s) => s.bg === 'earth') && !samples.some((s) => s.label === 'nobird' && s.kind === 'visitor' && s.bg === 'earth');
+              let vType = 'leaves';
+              if (needEarthNeg && !needSkyNeg) vType = 'hedgehog';
+              else if (needSkyNeg && !needEarthNeg) vType = Math.random() < 0.5 ? 'bee' : 'leaves';
+              else vType = ['leaves', 'bee', 'hedgehog'][Math.floor(Math.random() * 3)];
+              const vBg = vType === 'hedgehog' ? 'earth' : 'sky';
+              const fromLeft = Math.random() < 0.5;
+              rt.visitors.push({
+                id: (rt.visitorSeq = (rt.visitorSeq || 1) + 1),
+                visitor: vType,
+                bg: vBg,
+                u: fromLeft ? 0.04 : 0.96,
+                v: vBg === 'sky' ? 0.34 + Math.random() * 0.22 : 0.62 + Math.random() * 0.18,
+                vx: fromLeft ? 0.14 : -0.14,
+                ttl: 7.5,
+                age: 0,
+                checked: false,
+                falseAlarm: false,
+                snap: { kind: 'visitor', visitor: vType, bg: vBg, dir: fromLeft ? 'right' : 'left', scale: 'small' },
+              });
+            }
+          }
         }
       }
     });
@@ -1379,6 +1776,8 @@ export class FarmGame {
         rt.seedingAnim = 0;
         rt.queuedSpots.fill(false);
         rt.birds = [];
+        rt.visitors = [];
+        rt.turretCooldown = 0;
         rt.birdUrgency = 0;
         rt.fungus = null;
         rt.fungusPending = false;
@@ -1387,10 +1786,14 @@ export class FarmGame {
         rt.dryPending = false;
         rt.autoDry = null;
         rt.dryUrgency = 0;
+        rt.dryAge = 0;
+        rt.dryDmg = 0;
         rt.nutAlert = false;
         rt.nutPending = false;
         rt.autoNut = null;
         rt.nutUrgency = 0;
+        rt.nutAge = 0;
+        rt.nutDmg = 0;
         this.updateFieldSummaryStats(rt);
 
         const yInfo = this.computeFieldHarvestYield(f, rt);
@@ -1399,6 +1802,7 @@ export class FarmGame {
           rt.harvested = true;
           rt.harvestReady = false;
           rt.ruined = false;
+          rt.fieldCrates = 0;
           rt.health = 0;
           rt.diag = tr('Stagione finita senza semina utile: 0 raccolto!', 'Season ended without grown crops: 0 harvest!');
         } else {
@@ -1431,6 +1835,8 @@ export class FarmGame {
   deterBirdWithTool(rt, bird, tool, diagMsg = '') {
     if (!bird || bird.state === 'flee' || bird.state === 'deterred') return;
     bird.beingShooed = false;
+    bird.aiMissed = false;
+    bird.leaving = true;
     bird.state = 'deterred';
     bird.deterTool = tool || 'scarecrow';
     bird.deterTtl = 0.95;
@@ -1451,40 +1857,73 @@ export class FarmGame {
     if (diagMsg) rt.diag = diagMsg;
   }
 
-  tryAutoBirdDefense(field, rt, bird, bg) {
-    if (bird.state === 'flee' || bird.state === 'deterred') return;
+  tryAutoBirdDefense(field, rt, bird) {
+    if (!bird || bird.state === 'flee' || bird.state === 'deterred') return;
     const up = field.upgrades;
-    const bm = field.birdModel;
-    const bInfo = BIRD_TYPES[bird.type];
+    const spec = getBirdDefenseSpec(up.birdDefense || 0);
+    const bInfo = BIRD_TYPES[bird.type] || BIRD_TYPES.crow;
     const bName = isEn() ? bInfo.nameEn : bInfo.name;
 
-    if (up.birdDefense >= 4) {
-      this.deterBirdWithTool(rt, bird, 'drone', tr(`Drone guardiano IA intercetta e scaccia ${bName}!`, `AI Guardian Drone intercepts & chases off ${bName}!`));
+    if (spec.foundation) {
+      this.deterBirdWithTool(rt, bird, 'drone', tr(`Drone Guardiano Autonomo intercetta in volo ${bName}!`, `Autonomous Guardian Drone intercepts ${bName} mid-air!`));
       return;
     }
-    if (up.camera < 2 || !bm.trained) return;
+    if (!spec.hasAI || (rt.turretCooldown || 0) > 0) return;
 
-    if (bg === 'sky' && !bm.hasSky) {
-      rt.diag = tr('IA Uccelli: manca sfondo CIELO nel training set!', 'Bird AI: missing SKY background photos in training set!');
+    const snap = bird.snap || {
+      kind: 'bird',
+      species: bird.type,
+      bg: bird.state === 'fly' ? 'sky' : 'earth',
+      dir: bird.facing === -1 ? 'left' : 'right',
+      scale: bird.scale || 'large',
+    };
+    bird.snap = snap;
+
+    const cls = classifyBirdSnapshot(snap, getBirdSamples(field));
+    if (cls.pred !== 'bird') {
+      // If preLand missed in mid-air because sky wasn't covered yet, let it land and show '?'!
+      bird.aiMissed = true;
+      rt.diag = `${tr('IA non riconosce l\'uccello (?): cliccalo per aggiungere la foto al Training Set!', 'AI missed this bird (?): click it to add its snapshot to your Training Set!')}`;
+      this.renderDock();
       return;
     }
-    if (bg === 'earth' && !bm.hasEarth) {
-      rt.diag = tr('IA Uccelli: manca sfondo TERRA nel training set!', 'Bird AI: missing EARTH background photos in training set!');
-      return;
-    }
-    if (!bm.species.includes(bird.type)) {
-      rt.diag = tr(`IA Uccelli: non conosce "${bName}"! Toccalo sul campo per fotografarlo.`, `Bird AI: doesn't know "${bName}" yet! Tap it on the field to snap its photo.`);
-      return;
-    }
+
+    bird.aiMissed = false;
     const tool = bestDefenseForBird(up.birdDefense, bird.type);
     if (!tool) {
       const why = isEn() ? bInfo.immuneNoteEn : bInfo.immuneNote;
-      rt.diag = why || tr('Compra una difesa anti-uccelli nel Negozio!', 'Buy a Bird Defense device in the Shop!');
+      rt.diag = why || tr('Potenzia il Sistema Anti-Uccelli nel Negozio!', 'Upgrade Bird Deterrent in the Shop!');
+      this.renderDock();
       return;
     }
-    if (bm.accuracy >= 0.92 || Math.random() <= bm.accuracy + 0.1) {
-      this.deterBirdWithTool(rt, bird, tool, tr(`IA Uccelli → ${bName} dissuaso in automatico!`, `Bird AI → ${bName} deterred automatically!`));
-    }
+    const modeNote = spec.preLand
+      ? tr(`Radar Pre-Atterraggio → ${bName} intercettato in volo (0 danni)!`, `Pre-Landing Sky Radar → ${bName} intercepted mid-air (0 loss)!`)
+      : tr(`IA Uccelli → ${bName} riconosciuto e scacciato!`, `Bird AI → ${bName} recognized & deterred!`);
+    this.deterBirdWithTool(rt, bird, tool, modeNote);
+    this.renderDock();
+  }
+
+  handleVisitorTap(fieldIdx, visitorId = null) {
+    const f = this.farm.fields[fieldIdx];
+    const rt = this.runtime?.[fieldIdx];
+    if (!f || !rt || this.seasonEnded || rt.ruined || rt.harvested) return;
+    const vis = visitorId
+      ? rt.visitors?.find((x) => x.id === visitorId)
+      : rt.visitors?.find((x) => x.falseAlarm);
+    if (!vis) return;
+    const snap = vis.snap || { kind: 'visitor', visitor: vis.visitor, bg: vis.bg, dir: 'right', scale: 'small' };
+    this.openBirdTrainerForField(fieldIdx, snap, () => {
+      const curRt = this.runtime?.[fieldIdx];
+      if (!curRt) return;
+      vis.falseAlarm = false;
+      vis.ttl = Math.min(vis.ttl, 0.9);
+      curRt.turretCooldown = 0;
+      curRt.diag = tr(
+        'Esempio negativo (−NON UCCELLO) aggiunto! La difesa non sparerà più ai visitatori innocui su questo sfondo.',
+        'Negative example (−NOT A BIRD) added! The deterrent will stop false-alarming on this background.',
+      );
+      this.renderDock();
+    });
   }
 
   handleBirdTap(fieldIdx, birdId) {
@@ -1494,16 +1933,50 @@ export class FarmGame {
     const bird = rt.birds.find((b) => b.id === birdId && b.state !== 'flee' && b.state !== 'deterred');
     if (!bird || bird.beingShooed) return;
 
-    const bg = bird.state === 'fly' ? 'sky' : 'earth';
-    const pid = `${bird.type}_${bg}`;
-    const wantsPhoto = f.upgrades.camera >= 1 && !f.photos.includes(pid);
-    const machineTool = f.upgrades.birdDefense >= 1 ? bestDefenseForBird(f.upgrades.birdDefense, bird.type) : null;
+    const defLv = f.upgrades.birdDefense || 0;
+    const spec = getBirdDefenseSpec(defLv);
+    const snap = bird.snap || {
+      kind: 'bird',
+      species: bird.type,
+      bg: bird.state === 'fly' ? 'sky' : 'earth',
+      dir: bird.facing === -1 ? 'left' : 'right',
+      scale: bird.scale || 'large',
+    };
+    bird.snap = snap;
 
-    if (machineTool && !wantsPhoto) {
-      // Manual trigger of Scarecrow / Sound / Laser: much faster than hand-chasing, only a tiny reaction nibble (automated AI loses 0)!
-      rt.stress += 0.06;
-      if (rt.lossByCause) rt.lossByCause.birds += 0.06;
-      this.deterBirdWithTool(rt, bird, machineTool, tr('Difesa attivata contro l\'uccello!', 'Bird defense fired!'));
+    // Lv 2..4 AI Deterrent: clicking an unrecognized ('?') bird opens the Central Computer Snapshot Trainer!
+    if (spec.hasAI && !spec.foundation) {
+      const cls = classifyBirdSnapshot(snap, getBirdSamples(f));
+      if (bird.aiMissed || cls.pred !== 'bird') {
+        bird.aiMissed = true;
+        this.openBirdTrainerForField(fieldIdx, snap, () => {
+          const curRt = this.runtime?.[fieldIdx];
+          if (!curRt) return;
+          const liveB = curRt.birds.find((x) => x.id === bird.id && x.state !== 'flee' && x.state !== 'deterred');
+          if (liveB) {
+            const tool = bestDefenseForBird(f.upgrades.birdDefense, liveB.type);
+            if (tool) {
+              const bInfo = BIRD_TYPES[liveB.type] || BIRD_TYPES.crow;
+              const bName = isEn() ? bInfo.nameEn : bInfo.name;
+              this.deterBirdWithTool(curRt, liveB, tool, tr(`Training Set aggiornato → ${bName} riconosciuto e scacciato!`, `Training Set updated → ${bName} recognized & deterred!`));
+            } else {
+              liveB.aiMissed = false;
+              const bInfo = BIRD_TYPES[liveB.type] || BIRD_TYPES.crow;
+              curRt.diag = (isEn() ? bInfo.immuneNoteEn : bInfo.immuneNote) || tr('Potenzia la difesa per scacciare questa specie!', 'Upgrade deterrent hardware to scare this species!');
+            }
+          }
+          this.renderDock();
+        });
+        return;
+      }
+    }
+
+    // Lv 1 Digital Scarecrow (manual 1-click remote) or manual backup fire when hardware can scare this bird!
+    const machineTool = defLv >= 1 ? bestDefenseForBird(defLv, bird.type) : null;
+    if (machineTool) {
+      rt.stress += 0.055;
+      if (rt.lossByCause) rt.lossByCause.birds += 0.055;
+      this.deterBirdWithTool(rt, bird, machineTool, tr('Spaventapasseri / difesa attivata contro l\'uccello!', 'Deterrent triggered against the bird!'));
       this.renderInfoTab();
       this.renderDock();
       return;
@@ -1514,7 +1987,7 @@ export class FarmGame {
       return;
     }
 
-    // Make the bird stay on its target spot while the farmer walks right up beside it and waves both hands around!
+    // Lv 0 Farmer on Foot (or hardware-immune bird): farmer runs up to chase the evading bird with waving hands!
     if (bird.state === 'fly') {
       bird.state = 'peck';
       bird.u = typeof bird.destU === 'number' ? bird.destU : bird.u;
@@ -1524,35 +1997,24 @@ export class FarmGame {
     const standU = clampVal(bird.u + (bird.u > 0.5 ? -0.09 : 0.09), 0.10, 0.90);
     const standV = clampVal(bird.v + 0.02, 0.20, 0.84);
     const birdNorm = this.fieldNorm(fieldIdx, bird.u, bird.v);
-    rt.diag = wantsPhoto
-      ? tr('Il contadino corre a fotografare e scacciare l\'uccello…', 'Farmer running over to snap photo & shoo the bird…')
-      : tr('Il contadino corre dall\'uccello e agita le braccia per scacciarlo…', 'Farmer walking up to wave hands & shoo the stubborn bird…');
+    rt.diag = tr('Il contadino corre dall\'uccello e agita le braccia per scacciarlo…', 'Farmer running over to chase & shoo the bird by hand…');
     this.renderDock();
 
     this.assignFarmerJob({
-      type: wantsPhoto ? 'snap' : 'chase',
+      type: 'chase',
       fieldIdx,
+      birdId: bird.id,
       u: standU,
       v: standV,
       faceTargetNx: birdNorm.nx,
-      workSec: wantsPhoto ? 1.4 : 2.8,
+      workSec: 2.8,
       onComplete: () => {
         const curRt = this.runtime?.[fieldIdx];
         if (!curRt) return;
-        if (wantsPhoto && !f.photos.includes(pid)) {
-          f.photos.push(pid);
-          this.app.save();
-          const bName = isEn() ? BIRD_TYPES[bird.type].nameEn : BIRD_TYPES[bird.type].name;
-          this.app.toast(
-            tr(`Foto salvata: ${bName} (${bg === 'sky' ? 'cielo' : 'terra'})!`, `Photo saved: ${bName} (${bg})!`),
-            2200,
-          );
-        }
         const liveBird = curRt.birds.find((b) => b.id === birdId && b.state !== 'flee' && b.state !== 'deterred');
         if (liveBird) {
           liveBird.beingShooed = false;
           liveBird.hp -= 1;
-          // Even when clicked right away, shooing by hand takes time so the bird still nibbles a bit of harvest!
           curRt.manualBirdChases = (curRt.manualBirdChases || 0) + 1;
           curRt.stress += 0.12;
           if (curRt.lossByCause) curRt.lossByCause.birds += 0.12;
@@ -1560,6 +2022,7 @@ export class FarmGame {
             this.killPlantSpot(curRt, liveBird.targetSpot, 'bird-kill');
           }
           if (liveBird.hp <= 0) {
+            liveBird.leaving = true;
             this.deterBirdWithTool(
               curRt,
               liveBird,
@@ -1581,17 +2044,26 @@ export class FarmGame {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || rt.ruined || rt.harvested) return;
-    if (f.upgrades.birdDefense < 1) {
+    const defLv = f.upgrades.birdDefense || 0;
+    if (defLv < 1) {
       const target = rt.birds.find((b) => b.state === 'fly' || b.state === 'peck');
       if (target) this.handleBirdTap(fieldIdx, target.id);
       else this.openShop(fieldIdx, 'birdDefense');
+      return;
+    }
+    // If an AI-missed '?' bird is on the field at Lv 2..4, open its snapshot trainer!
+    const missedBird = defLv >= 2 && defLv < 5
+      ? rt.birds.find((b) => (b.state === 'fly' || b.state === 'peck') && b.aiMissed)
+      : null;
+    if (missedBird) {
+      this.handleBirdTap(fieldIdx, missedBird.id);
       return;
     }
     let scared = 0;
     let blockedNote = '';
     for (const b of rt.birds) {
       if (b.state === 'flee' || b.state === 'deterred') continue;
-      const tool = bestDefenseForBird(f.upgrades.birdDefense, b.type);
+      const tool = bestDefenseForBird(defLv, b.type);
       if (tool) {
         this.deterBirdWithTool(rt, b, tool);
         scared += 1;
@@ -1604,9 +2076,8 @@ export class FarmGame {
       rt.diag = tr(`Difesa attivata: ${scared} uccelli scacciati!`, `Defense triggered: ${scared} birds scared off!`);
     } else if (blockedNote) {
       rt.diag = blockedNote;
-      this.app.toast(blockedNote, 2600);
     } else {
-      const topTool = ['scarecrow', 'sound', 'laser', 'drone'][f.upgrades.birdDefense - 1];
+      const topTool = ['scarecrow', 'sound', 'laser', 'sky_interceptor', 'drone'][Math.min(4, defLv - 1)];
       rt.activeFx = { type: topTool, ttl: 0.9, maxTtl: 0.9, targetU: 0.55, targetV: 0.45 };
     }
     this.renderInfoTab();
@@ -1661,6 +2132,7 @@ export class FarmGame {
     const rt = this.runtime?.[fieldIdx];
     if (!rt || !rt.ruined || rt.harvested) return;
     rt.harvested = true;
+    rt.fieldCrates = 0;
     this.checkAllFieldsHarvested();
   }
 
@@ -1671,19 +2143,23 @@ export class FarmGame {
     const x = e.clientX - r.left, y = e.clientY - r.top;
     const hit = this.hitBoxes.find((h) => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
     if (!hit) {
-      if (this.infoTabOpen) {
-        this.infoTabOpen = false;
-        this.renderInfoTab();
-      }
+      this.infoTabOpen = false;
+      if (this.el.infoTab) this.el.infoTab.hidden = true;
       return;
     }
 
-    if (hit.kind === 'farmer-tip') {
-      this.openShop(hit.fieldIdx ?? this.selectedField, hit.trackId || null);
-      return;
-    }
     if (hit.kind === 'email') {
       this.openEmail();
+      return;
+    }
+    if (this.phase !== 'growing') return;
+
+    if (hit.kind === 'farmer') {
+      if (this.farmer?.job) this.flashFarmerBusy();
+      return;
+    }
+    if (hit.kind === 'farmer-tip') {
+      this.openShop(hit.fieldIdx ?? this.selectedField, hit.trackId || null);
       return;
     }
     if (hit.kind === 'buy-field') {
@@ -1697,6 +2173,8 @@ export class FarmGame {
 
     if (hit.kind === 'bird') {
       this.handleBirdTap(hit.fieldIdx, hit.birdId);
+    } else if (hit.kind === 'visitor') {
+      this.handleVisitorTap(hit.fieldIdx, hit.visitorId);
     } else if (hit.kind === 'seed-spot') {
       this.manualSeedTap(hit.fieldIdx, hit.spotIdx);
     } else if (hit.kind === 'seed') {
@@ -1710,103 +2188,114 @@ export class FarmGame {
     } else if (hit.kind === 'clear-ruined') {
       this.clearRuinedField(hit.fieldIdx);
     } else if (hit.kind === 'select-field') {
-      this.infoTabOpen = true;
-      this.renderInfoTab();
+      this.infoTabOpen = false;
+      if (this.el.infoTab) this.el.infoTab.hidden = true;
       this.renderDock();
     }
   }
 
-  // ------------------------------------------------------------------ Sub-Modal Launchers
+  // ------------------------------------------------------------------ Sub-Modal Launchers (Farmer runs to Central Computer Desk first!)
+  openFungusLabModal(fieldIdx) { return this.openFungusForField(fieldIdx); }
+  openSoilModal(fieldIdx, kind) { return this.openSoilForField(fieldIdx, kind); }
+  openBirdAIModal(fieldIdx) { return this.openBirdTrainerForField(fieldIdx); }
+
   openFungusForField(fieldIdx) {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || this.seasonEnded || !rt.fungus || rt.fungus.autoStage || rt.fungusPending || rt.ruined || rt.harvested) return;
-    if (f.upgrades.fungusLab < 2 && this.farmer?.job) {
+    if (f.upgrades.fungusLab < 2 && this.isFarmerBusy(true)) {
       this.flashFarmerBusy();
       return;
     }
-    if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
-    this.overlayKind = 'fungus';
-    openFungusLab(this.el.overlay, {
-      field: f,
-      fieldIdx,
-      outbreak: rt.fungus,
-      onSprayed: (killRate) => {
-        const curRt = this.runtime?.[fieldIdx];
-        if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
 
-        const applyFungicideResult = () => {
-          if (this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
-          curRt.fungusPending = false;
-          // Manual backpack spraying (up.fungusLab === 0) still loses a plant & some vigor to initial spores even when solved well!
-          if (killRate < 0.85) {
-            const casualties = killRate < 0.45 ? 2 : 1;
-            for (let i = 0; i < casualties; i++) {
+    const launchFungusModal = () => {
+      const curRt0 = this.runtime?.[fieldIdx];
+      if (!curRt0 || this.seasonEnded || !curRt0.fungus || curRt0.fungus.autoStage || curRt0.fungusPending || curRt0.ruined || curRt0.harvested) return;
+      if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+      this.overlayKind = 'fungus';
+      openFungusLab(this.el.overlay, {
+        field: f,
+        fieldIdx,
+        outbreak: curRt0.fungus,
+        onSprayed: (killRate) => {
+          const curRt = this.runtime?.[fieldIdx];
+          if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
+
+          const applyFungicideResult = () => {
+            if (this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
+            curRt.fungusPending = false;
+            // Manual backpack spraying (up.fungusLab === 0) still loses a plant & some vigor to initial spores even when solved well!
+            if (killRate < 0.85) {
+              const casualties = killRate < 0.45 ? 2 : 1;
+              for (let i = 0; i < casualties; i++) {
+                const live = this.findLiveSpots(curRt);
+                if (!live.length) break;
+                this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
+              }
+            } else if (f.upgrades.fungusLab === 0) {
               const live = this.findLiveSpots(curRt);
-              if (!live.length) break;
-              this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
+              if (live.length > 0) {
+                this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
+              }
+              curRt.stress += 0.20;
+              if (curRt.lossByCause) curRt.lossByCause.fungus += 0.20;
+            } else if (f.upgrades.fungusLab === 1) {
+              curRt.stress += 0.06;
+              if (curRt.lossByCause) curRt.lossByCause.fungus += 0.06;
             }
-          } else if (f.upgrades.fungusLab === 0) {
-            const live = this.findLiveSpots(curRt);
-            if (live.length > 0) {
-              this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
+
+            if (killRate >= 0.55) {
+              // Visibly dissolve & shrink the purple fungus patches off the soil!
+              curRt.fungus.age = 0;
+              curRt.fungus.dmg = 0;
+              curRt.fungus.autoStage = 'treating';
+              curRt.fungus.autoDur = 1.4;
+              curRt.fungus.autoTimer = 1.4;
+              curRt.fungusFx = 1.6;
+              curRt.diag = killRate >= 0.85
+                ? (f.upgrades.fungusLab === 0
+                  ? tr('Fungo eliminato a mano (compra il Robot Fungicida per 0 perdite)!', 'Fungus sprayed by hand (upgrade Fungus Lab to prevent early spore loss)!')
+                  : tr('Fungicida preciso: fungo eliminato!', 'Precise fungicide: fungus cleared!'))
+                : tr('Fungo eliminato, ma qualche spora rimasta ha danneggiato una pianta!', 'Fungus cleared, though surviving spores hurt a plant!');
+            } else if (curRt.fungus) {
+              curRt.fungus.age = Math.max(0, (curRt.fungus.age || 0) * 0.5);
+              curRt.fungus.severity = Math.max(0.18, curRt.fungus.severity * 0.6);
+              curRt.diag = tr('Troppo fungo rimasto: controlla gli assi o compra il nuovo Fungicida!', 'Too many spores survived — check axes or buy Violet/Emerald Fungicide!');
             }
-            curRt.stress += 0.20;
-            if (curRt.lossByCause) curRt.lossByCause.fungus += 0.20;
-          } else if (f.upgrades.fungusLab === 1) {
-            curRt.stress += 0.06;
-            if (curRt.lossByCause) curRt.lossByCause.fungus += 0.06;
-          }
+            this.updateFieldSummaryStats(curRt);
+            this.renderUI();
+          };
 
-          if (killRate >= 0.55) {
-            // Visibly dissolve & shrink the purple fungus patches off the soil!
-            curRt.fungus.autoStage = 'treating';
-            curRt.fungus.autoDur = 1.4;
-            curRt.fungus.autoTimer = 1.4;
-            curRt.fungusFx = 1.6;
-            curRt.diag = killRate >= 0.85
-              ? (f.upgrades.fungusLab === 0
-                ? tr('Fungo eliminato a mano (compra il Robot Fungicida per 0 perdite)!', 'Fungus sprayed by hand (upgrade Fungus Lab to prevent early spore loss)!')
-                : tr('Fungicida preciso: fungo eliminato!', 'Precise fungicide: fungus cleared!'))
-              : tr('Fungo eliminato, ma qualche spora rimasta ha danneggiato una pianta!', 'Fungus cleared, though surviving spores hurt a plant!');
-          } else if (curRt.fungus) {
-            curRt.fungus.severity = Math.max(0.2, curRt.fungus.severity * 0.6);
-            curRt.diag = tr('Troppo fungo rimasto: controlla gli assi o compra il nuovo Fungicida!', 'Too many spores survived — check axes or buy Violet/Emerald Fungicide!');
+          if (f.upgrades.fungusLab < 2) {
+            if (this.isFarmerBusy(true)) {
+              this.flashFarmerBusy();
+              return;
+            }
+            curRt.fungusPending = true;
+            curRt.diag = tr('Il contadino percorre il perimetro del campo spruzzando il fungicida…', 'Farmer running around the field perimeter spraying fungicide…');
+            this.assignFarmerJob({
+              type: 'spray',
+              fieldIdx,
+              workSec: 3.8,
+              onComplete: applyFungicideResult,
+            });
+            this.renderUI();
+          } else {
+            applyFungicideResult();
           }
-          this.updateFieldSummaryStats(curRt);
+        },
+        onOpenShop: (trackId) => {
+          this.overlayKind = null;
+          this.openShop(fieldIdx, trackId);
+        },
+        onClose: () => {
+          this.overlayKind = null;
           this.renderUI();
-        };
+        },
+      });
+    };
 
-        if (f.upgrades.fungusLab < 2) {
-          if (this.farmer?.job) {
-            this.flashFarmerBusy();
-            return;
-          }
-          curRt.fungusPending = true;
-          curRt.diag = tr('Il contadino attraversa tutto il campo spruzzando il fungicida…', 'Farmer walking across the whole field spraying fungicide…');
-          this.assignFarmerJob({
-            type: 'spray',
-            fieldIdx,
-            u: 0.18,
-            v: 0.26,
-            workSec: 3.8,
-            extraUVs: [[0.82, 0.26], [0.82, 0.45], [0.18, 0.45], [0.18, 0.64], [0.82, 0.64], [0.22, 0.80]],
-            onComplete: applyFungicideResult,
-          });
-          this.renderUI();
-        } else {
-          applyFungicideResult();
-        }
-      },
-      onOpenShop: (trackId) => {
-        this.overlayKind = null;
-        this.openShop(fieldIdx, trackId);
-      },
-      onClose: () => {
-        this.overlayKind = null;
-        this.renderUI();
-      },
-    });
+    this.runFarmerToComputerThen(fieldIdx, tr('PC Funghi…', 'Fungus PC…'), launchFungusModal);
   }
 
   openSoilForField(fieldIdx, kind) {
@@ -1814,153 +2303,217 @@ export class FarmGame {
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || this.seasonEnded || rt.ruined || rt.harvested) return;
     const isWater = kind === 'dry';
-    if ((isWater && (rt.dryPending || rt.autoDry)) || (!isWater && (rt.nutPending || rt.autoNut))) return;
+    if ((isWater && (!rt.dryAlert || rt.dryPending || rt.autoDry)) || (!isWater && (!rt.nutAlert || rt.nutPending || rt.autoNut))) return;
     const sysLv = isWater ? f.upgrades.irrigation : f.upgrades.fertilizer;
-    if (sysLv < 2 && this.farmer?.job) {
+    if (sysLv < 2 && this.isFarmerBusy(true)) {
       this.flashFarmerBusy();
       return;
     }
 
-    if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
-    this.overlayKind = 'soil';
-    this.stopSubModal = openSoilSampler(this.el.overlay, {
-      field: f,
-      fieldIdx,
-      kind,
-      activeCropId: rt.cropId || f.cropId,
-      seed: this.farm.season * 37 + fieldIdx * 11 + (isWater ? 1 + rt.dryWavesDone : 5 + rt.nutWavesDone),
-      onApplied: (ev) => {
-        const curRt = this.runtime?.[fieldIdx];
-        if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested) return;
-        if (this.coins >= ev.cost) this.spendCoins(ev.cost);
+    const launchSoilModal = () => {
+      const curRt0 = this.runtime?.[fieldIdx];
+      if (!curRt0 || this.seasonEnded || curRt0.ruined || curRt0.harvested) return;
+      if ((isWater && (!curRt0.dryAlert || curRt0.dryPending || curRt0.autoDry)) || (!isWater && (!curRt0.nutAlert || curRt0.nutPending || curRt0.autoNut))) return;
 
-        const finishSoilWork = () => {
-          if (this.seasonEnded || curRt.ruined || curRt.harvested) return;
-          // Putting too much water or too much fertilizer onto healthy soil around islands/waves makes plants droop & adds stress!
-          let sickCount = 0;
-          if (ev.wasteFrac > 0.10) {
-            const toSicken = Math.max(1, Math.min(4, Math.round(ev.wasteFrac * 6.5)));
-            sickCount = this.sickenPlantSpots(
-              curRt,
-              toSicken,
-              isWater ? 'waterlogged' : 'burned',
-              (spotIdx) => {
-                const sc = spotCoords(spotIdx);
-                return !!(ev.inRegion && ev.truth && ev.inRegion(sc.u, sc.v) && !ev.truth(sc.u, sc.v));
-              },
-            );
-            curRt.stress += ev.wasteFrac * 0.38;
-          }
+      if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+      this.overlayKind = 'soil';
+      this.stopSubModal = openSoilSampler(this.el.overlay, {
+        field: f,
+        fieldIdx,
+        kind,
+        activeCropId: curRt0.cropId || f.cropId,
+        seed: this.farm.season * 37 + fieldIdx * 11 + (isWater ? 1 + curRt0.dryWavesDone : 5 + curRt0.nutWavesDone),
+        onApplied: (ev) => {
+          const curRt = this.runtime?.[fieldIdx];
+          if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested) return;
+          if (this.coins >= ev.cost) this.spendCoins(ev.cost);
 
-          // Manual watering-can / spreader incurs a mild delay toll compared to automated AI drip/rover!
-          const manualToll = sysLv === 0 ? 0.24 : sysLv === 1 ? 0.07 : 0;
-
-          if (isWater) {
-            curRt.dryPending = false;
-            if (ev.coverage >= 0.58) {
-              if (manualToll > 0) {
-                curRt.stress += manualToll;
-                if (curRt.lossByCause) curRt.lossByCause.dry += manualToll;
-              }
-              curRt.autoDry = { stage: 'treating', timer: 1.4, dur: 1.4 };
-              curRt.waterFx = 2.0;
-              curRt.diag = sickCount > 0
-                ? tr(`Irrigato, ma troppa acqua fuori dall'isola/curva ha appesantito ${sickCount} piante (-raccolto)!`, `Watered, though excess water outside the dry shape made ${sickCount} plants soggy (-harvest)!`)
-                : tr('Irrigazione di precisione completata: chiazze secche idratate!', 'Precision irrigation complete: parched patches quenched!');
-            } else {
-              curRt.diag = tr('Isola/curva secca mancata: pianta più sensori e riprova!', 'Dry island/wave missed — place more sensors & try again!');
+          const finishSoilWork = () => {
+            if (this.seasonEnded || curRt.ruined || curRt.harvested) return;
+            // Putting too much water or too much fertilizer onto healthy soil around islands/waves makes plants droop & adds stress!
+            let sickCount = 0;
+            if (ev.wasteFrac > 0.10) {
+              const toSicken = Math.max(1, Math.min(4, Math.round(ev.wasteFrac * 6.5)));
+              sickCount = this.sickenPlantSpots(
+                curRt,
+                toSicken,
+                isWater ? 'waterlogged' : 'burned',
+                (spotIdx) => {
+                  const sc = spotCoords(spotIdx);
+                  return !!(ev.inRegion && ev.truth && ev.inRegion(sc.u, sc.v) && !ev.truth(sc.u, sc.v));
+                },
+              );
+              curRt.stress += ev.wasteFrac * 0.38;
             }
+
+            // Manual watering-can / spreader incurs a mild delay toll compared to automated AI drip/rover!
+            const curSysLv = isWater ? f.upgrades.irrigation : f.upgrades.fertilizer;
+            const manualToll = curSysLv === 0 ? 0.24 : curSysLv === 1 ? 0.07 : 0;
+
+            if (isWater) {
+              curRt.dryPending = false;
+              if (ev.coverage >= 0.58) {
+                if (manualToll > 0) {
+                  curRt.stress += manualToll;
+                  if (curRt.lossByCause) curRt.lossByCause.dry += manualToll;
+                }
+                curRt.dryAge = 0;
+                curRt.dryDmg = 0;
+                curRt.autoDry = { stage: 'treating', timer: 1.4, dur: 1.4 };
+                curRt.waterFx = 2.0;
+                curRt.diag = sickCount > 0
+                  ? tr(`Irrigato, ma troppa acqua fuori dall'isola/curva ha appesantito ${sickCount} piante (-raccolto)!`, `Watered, though excess water outside the dry shape made ${sickCount} plants soggy (-harvest)!`)
+                  : tr('Irrigazione di precisione completata: chiazze secche idratate!', 'Precision irrigation complete: parched patches quenched!');
+              } else {
+                curRt.diag = tr('Isola/curva secca mancata: pianta più sensori e riprova!', 'Dry island/wave missed — place more sensors & try again!');
+              }
+            } else {
+              curRt.nutPending = false;
+              if (ev.coverage >= 0.58) {
+                if (manualToll > 0) {
+                  curRt.stress += manualToll;
+                  if (curRt.lossByCause) curRt.lossByCause.nut += manualToll;
+                }
+                curRt.nutAge = 0;
+                curRt.nutDmg = 0;
+                curRt.autoNut = { stage: 'treating', timer: 1.4, dur: 1.4 };
+                curRt.fertFx = 2.0;
+                curRt.diag = sickCount > 0
+                  ? tr(`Concimato, ma troppo concime sulle zone sane ha affaticato ${sickCount} piante (-raccolto)!`, `Fertilized, though excess fertilizer on healthy soil stressed ${sickCount} plants (-harvest)!`)
+                  : tr('Concimazione di precisione completata: terreno rigenerato!', 'Precision fertilization complete: soil nutrients restored!');
+              } else {
+                curRt.diag = tr('Zona carente mancata: pianta più sensori e riprova!', 'Hungry zone missed — place more sensors & try again!');
+              }
+            }
+            this.updateFieldSummaryStats(curRt);
+            this.renderUI();
+          };
+
+          const curSysLv = isWater ? f.upgrades.irrigation : f.upgrades.fertilizer;
+          if (curSysLv < 2) {
+            if (this.isFarmerBusy(true)) {
+              this.flashFarmerBusy();
+              return;
+            }
+            if (isWater) curRt.dryPending = true;
+            else curRt.nutPending = true;
+            curRt.diag = isWater
+              ? tr('Il contadino percorre il perimetro del campo irrigando a mano (occupato)…', 'Farmer running around the field perimeter watering by hand (occupied)…')
+              : tr('Il contadino percorre il perimetro del campo concimando a mano (occupato)…', 'Farmer running around the field perimeter fertilizing by hand (occupied)…');
+            this.assignFarmerJob({
+              type: isWater ? 'water' : 'fert',
+              fieldIdx,
+              workSec: 3.8,
+              onComplete: finishSoilWork,
+            });
+            this.renderUI();
           } else {
-            curRt.nutPending = false;
-            if (ev.coverage >= 0.58) {
-              if (manualToll > 0) {
-                curRt.stress += manualToll;
-                if (curRt.lossByCause) curRt.lossByCause.nut += manualToll;
-              }
-              curRt.autoNut = { stage: 'treating', timer: 1.4, dur: 1.4 };
-              curRt.fertFx = 2.0;
-              curRt.diag = sickCount > 0
-                ? tr(`Concimato, ma troppo concime sulle zone sane ha affaticato ${sickCount} piante (-raccolto)!`, `Fertilized, though excess fertilizer on healthy soil stressed ${sickCount} plants (-harvest)!`)
-                : tr('Concimazione di precisione completata: terreno rigenerato!', 'Precision fertilization complete: soil nutrients restored!');
-            } else {
-              curRt.diag = tr('Zona carente mancata: pianta più sensori e riprova!', 'Hungry zone missed — place more sensors & try again!');
-            }
+            finishSoilWork();
           }
-          this.updateFieldSummaryStats(curRt);
+        },
+        onOpenShop: (trackId) => {
+          this.stopSubModal = null;
+          this.overlayKind = null;
+          this.openShop(fieldIdx, trackId);
+        },
+        onClose: () => {
+          this.stopSubModal = null;
+          this.overlayKind = null;
           this.renderUI();
-        };
+        },
+      });
+    };
 
-        if (sysLv < 2) {
-          if (this.farmer?.job) {
-            this.flashFarmerBusy();
-            return;
-          }
-          if (isWater) curRt.dryPending = true;
-          else curRt.nutPending = true;
-          curRt.diag = isWater
-            ? tr('Il contadino percorre il campo irrigando a mano (occupato)…', 'Farmer walking across the field watering by hand (occupied)…')
-            : tr('Il contadino percorre il campo concimando a mano (occupato)…', 'Farmer walking across the field fertilizing by hand (occupied)…');
-          this.assignFarmerJob({
-            type: isWater ? 'water' : 'fert',
-            fieldIdx,
-            u: 0.18,
-            v: 0.26,
-            workSec: 3.8,
-            extraUVs: [[0.82, 0.26], [0.82, 0.45], [0.18, 0.45], [0.18, 0.64], [0.82, 0.64], [0.22, 0.80]],
-            onComplete: finishSoilWork,
-          });
-          this.renderUI();
-        } else {
-          finishSoilWork();
-        }
-      },
-      onOpenShop: (trackId) => {
-        this.stopSubModal = null;
-        this.overlayKind = null;
-        this.openShop(fieldIdx, trackId);
-      },
-      onClose: () => {
-        this.stopSubModal = null;
-        this.overlayKind = null;
-        this.renderUI();
-      },
-    });
+    this.runFarmerToComputerThen(
+      fieldIdx,
+      isWater ? tr('PC Irriga…', 'Water PC…') : tr('PC Concime…', 'Feed PC…'),
+      launchSoilModal,
+    );
   }
 
-  openBirdTrainerForField(fieldIdx) {
+  openBirdTrainerForField(fieldIdx, capture = null, onResolved = null) {
     const f = this.farm.fields[fieldIdx];
-    if (!f || f.upgrades.camera < 2) return;
-    if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
-    this.overlayKind = 'bird';
-    openBirdTrainer(this.el.overlay, {
-      field: f,
-      fieldIdx,
-      onSaved: () => {
-        this.app.save();
-        const rt = this.runtime?.[fieldIdx];
-        if (rt && !this.seasonEnded) {
-          for (const b of rt.birds) {
-            this.tryAutoBirdDefense(f, rt, b, b.state === 'fly' ? 'sky' : 'earth');
+    if (!f || (f.upgrades.birdDefense || 0) < 2 || this.phase !== 'growing') return;
+    if (this.isFarmerBusy(true)) {
+      this.flashFarmerBusy();
+      return;
+    }
+
+    const launchBirdModal = () => {
+      if (this.phase !== 'growing' || !this.farm.fields[fieldIdx]) return;
+      if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+      this.overlayKind = 'bird';
+      openBirdTrainer(this.el.overlay, {
+        field: f,
+        fieldIdx,
+        capture,
+        onResolved,
+        onSaved: () => {
+          syncBirdModelSummary(f);
+          this.app.save();
+          const rt = this.runtime?.[fieldIdx];
+          if (rt && !this.seasonEnded) {
+            for (const b of rt.birds) {
+              this.tryAutoBirdDefense(f, rt, b);
+            }
           }
-        }
-      },
-      onClose: () => {
-        this.overlayKind = null;
-        this.renderUI();
-      },
-    });
+        },
+        onOpenShop: (trackId) => {
+          this.overlayKind = null;
+          this.openShop(fieldIdx, trackId);
+        },
+        onClose: () => {
+          this.overlayKind = null;
+          this.renderUI();
+        },
+      });
+    };
+
+    this.runFarmerToComputerThen(fieldIdx, tr('PC Uccelli…', 'Bird PC…'), launchBirdModal);
   }
 
   openEmail() {
     if (!this.pendingEmail) return;
     const { email } = this.pendingEmail;
-    this.pendingEmail = null;
-    this.emailCooldown = 20;
+    let wasAnswered = false;
+    let closedHandled = false;
     this.renderStatusBar();
 
     const ownedCount = this.farm.fields.filter((f) => f.owned).length;
     const rewardCoins = 50 + ownedCount * 20;
     const penaltyCoins = 12 + (ownedCount - 1) * 4;
+
+    const handleFinishOrDismiss = (answered) => {
+      if (closedHandled) return;
+      closedHandled = true;
+      this.stopSubModal = null;
+      this.overlayKind = null;
+
+      if (answered) {
+        if (this.houseEmailQueue && this.houseEmailQueue.length > 0) {
+          const nextEm = this.houseEmailQueue.shift();
+          this.pendingEmail = { email: nextEm, ttl: 999 };
+          this.renderStatusBar();
+          this.openEmail();
+          return;
+        }
+        this.pendingEmail = null;
+      }
+
+      if (this.phase === 'house_emails') {
+        this.beginEmergingFromFarmhouse();
+        return;
+      }
+      if (this.phase === 'prep') {
+        if (this.winterDoneForSeason !== this.farm.season) {
+          this.openWinterBriefing();
+        } else {
+          this.startSeason();
+        }
+        return;
+      }
+      this.renderUI();
+    };
 
     if (this.stopSubModal) this.stopSubModal();
     this.overlayKind = 'email';
@@ -1969,6 +2522,7 @@ export class FarmGame {
       rewardCoins,
       penaltyCoins,
       onAnswer: (ok) => {
+        wasAnswered = true;
         if (ok) {
           this.farm.consultingRight += 1;
           this.app.earn({ coins: rewardCoins });
@@ -1982,19 +2536,25 @@ export class FarmGame {
         }
       },
       onClose: () => {
-        this.stopSubModal = null;
-        this.overlayKind = null;
-        if (this.phase === 'prep') {
-          if (this.winterDoneForSeason !== this.farm.season) {
-            this.openWinterBriefing();
-          } else {
-            this.startSeason();
-          }
-          return;
-        }
-        this.renderUI();
+        handleFinishOrDismiss(wasAnswered);
       },
     });
+
+    // Inject early Close button into consulting card header without editing js/farm/minigames.js!
+    const headEl = this.el.overlay?.querySelector('.fm-card-head');
+    if (headEl && !headEl.querySelector('#cm-close')) {
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn rl-mini';
+      closeBtn.id = 'cm-close';
+      closeBtn.textContent = tr('Chiudi', 'Close');
+      closeBtn.addEventListener('click', () => {
+        if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+        if (this.el.overlay) this.el.overlay.hidden = true;
+        handleFinishOrDismiss(wasAnswered);
+      });
+      headEl.appendChild(closeBtn);
+    }
   }
 
   // ------------------------------------------------------------------ Harvest Yield (<50% on un-upgraded manual play, 0% if unsown/last-second, 100% with automation!)
@@ -2065,71 +2625,92 @@ export class FarmGame {
     return { crop, yieldFrac, yieldPct, rawCoins, yieldBreakdownHTML };
   }
 
+  applyHarvestResult(fieldIdx, rt, yInfo, payout) {
+    rt.harvestingNow = false;
+    if (payout > 0) this.app.earn({ coins: payout });
+    const crates = yInfo.yieldPct >= 75 ? 3 : yInfo.yieldPct >= 40 ? 2 : 1;
+    rt.fieldCrates = yInfo.yieldPct > 0 ? crates : 0;
+    rt.harvested = true;
+    rt.harvestReady = false;
+    rt.birds = [];
+    rt.birdUrgency = 0;
+    rt.fungus = null;
+    rt.dryAlert = false;
+    rt.nutAlert = false;
+    rt.diag = tr('Campo raccolto! Casse pronte per la consegna alla casa colonica.', 'Field harvested! Crates stacked & ready to haul to the farmhouse.');
+    this.app.save();
+    this.checkAllFieldsHarvested();
+  }
+
   harvestField(fieldIdx) {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
-    if (!f || !f.owned || !rt || !rt.harvestReady || rt.harvested || rt.ruined) return;
+    if (!f || !f.owned || !rt || !rt.harvestReady || rt.harvested || rt.ruined || rt.harvestingNow) return;
 
     const yInfo = this.computeFieldHarvestYield(f, rt);
     if (yInfo.rawCoins <= 0 || yInfo.yieldPct <= 0) {
       rt.harvested = true;
       rt.harvestReady = false;
+      rt.fieldCrates = 0;
       this.checkAllFieldsHarvested();
       return;
     }
 
-    const crop = yInfo.crop;
-    const variantIdx = Number.isInteger(rt.harvestVariantIdx)
-      ? rt.harvestVariantIdx
-      : pickNextHarvestVariantIdx(crop.id, this.farm.season, fieldIdx, f.lastHarvestVariant);
-    f.lastHarvestVariant = variantIdx;
-    const tree = getHarvestTreeVariant(crop, variantIdx);
     const autoSorted = f.upgrades.autoSorter >= 1;
-    // Start gates empty on manual harvests so you examine which buyer trucks arrived today and pick the matching filter!
-    const board = Array(tree.gates.length).fill(null);
+    if (!autoSorted && this.isFarmerBusy(true)) {
+      this.flashFarmerBusy();
+      return;
+    }
 
-    rt.harvestingNow = true;
-    const report = {
-      fieldIdx,
-      field: f,
-      crop,
-      tree,
-      rawCoins: yInfo.rawCoins,
-      yieldPct: yInfo.yieldPct,
-      yieldBreakdownHTML: yInfo.yieldBreakdownHTML,
-      autoSorted,
-      board,
-      testedEv: null,
+    const launchHarvestModal = () => {
+      const curRt = this.runtime?.[fieldIdx];
+      if (!curRt || !curRt.harvestReady || curRt.harvested || curRt.ruined || curRt.harvestingNow) return;
+      const crop = yInfo.crop;
+      const variantIdx = Number.isInteger(curRt.harvestVariantIdx)
+        ? curRt.harvestVariantIdx
+        : pickNextHarvestVariantIdx(crop.id, this.farm.season, fieldIdx, f.lastHarvestVariant);
+      f.lastHarvestVariant = variantIdx;
+      const tree = getHarvestTreeVariant(crop, variantIdx);
+      const board = Array(tree.gates.length).fill(null);
+
+      curRt.harvestingNow = true;
+      const report = {
+        fieldIdx,
+        field: f,
+        crop,
+        tree,
+        rawCoins: yInfo.rawCoins,
+        yieldPct: yInfo.yieldPct,
+        yieldBreakdownHTML: yInfo.yieldBreakdownHTML,
+        autoSorted,
+        board,
+        testedEv: null,
+      };
+
+      if (this.stopSubModal) this.stopSubModal();
+      this.overlayKind = 'harvest';
+      this.stopSubModal = openHarvestModal(this.el.overlay, {
+        seasonNo: this.farm.season,
+        fieldReport: report,
+        onFinishFieldHarvest: (payout) => {
+          this.stopSubModal = null;
+          this.overlayKind = null;
+          this.applyHarvestResult(fieldIdx, curRt, yInfo, payout);
+        },
+        onClose: () => {
+          this.stopSubModal = null;
+          this.overlayKind = null;
+          curRt.harvestingNow = false;
+          this.renderUI();
+        },
+      });
     };
 
-    if (this.stopSubModal) this.stopSubModal();
-    this.overlayKind = 'harvest';
-    this.stopSubModal = openHarvestModal(this.el.overlay, {
-      seasonNo: this.farm.season,
-      fieldReport: report,
-      onFinishFieldHarvest: (payout) => {
-        this.stopSubModal = null;
-        this.overlayKind = null;
-        rt.harvestingNow = false;
-        if (payout > 0) this.app.earn({ coins: payout });
-        rt.harvested = true;
-        rt.harvestReady = false;
-        rt.birds = [];
-        rt.birdUrgency = 0;
-        rt.fungus = null;
-        rt.dryAlert = false;
-        rt.nutAlert = false;
-        rt.diag = tr('Campo raccolto! Quando tutti i campi sono finiti, arriva l\'inverno.', 'Field harvested! Once all fields finish, winter begins.');
-        this.app.save();
-        this.checkAllFieldsHarvested();
-      },
-      onClose: () => {
-        this.stopSubModal = null;
-        this.overlayKind = null;
-        rt.harvestingNow = false;
-        this.renderUI();
-      },
-    });
+    if (!autoSorted) {
+      this.runFarmerToComputerThen(fieldIdx, tr('PC Raccolto…', 'Harvest PC…'), launchHarvestModal);
+    } else {
+      launchHarvestModal();
+    }
   }
 
   checkAllFieldsHarvested() {
@@ -2138,13 +2719,216 @@ export class FarmGame {
       .map((f, idx) => (f.owned ? this.runtime[idx] : null))
       .filter(Boolean);
     if (ownedRts.length > 0 && ownedRts.every((r) => r.harvested)) {
-      if (!this.el.overlay.hidden || this.app.overlayOpen?.()) {
-        this.pendingNextYear = true;
-      } else {
-        this.finishSeasonYear();
+      if (this.phase === 'growing') {
+        this.beginEndOfSeasonHaul();
       }
     } else {
       this.renderUI();
+    }
+  }
+
+  // ------------------------------------------------------------------ End-of-Season: Crate-Stacking Haul -> Farmhouse Emails -> Emerging -> Winter!
+  beginEndOfSeasonHaul() {
+    this.phase = 'hauling';
+    this.haulSteps = [];
+    this.haulPickupWait = 0;
+    this.haulElapsed = 0;
+    this.pendingNextYear = false;
+
+    const door = this.doorNorm();
+    if (!this.farmer) {
+      const p0 = this.fieldNorm(0, 0.5, 0.6);
+      this.farmer = {
+        fieldIdx: 0, nx: p0.nx, ny: p0.ny, dir: 1, facing: 1, moving: false,
+        waypoints: [], job: null, sowQueue: [], busyFlash: 0, busyPulse: 0,
+        carriedCrates: 0, crateColors: [], perspScale: 1, inHouse: false,
+        tip: null, tipCooldown: 10,
+      };
+    }
+    const fm = this.farmer;
+    fm.job = null;
+    fm.sowQueue = [];
+    fm.waypoints = [];
+    fm.busyFlash = 0;
+    fm.busyPulse = 0;
+    fm.tip = null;
+    fm.inHouse = false;
+    fm.carriedCrates = 0;
+    fm.crateColors = [];
+    fm.perspScale = this.computeFarmerPerspScale(fm.ny);
+
+    const pickupOrder = [2, 3, 0, 1].filter((idx) => {
+      const f = this.farm.fields[idx];
+      const rt = this.runtime?.[idx];
+      return f?.owned && rt && (rt.fieldCrates || 0) > 0;
+    });
+
+    let curNy = fm.ny;
+    for (const idx of pickupOrder) {
+      const pu = (idx % 2 === 0) ? 0.72 : 0.28;
+      const pField = this.fieldNorm(idx, pu, 0.56);
+      this.haulSteps.push({ nx: door.nx, ny: curNy });
+      this.haulSteps.push({ nx: door.nx, ny: pField.ny });
+      this.haulSteps.push({ nx: pField.nx, ny: pField.ny, pickupFieldIdx: idx });
+      this.haulSteps.push({ nx: door.nx, ny: pField.ny });
+      curNy = pField.ny;
+    }
+
+    this.haulSteps.push({ nx: door.nx, ny: Math.max(door.ny, curNy) });
+    this.haulSteps.push({ nx: door.nx, ny: door.ny, enterHouse: true });
+    this.renderUI();
+  }
+
+  enterFarmhouseForEmails() {
+    const door = this.doorNorm();
+    if (this.farmer) {
+      this.farmer.nx = door.nx;
+      this.farmer.ny = door.ny;
+      this.farmer.perspScale = this.computeFarmerPerspScale(door.ny);
+      this.farmer.moving = false;
+      this.farmer.carriedCrates = 0;
+      this.farmer.crateColors = [];
+      this.farmer.inHouse = true;
+    }
+    this.phase = 'house_emails';
+    this.houseEmailShown = false;
+    this.houseEmailQueue = [];
+
+    const ownedCount = this.farm.fields.filter((f) => f.owned).length;
+    const count = (ownedCount >= 2 || this.farm.season >= 2) ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const pool = CONSULTING_EMAILS.filter((e) => !this.usedEmails.has(e.id));
+      const src = pool.length ? pool : CONSULTING_EMAILS;
+      if (!pool.length) this.usedEmails.clear();
+      const pick = src[Math.floor(Math.random() * src.length)];
+      this.usedEmails.add(pick.id);
+      this.houseEmailQueue.push(pick);
+    }
+    const first = this.houseEmailQueue.shift();
+    this.pendingEmail = first ? { email: first, ttl: 999 } : null;
+    this.renderUI();
+
+    if (!this.pendingEmail) {
+      this.beginEmergingFromFarmhouse();
+    } else if (!this.isPopupOpen()) {
+      this.houseEmailShown = true;
+      this.openEmail();
+    }
+  }
+
+  beginEmergingFromFarmhouse() {
+    const door = this.doorNorm();
+    this.phase = 'emerging';
+    this.emergeTimer = 0;
+    this.emergeDuration = 1.3;
+    this.emergeStartNy = door.ny;
+    this.emergeEndNy = Math.min(0.56, door.ny + 0.152);
+    if (this.farmer) {
+      this.farmer.inHouse = false;
+      this.farmer.carriedCrates = 0;
+      this.farmer.crateColors = [];
+      this.farmer.nx = door.nx;
+      this.farmer.ny = door.ny;
+      this.farmer.perspScale = this.computeFarmerPerspScale(door.ny);
+      this.farmer.dir = 1;
+      this.farmer.facing = 1;
+      this.farmer.moving = true;
+    }
+    this.renderUI();
+  }
+
+  stepEndSeason(dt) {
+    if (dt <= 0) return;
+    const fm = this.farmer;
+
+    if (this.phase === 'hauling') {
+      this.haulElapsed = (this.haulElapsed || 0) + dt;
+      if (this.haulElapsed > 18 || !fm) {
+        this.enterFarmhouseForEmails();
+        return;
+      }
+      if (this.haulPickupWait > 0) {
+        this.haulPickupWait = Math.max(0, this.haulPickupWait - dt);
+        fm.moving = false;
+        return;
+      }
+      const spd = fm.carriedCrates > 0 ? 0.36 : 0.42;
+      let rem = dt * spd;
+      while (rem > 0 && this.haulSteps.length > 0) {
+        const st = this.haulSteps[0];
+        const dx = st.nx - fm.nx;
+        const dy = st.ny - fm.ny;
+        const dist = Math.hypot(dx, dy);
+        if (dist > rem && dist > 0.004) {
+          fm.nx += (dx / dist) * rem;
+          fm.ny += (dy / dist) * rem;
+          if (Math.abs(dx) > 0.001) {
+            fm.dir = dx >= 0 ? 1 : -1;
+            fm.facing = fm.dir;
+          }
+          fm.perspScale = this.computeFarmerPerspScale(fm.ny);
+          fm.moving = true;
+          rem = 0;
+        } else {
+          fm.nx = st.nx;
+          fm.ny = st.ny;
+          fm.perspScale = this.computeFarmerPerspScale(fm.ny);
+          rem = Math.max(0, rem - dist);
+          this.haulSteps.shift();
+
+          if (typeof st.pickupFieldIdx === 'number') {
+            const rt = this.runtime?.[st.pickupFieldIdx];
+            const f = this.farm.fields[st.pickupFieldIdx];
+            const crop = CROP_BY_ID[rt?.cropId || f?.cropId] || CROP_BY_ID.wheat;
+            const n = rt?.fieldCrates || 0;
+            if (n > 0) {
+              fm.carriedCrates = (fm.carriedCrates || 0) + n;
+              if (!Array.isArray(fm.crateColors)) fm.crateColors = [];
+              for (let k = 0; k < n; k++) fm.crateColors.push(crop.color);
+              rt.fieldCrates = 0;
+              this.haulPickupWait = 0.16;
+              break;
+            }
+          }
+          if (st.enterHouse) {
+            this.enterFarmhouseForEmails();
+            return;
+          }
+        }
+      }
+      if (this.haulSteps.length === 0 && this.phase === 'hauling') {
+        this.enterFarmhouseForEmails();
+      }
+      return;
+    }
+
+    if (this.phase === 'house_emails') {
+      if (!this.isPopupOpen()) {
+        if (this.pendingEmail && !this.houseEmailShown) {
+          this.houseEmailShown = true;
+          this.openEmail();
+        } else {
+          this.beginEmergingFromFarmhouse();
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'emerging') {
+      this.emergeTimer += dt;
+      const p = clampVal(this.emergeTimer / Math.max(0.2, this.emergeDuration), 0, 1);
+      if (fm) {
+        const door = this.doorNorm();
+        fm.inHouse = false;
+        fm.nx = door.nx;
+        fm.ny = this.emergeStartNy + (this.emergeEndNy - this.emergeStartNy) * p;
+        fm.perspScale = this.computeFarmerPerspScale(fm.ny);
+        fm.moving = p < 1;
+      }
+      if (p >= 1) {
+        if (fm) fm.moving = false;
+        this.finishSeasonYear();
+      }
     }
   }
 
@@ -2155,6 +2939,12 @@ export class FarmGame {
     this.runtime = null;
     this.farmer = null;
     this.pendingEmail = null;
+    this.haulSteps = [];
+    this.haulPickupWait = 0;
+    this.haulElapsed = 0;
+    this.houseEmailQueue = [];
+    this.houseEmailShown = false;
+    this.emergeTimer = 0;
     this.winterResumeState = null;
     this.winterSpeedBonus = 0;
     this.infoTabOpen = false;
@@ -2234,17 +3024,17 @@ export class FarmGame {
       rec.set('seeder', tr('Semina a t=0 in automatico!', 'Instant t=0 auto-sowing!'));
     }
     if ((rt && rt.birds?.some((b) => b.state !== 'flee')) || up.birdDefense === 0) {
-      if (up.birdDefense === 0) rec.set('birdDefense', tr('Protegge dai corvi!', 'Protects from crows!'));
+      if (up.birdDefense === 0) rec.set('birdDefense', tr('Spaventapasseri digitale!', 'Digital Scarecrow!'));
+      else if (up.birdDefense === 1) rec.set('birdDefense', tr('Sblocca Fotocamera IA!', 'Unlock Bird AI Camera!'));
     }
     if (crop.birds.includes('earmuff') && up.birdDefense < 3) {
-      rec.set('birdDefense', tr('Serve Laser per cuffie!', 'Laser needed for earmuffs!'));
+      rec.set('birdDefense', tr('Serve Laser-Sonoro (Lv 3)!', 'Laser-Sonic (Lv 3) for earmuffs!'));
     } else if (crop.birds.includes('shades') && up.birdDefense < 2) {
-      rec.set('birdDefense', tr('Serve Suono per occhiali!', 'Sound needed for shades!'));
+      rec.set('birdDefense', tr('Serve Suono IA (Lv 2)!', 'AI Sonic (Lv 2) for shades!'));
     } else if (crop.birds.includes('vip') && up.birdDefense < 4) {
-      rec.set('birdDefense', tr('Serve Drone per VIP!', 'Drone needed for VIP birds!'));
-    }
-    if (up.camera < 2 && up.birdDefense >= 1) {
-      rec.set('camera', tr('Automatizza difese uccelli!', 'Automates bird defenses!'));
+      rec.set('birdDefense', tr('Serve Radar Aereo (Lv 4)!', 'Sky Radar (Lv 4) for VIPs!'));
+    } else if (up.birdDefense === 1) {
+      rec.set('birdDefense', tr('Automatizza con IA!', 'Automate with Bird AI!'));
     }
     const neededFungLv = Math.max(0, crop.fungusStrains - 1);
     if (up.fungicide < neededFungLv || (rt?.fungus && rt.fungus.strains > up.fungicide + 1)) {
@@ -2316,6 +3106,7 @@ export class FarmGame {
               const recReason = nextTier ? recs.get(trk.id) : null;
               const isHi = trk.id === focusTrackId || !!recReason;
               return `<div class="fm-shop-item${isHi ? ' rec' : ''}" data-trkcard="${trk.id}">` +
+                `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${trk.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
                   `<div class="fm-shop-title-row"><b>${trackTitle(trk)}</b><span class="fm-dots">${dots}</span>` +
                   (recReason ? `<span class="fm-rec-pill">${recReason}</span>` : '') +
@@ -2339,6 +3130,7 @@ export class FarmGame {
               const active = f.cropId === c.id;
               const gatesN = c.tree.gates.length;
               return '<div class="fm-shop-item">' +
+                `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${c.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
                   `<b>${cropTitle(c)}</b> <span class="fm-chip">${tr('Base', 'Base')}: ~${c.baseYield} ${spriteImgHTML('u_coin', 12, 12)} · ${gatesN} ${gatesN === 1 ? tr('cancello', 'gate') : tr('cancelli', 'gates')}</span>` +
                   `<div class="fm-shop-desc">${isEn() ? c.descEn : c.desc}</div>` +
@@ -2351,6 +3143,7 @@ export class FarmGame {
           '</div>';
 
         body.innerHTML = fieldTabs + upgSec + cropsSec;
+        body.querySelectorAll('[data-shopicon]').forEach((cv) => drawShopItemIcon(cv, cv.dataset.shopicon));
 
         if (focusTrackId) {
           const targetEl = body.querySelector(`[data-trkcard="${focusTrackId}"]`);
@@ -2390,10 +3183,10 @@ export class FarmGame {
           const next = trk.tiers[lv + 1];
           if (!next || !this.spendCoins(next.cost)) return;
           f.upgrades[tid] = lv + 1;
+          if (tid === 'birdDefense') syncBirdModelSummary(f);
           if (this.farmer?.tip?.trackId === tid) this.farmer.tip = null;
           if (rt && !this.seasonEnded && !rt.ruined && !rt.harvested) {
             if (tid === 'seeder' && f.upgrades.seeder === 1 && rt.seededFrac < 1) {
-              // Buying Seeder Tractor mid-season immediately sends the tractor down all 4 rows!
               if (this.farmer) this.farmer.sowQueue = this.farmer.sowQueue.filter((q) => q.fieldIdx !== fIdx);
               rt.queuedSpots.fill(false);
               rt.seedingAnim = 1.0;
@@ -2403,27 +3196,41 @@ export class FarmGame {
             }
             if (tid === 'irrigation' && f.upgrades.irrigation >= 2 && rt.dryAlert) {
               rt.dryPending = false;
+              rt.dryAge = 0;
+              rt.dryDmg = 0;
               rt.autoDry = { stage: 'treating', timer: 2.2, dur: 2.2 };
               rt.waterFx = 2.4;
               rt.diag = tr('Irrigazione IA attivata: zampilli in azione!', 'Auto-Drip AI activated: sprinklers quenching dry patches!');
             }
             if (tid === 'fertilizer' && f.upgrades.fertilizer >= 2 && rt.nutAlert) {
               rt.nutPending = false;
+              rt.nutAge = 0;
+              rt.nutDmg = 0;
               rt.autoNut = { stage: 'treating', timer: 2.2, dur: 2.2 };
               rt.fertFx = 2.4;
               rt.diag = tr('Fertirrigazione IA attivata: nutrienti in arrivo!', 'Auto-Fertilizer Rover activated: feeding hungry soil!');
             }
             if (tid === 'fungusLab' && f.upgrades.fungusLab >= 2 && rt.fungus) {
               rt.fungusPending = false;
+              rt.fungus.age = 0;
+              rt.fungus.dmg = 0;
               rt.fungus.autoStage = 'treating';
               rt.fungus.autoDur = 2.2;
               rt.fungus.autoTimer = 2.2;
               rt.fungusFx = 2.3;
               rt.diag = tr('Robot fungicida IA attivato: spruzza contro il fungo!', 'Auto-Fungicide Rover activated: neutralizing purple fungus!');
             }
-            if (tid === 'birdDefense' && f.upgrades.birdDefense >= 4) {
-              for (const brd of rt.birds) {
-                this.deterBirdWithTool(rt, brd, 'drone', tr('Drone guardiano IA in volo!', 'AI Guardian Drone intercepting birds!'));
+            if (tid === 'birdDefense') {
+              if (f.upgrades.birdDefense >= 5) {
+                rt.visitors = [];
+                rt.turretCooldown = 0;
+                for (const brd of rt.birds) {
+                  this.deterBirdWithTool(rt, brd, 'drone', tr('Drone Guardiano Autonomo in volo!', 'Autonomous Guardian Drone intercepting all birds!'));
+                }
+              } else if (f.upgrades.birdDefense >= 2) {
+                for (const brd of rt.birds) {
+                  this.tryAutoBirdDefense(f, rt, brd);
+                }
               }
             }
           }
@@ -2450,23 +3257,35 @@ export class FarmGame {
 
   renderStatusBar() {
     if (!this.el.statusBar) return;
-    const calPct = this.phase === 'growing'
-      ? Math.min(100, Math.round((this.seasonElapsed / Math.max(1, this.seasonTotal)) * 100))
-      : 0;
+    const calPct = this.phase === 'prep'
+      ? 0
+      : this.phase === 'growing'
+        ? Math.min(100, Math.round((this.seasonElapsed / Math.max(1, this.seasonTotal)) * 100))
+        : 100;
     const phaseLbl = this.phase === 'prep'
       ? tr(`Anno ${this.farm.season} · Inverno`, `Year ${this.farm.season} · Winter`)
-      : this.seasonEnded
-        ? tr(`Anno ${this.farm.season} · Autunno (Raccogli!)`, `Year ${this.farm.season} · Autumn (Harvest!)`)
-        : tr(`Anno ${this.farm.season} · Stagione ${calPct}%`, `Year ${this.farm.season} · Season ${calPct}%`);
+      : this.phase === 'hauling'
+        ? tr(`Anno ${this.farm.season} · Consegna raccolto`, `Year ${this.farm.season} · Hauling harvest`)
+        : this.phase === 'house_emails'
+          ? tr(`Anno ${this.farm.season} · Email in fattoria`, `Year ${this.farm.season} · Farmhouse Emails`)
+          : this.phase === 'emerging'
+            ? tr(`Anno ${this.farm.season} · Fine stagione`, `Year ${this.farm.season} · Season complete`)
+            : this.seasonEnded
+              ? tr(`Anno ${this.farm.season} · Autunno (Raccogli!)`, `Year ${this.farm.season} · Autumn (Harvest!)`)
+              : tr(`Anno ${this.farm.season} · Stagione ${calPct}%`, `Year ${this.farm.season} · Season ${calPct}%`);
 
     const anyAuto = this.farm.fields.some((f) => f.owned && fieldAutomationScore(f) > 0);
-    const showMail = this.phase === 'growing' && !this.seasonEnded && !!this.pendingEmail;
-    const sig = `${this.phase}|${this.seasonEnded}|${this.farm.season}|${showMail}|${anyAuto}|${this.turbo}|${isEn()}`;
+    const mailCount = (this.pendingEmail ? 1 : 0) + (this.houseEmailQueue?.length || 0);
+    const showMail = (this.phase === 'house_emails' || this.phase === 'emerging') && !!this.pendingEmail;
+    const sig = `${this.phase}|${this.seasonEnded}|${this.farm.season}|${showMail}|${mailCount}|${anyAuto}|${this.turbo}|${isEn()}`;
 
     if (this._statusSig !== sig) {
       this._statusSig = sig;
+      const badgeTxt = mailCount > 1
+        ? `${tr('Email vicino!', 'Neighbor Email!')} (${mailCount})`
+        : tr('Email vicino!', 'Neighbor Email!');
       const emailBtn = showMail
-        ? `<button class="btn primary rl-mini fm-mail-pill" id="fm-open-mail">${tr('Email vicino!', 'Neighbor Email!')}</button>`
+        ? `<button class="btn primary rl-mini fm-mail-pill" id="fm-btn-email">${badgeTxt}</button>`
         : '';
       const turboBtn = this.phase === 'growing' && !this.seasonEnded && anyAuto
         ? `<button class="btn rl-mini${this.turbo ? ' olive' : ''}" id="fm-turbo">${this.turbo ? '2×' : '1×'}</button>`
@@ -2478,7 +3297,7 @@ export class FarmGame {
         emailBtn +
         turboBtn;
 
-      this.el.statusBar.querySelector('#fm-open-mail')?.addEventListener('click', () => this.openEmail());
+      this.el.statusBar.querySelector('#fm-btn-email')?.addEventListener('click', () => this.openEmail());
       this.el.statusBar.querySelector('#fm-turbo')?.addEventListener('click', () => {
         this.turbo = !this.turbo;
         this.renderStatusBar();
@@ -2492,90 +3311,9 @@ export class FarmGame {
   }
 
   renderInfoTab() {
-    const tab = this.el.infoTab;
-    if (!tab) return;
-    if (!this.infoTabOpen || !this.farm.fields[this.selectedField]?.owned) {
-      tab.hidden = true;
-      this._infoSig = '';
-      return;
-    }
-    tab.hidden = false;
-    const fIdx = this.selectedField;
-    const f = this.farm.fields[fIdx];
-    const rt = this.runtime?.[fIdx];
-    const crop = CROP_BY_ID[rt?.cropId || f.cropId] || CROP_BY_ID.wheat;
-    const autoPts = fieldAutomationScore(f);
-
-    const growthPct = !rt ? 0 : rt.harvested ? 100 : Math.round((rt.growth || 0) * 100);
-    const hpPct = !rt ? 100 : rt.ruined ? 0 : Math.round(rt.health * 100);
-
-    const birdUrg = rt ? (rt.birdUrgency || 0) : 0;
-    const fungUrg = rt && rt.fungus ? (rt.fungus.severity || 0.25) : 0;
-    const dryUrg = rt && rt.dryAlert ? (rt.dryUrgency || 0.25) : 0;
-    const nutUrg = rt && rt.nutAlert ? (rt.nutUrgency || 0.25) : 0;
-
-    const sig = `${fIdx}|${crop.id}|${isEn()}`;
-    if (this._infoSig !== sig) {
-      this._infoSig = sig;
-      tab.innerHTML =
-        '<div class="fm-info-head">' +
-          `<span class="fm-info-title">#${fIdx + 1} ${cropTitle(crop)}</span>` +
-          '<span class="fm-info-metrics" id="fm-it-metrics"></span>' +
-          `<button type="button" class="fm-info-close" id="fm-it-close" aria-label="${tr('Chiudi', 'Close')}">✕</button>` +
-        '</div>' +
-        '<div class="fm-stress-grid">' +
-          `<button type="button" class="fm-stress ok" data-stress="birds"><b><i class="fm-sdot"></i>${tr('Uccelli', 'Birds')}</b><small></small></button>` +
-          `<button type="button" class="fm-stress ok" data-stress="fungi"><b><i class="fm-sdot"></i>${tr('Funghi', 'Fungi')}</b><small></small></button>` +
-          `<button type="button" class="fm-stress ok" data-stress="water"><b><i class="fm-sdot"></i>${tr('Irrigaz.', 'Irrigation')}</b><small></small></button>` +
-          `<button type="button" class="fm-stress ok" data-stress="nut"><b><i class="fm-sdot"></i>${tr('Nutrienti', 'Nutrients')}</b><small></small></button>` +
-        '</div>';
-
-      tab.querySelector('#fm-it-close')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.infoTabOpen = false;
-        this.renderInfoTab();
-      });
-      tab.querySelectorAll('[data-stress]').forEach((btn) => btn.addEventListener('click', () => {
-        const curRt = this.runtime?.[this.selectedField];
-        if (!curRt) return;
-        const kind = btn.dataset.stress;
-        if (kind === 'birds' && curRt.birds?.some((b) => b.state !== 'flee')) {
-          this.fireManualDefense(this.selectedField);
-        } else if (kind === 'fungi' && curRt.fungus) {
-          this.openFungusForField(this.selectedField);
-        } else if (kind === 'water' && curRt.dryAlert) {
-          this.openSoilForField(this.selectedField, 'dry');
-        } else if (kind === 'nut' && curRt.nutAlert) {
-          this.openSoilForField(this.selectedField, 'nut');
-        }
-      }));
-    }
-
-    const metEl = tab.querySelector('#fm-it-metrics');
-    if (metEl) {
-      metEl.textContent = `${tr('Crescita', 'Growth')} ${growthPct}% · ${tr('Sal', 'HP')} ${hpPct}% · IA ${autoPts}/6`;
-    }
-    const updatePill = (key, urg) => {
-      const el = tab.querySelector(`[data-stress="${key}"]`);
-      if (!el) return;
-      const cls = `fm-stress ${urgencyClass(urg)}`;
-      if (el.className !== cls) el.className = cls;
-      const sm = el.querySelector('small');
-      if (sm) {
-        const lbl = urg <= 0
-          ? tr('Tutto ok', 'All good')
-          : urg < 0.38
-            ? tr('Attenzione', 'Active')
-            : urg < 0.70
-              ? tr('Urgente!', 'Urgent!')
-              : tr('CRITICO!', 'CRITICAL!');
-        if (sm.textContent !== lbl) sm.textContent = lbl;
-      }
-    };
-    updatePill('birds', birdUrg);
-    updatePill('fungi', fungUrg);
-    updatePill('water', dryUrg);
-    updatePill('nut', nutUrg);
+    this.infoTabOpen = false;
+    if (this.el.infoTab) this.el.infoTab.hidden = true;
+    this._infoSig = '';
   }
 
   renderDock() {
@@ -2596,13 +3334,19 @@ export class FarmGame {
         '</div>'
       : '';
 
-    const diagBody = rt
-      ? rt.diag
-      : tr('Prepara la stagione e acquista migliorie nel Negozio!', 'Prepare for the season & buy upgrades in the Shop!');
+    const diagBody = this.phase === 'hauling'
+      ? tr('Il contadino raccoglie e impila le casse di raccolto verso la casa colonica…', 'Farmer stacking & hauling the harvest crates up to the farmhouse…')
+      : this.phase === 'house_emails'
+        ? tr('Dentro la casa colonica: controlla le email di consulenza dei vicini!', 'Inside the farmhouse: checking neighbor consulting emails!')
+        : this.phase === 'emerging'
+          ? tr('Stagione conclusa! Il contadino esce dalla casa colonica verso il nuovo anno…', 'Season complete! Farmer stepping out of the farmhouse for the new year…')
+          : rt
+            ? rt.diag
+            : tr('Prepara la stagione e acquista migliorie nel Negozio!', 'Prepare for the season & buy upgrades in the Shop!');
     const diagTxt = `<b>#${this.selectedField + 1} ${cropTitle(crop)}:</b> ${diagBody}`;
     const quick = [];
 
-    if (rt) {
+    if (rt && this.phase === 'growing') {
       const plantedCount = rt.planted.filter(Boolean).length;
       const queuedCount = rt.queuedSpots.filter(Boolean).length;
       const hasLiveBirds = rt.birds.some((b) => (b.state === 'fly' || b.state === 'peck') && !b.beingShooed);
@@ -2619,11 +3363,21 @@ export class FarmGame {
         );
       }
 
-      if (hasLiveBirds && !rt.ruined && !rt.harvested) {
+      const hasMissedBird = up.birdDefense >= 2 && up.birdDefense < 5 && rt.birds.some((b) => (b.state === 'fly' || b.state === 'peck') && b.aiMissed);
+      const hasFalseAlarm = up.birdDefense >= 2 && up.birdDefense < 5 && Array.isArray(rt.visitors) && rt.visitors.some((v) => v.falseAlarm);
+
+      if (hasMissedBird && !rt.ruined && !rt.harvested) {
+        quick.push(`<button class="btn primary" id="fm-act-scare">${tr('? Aggiungi foto uccello!', '? Add Bird Snapshot!')}</button>`);
+      } else if (hasLiveBirds && !rt.ruined && !rt.harvested) {
         quick.push(`<button class="btn olive" id="fm-act-scare">${up.birdDefense >= 1 ? tr('Attiva difesa!', 'Fire Defense!') : tr('Scaccia!', 'Shoo Bird!')}</button>`);
       }
-      if (up.camera >= 2) {
-        quick.push(`<button class="btn" id="fm-dock-birdai">${tr('IA Uccelli', 'Bird AI')} (${Math.round(f.birdModel.accuracy * 100)}%)</button>`);
+      if (hasFalseAlarm && !rt.ruined && !rt.harvested) {
+        quick.push(`<button class="btn" id="fm-act-falsealarm" style="border-color:#d95424;color:#a63612;font-weight:800">${tr('Falso allarme!', 'False Alarm!')}</button>`);
+      }
+      if (up.birdDefense >= 2 && up.birdDefense < 5 && !this.seasonEnded) {
+        const bSpecDock = getBirdDefenseSpec(up.birdDefense);
+        const slotCount = getBirdSamples(f).length;
+        quick.push(`<button class="btn" id="fm-dock-birdai">${tr('IA Uccelli', 'Bird AI')} (${slotCount}/${bSpecDock.memCap})</button>`);
       }
       if (rt.fungus && !rt.fungus.autoStage && !rt.fungusPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-fung">${tr('Funghi!', 'Fungus!')}</button>`);
@@ -2634,6 +3388,10 @@ export class FarmGame {
       if (rt.nutAlert && !rt.autoNut && !rt.nutPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-nut">${tr('Concima!', 'Fertilize!')}</button>`);
       }
+    }
+
+    if ((this.phase === 'house_emails' || this.phase === 'emerging') && this.pendingEmail) {
+      quick.push(`<button class="btn primary" id="fm-dock-email">${tr('Apri email vicino!', 'Open Neighbor Email!')}</button>`);
     }
 
     quick.push(`<button class="btn${shouldBlink ? ' fm-shop-blink' : ''}" id="fm-dock-shop">${tr(`Negozio #${this.selectedField + 1}`, `Shop #${this.selectedField + 1}`)}</button>`);
@@ -2649,7 +3407,9 @@ export class FarmGame {
       this.renderDock();
     }));
     this.el.dock.querySelector('#fm-dock-shop')?.addEventListener('click', () => this.openShop(this.selectedField));
+    this.el.dock.querySelector('#fm-dock-email')?.addEventListener('click', () => this.openEmail());
     this.el.dock.querySelector('#fm-dock-birdai')?.addEventListener('click', () => this.openBirdTrainerForField(this.selectedField));
+    this.el.dock.querySelector('#fm-act-falsealarm')?.addEventListener('click', () => this.handleVisitorTap(this.selectedField));
     this.el.dock.querySelector('#fm-act-seed')?.addEventListener('click', () => this.manualSeedTap(this.selectedField));
     this.el.dock.querySelector('#fm-act-scare')?.addEventListener('click', () => this.fireManualDefense(this.selectedField));
     this.el.dock.querySelector('#fm-act-fung')?.addEventListener('click', () => this.openFungusForField(this.selectedField));
@@ -2659,3 +3419,4 @@ export class FarmGame {
     this.el.dock.querySelector('#fm-act-clear')?.addEventListener('click', () => this.clearRuinedField(this.selectedField));
   }
 }
+
