@@ -42,7 +42,7 @@ import {
   fieldUVToNorm, tractorSeedPose, drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
   drawNeighborReaction, NEIGHBOR_CELEBRATIONS, NEIGHBOR_ANGER_STYLES,
 } from '../js/farm/art.js';
-import { healthFromStress, selectLossDrivenFarmerTip } from '../js/farm/game.js';
+import { healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
 import {
   ETHICS_DIMENSIONS, ETHICS_QUESTIONS, ETHICS_ARCHETYPES, EXAMPLE_PARTICIPANTS,
   HAIR_STYLES, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
@@ -1379,7 +1379,12 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   autoFarm.fields[0].birdModel = { trained: true, accuracy: 1, hasSky: true, hasEarth: true, species: ['crow'] };
   assert.equal(fieldAutomationScore(manualFarm.fields[0]), 0);
   assert.equal(fieldAutomationScore(autoFarm.fields[0]), 6);
+  assert.ok(seasonDurationSec(manualFarm, 0) >= 115, `manual base season is longer (${seasonDurationSec(manualFarm, 0)}s >= 115s)`);
+  assert.ok(seasonDurationSec(autoFarm, 0.24) < 60, `automated season speeds up (${seasonDurationSec(autoFarm, 0.24)}s < 60s)`);
   assert.ok(seasonDurationSec(autoFarm, 0.24) < seasonDurationSec(manualFarm, 0), 'automation + winter fit makes season much faster');
+  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => false }, el: { overlay: { hidden: true } } }), false, 'runs when no window is open');
+  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => true }, el: { overlay: { hidden: true } } }), true, 'pauses when shop/profile/settings/modal is open');
+  assert.equal(FarmGame.prototype.isTimePaused.call({ app: { overlayOpen: () => false }, el: { overlay: { hidden: false } } }), true, 'pauses when farm minigame/email/harvest overlay is open');
 
   const cleanedFarm = sanitizeFarm({ unlocked: true, season: 4, fields: [{ owned: true, cropId: 'straw', unlockedCrops: ['wheat', 'straw'], upgrades: { seeder: 99 } }, { owned: true, cropId: 'bogus' }] });
   assert.equal(cleanedFarm.unlocked, true);
@@ -1595,6 +1600,11 @@ test('farmer profile, wardrobe & 15-question 7D AI ethics spider test (Maya, Leo
   drawFarmerAvatarCanvas(mockCv(() => shadowRects++), defP);
   drawFarmerAvatarCanvas(mockCv(() => colorRects++), sanUnlocked);
   assert.ok(shadowRects >= 8 && colorRects > shadowRects, `shadow (${shadowRects}) vs detailed customized avatar (${colorRects})`);
+
+  // Quiz uses 1-5 range sliders instead of 1-5 buttons
+  const profileSrc = readFileSync(new URL('../js/profile.js', import.meta.url), 'utf8');
+  assert.ok(profileSrc.includes('type="range"') && profileSrc.includes('min="1" max="5" step="1"'), 'AI Ethics Quiz uses 1-5 range sliders');
+  assert.ok(!profileSrc.includes('pf-stop'), 'legacy 1-5 quiz buttons removed');
 });
 
 await Promise.all(pending);

@@ -44,6 +44,7 @@ em { font-style: normal; opacity: 0.7; font-weight: 400; }
   inset: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom);
   user-select: none;
   -webkit-user-select: none;
@@ -1666,12 +1667,14 @@ canvas.admin-vcan {
 
 /* ================================================================ MY FARM (CAPSTONE MAP) */
 .fm-statusbar {
-  flex: none;
+  flex: 0 0 38px;
+  height: 38px;
+  min-height: 38px;
   display: flex;
   align-items: center;
   gap: 7px;
   margin: 4px 10px 2px;
-  padding: 5px 8px;
+  padding: 0 8px;
   background: var(--cream);
   color: var(--ink);
   box-shadow: var(--frame);
@@ -1691,9 +1694,9 @@ canvas.admin-vcan {
 
 .fm-canvas-wrap {
   position: relative;
-  flex: 1 1 180px;
-  min-height: 140px;
-  margin: 4px 10px;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 3px 10px 2px;
   box-shadow: var(--frame), var(--drop);
   background: #7eb364;
   overflow: hidden;
@@ -1803,40 +1806,68 @@ canvas.admin-vcan {
 }
 
 .fm-dock {
-  flex: none;
+  flex: 0 0 88px;
+  height: 88px;
   margin: 2px 10px 8px;
-  padding: 7px 8px;
+  padding: 6px 8px;
   background: var(--cream);
   color: var(--ink);
   box-shadow: var(--frame), var(--drop);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 4px;
+  overflow: hidden;
 }
-.fm-dock-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fm-dock-top { display: flex; align-items: center; gap: 6px; min-width: 0; height: 32px; }
 .fm-field-tabs { display: inline-flex; gap: 4px; flex: none; }
-.fm-diag { flex: 1; min-width: 0; font-size: 12px; line-height: 1.28; }
-.fm-quick-row { display: flex; flex-wrap: wrap; gap: 5px; }
-.fm-dock-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.fm-dock-actions .btn { flex: 1 1 auto; min-height: 36px; padding: 0 9px; font-size: 13px; }
+.fm-diag {
+  flex: 1;
+  min-width: 0;
+  height: 31px;
+  font-size: 11.8px;
+  line-height: 15.2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.fm-quick-row { display: flex; flex-wrap: nowrap; gap: 5px; }
+.fm-dock-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.fm-dock-actions::-webkit-scrollbar { display: none; }
+.fm-dock-actions .btn { flex: 1 1 auto; min-width: 0; min-height: 34px; height: 34px; padding: 0 5px; font-size: 11.8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* In-screen AI mini-game overlay */
+/* In-screen AI mini-game overlay (spans full #screen-farm below .topbar — constant height regardless of dock/hints!) */
 .fm-overlay {
   position: absolute;
-  inset: 0;
+  top: 52px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 9;
-  background: rgba(20, 32, 38, 0.72);
+  background: rgba(20, 32, 38, 0.76);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 6px;
+  padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
 .fm-card {
   width: 100%;
-  max-width: 380px;
+  max-width: 390px;
+  max-height: 100%;
+  overflow-y: auto;
   margin: auto 0;
   background: var(--cream);
   color: var(--ink);
@@ -1876,11 +1907,14 @@ canvas.admin-vcan {
 .fm-slider-row { display: flex; flex-direction: column; gap: 2px; font-size: 12px; text-align: center; }
 .fm-controls-box { display: flex; flex-direction: column; gap: 4px; }
 .fm-note {
+  min-height: 38px;
   font-size: 12px;
-  line-height: 1.32;
+  line-height: 1.3;
   padding: 5px 7px;
   background: #efe6d6;
   box-shadow: var(--frame);
+  display: flex;
+  align-items: center;
 }
 .fm-note.ok { background: #dff0dc; color: #204d2d; }
 .fm-note.warn { background: #fae0d8; color: #7a281d; }
@@ -2115,19 +2149,27 @@ canvas.admin-vcan {
   image-rendering: pixelated;
 }
 
-/* Bottom-of-screen dismissible Farmer Hint Bar (above #fm-dock, never overlapping field!) */
+/* Dedicated constant-height bottom slot for dismissible Farmer Hint Bar (above #fm-dock, never on field, 0px layout shift!) */
+.fm-tip-slot {
+  flex: 0 0 46px;
+  height: 46px;
+  margin: 2px 10px 2px;
+  display: flex;
+  align-items: stretch;
+}
 .fm-tip-bar {
-  flex: none;
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px 10px;
+  gap: 7px;
+  padding: 4px 7px 4px 9px;
   background: #fff9e6;
   color: var(--ink);
-  border-top: 2px solid #d99116;
-  box-shadow: inset 4px 0 0 #f0a835;
-  font-size: 12px;
-  line-height: 1.25;
+  box-shadow: var(--frame), inset 4px 0 0 #f0a835;
+  font-size: 11.5px;
+  line-height: 1.2;
+  overflow: hidden;
 }
 .fm-tip-bar[hidden] { display: none !important; }
 .fm-tip-avatar {
@@ -2140,10 +2182,16 @@ canvas.admin-vcan {
   flex: 1;
   min-width: 0;
   font-weight: 700;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .fm-tip-shop {
   flex: none;
-  padding: 4px 8px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 8px;
   font-size: 11.5px;
 }
 .fm-tip-close {
@@ -2288,45 +2336,112 @@ canvas.admin-vcan {
   font-weight: 700;
   line-height: 1.28;
 }
-.pf-qscale {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
-  padding: 4px 0;
-  touch-action: pan-y;
+.pf-slider-wrap {
+  --thumb-w: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 0;
+}
+.pf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  display: block;
+}
+.pf-range:focus-visible {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+}
+.pf-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border: 2px solid var(--ink);
+  box-sizing: border-box;
+  background: #e3dac8;
+}
+.pf-slider-wrap.touched .pf-range::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #3c945b 0%, #3c945b var(--pct, 50%), #efe7d6 var(--pct, 50%), #efe7d6 100%);
+}
+.pf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 0;
+  border: 2.5px solid var(--ink);
+  box-sizing: border-box;
+  background: #dfd6c5;
+}
+.pf-slider-wrap.touched .pf-range::-webkit-slider-thumb {
+  background: var(--gold);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55);
+}
+.pf-range::-moz-range-track {
+  height: 10px;
+  border: 2px solid var(--ink);
+  box-sizing: border-box;
+  background: #e3dac8;
+}
+.pf-slider-wrap.touched .pf-range::-moz-range-track {
+  background: linear-gradient(90deg, #3c945b 0%, #3c945b var(--pct, 50%), #efe7d6 var(--pct, 50%), #efe7d6 100%);
+}
+.pf-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  border: 2.5px solid var(--ink);
+  box-sizing: border-box;
+  background: #dfd6c5;
+}
+.pf-slider-wrap.touched .pf-range::-moz-range-thumb {
+  background: var(--gold);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55);
+}
+.pf-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding: 0;
+  margin-top: -2px;
   user-select: none;
 }
-.pf-qscale::before {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 50%;
-  height: 4px;
-  transform: translateY(-50%);
-  background: #dfd3be;
-  z-index: 0;
-}
-.pf-stop {
-  position: relative;
-  z-index: 1;
-  height: 34px;
-  border: 2px solid var(--ink);
-  background: #fbf7ef;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 800;
-  cursor: pointer;
+.pf-qtick {
+  width: 22px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  color: #6d6354;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
 }
-.pf-stop.on {
-  background: var(--tomato);
-  color: #ffffff;
-  transform: scale(1.06);
+.pf-qtick i {
+  display: block;
+  width: 2px;
+  height: 5px;
+  background: #9c907d;
+}
+.pf-qtick b {
+  font-weight: inherit;
+}
+.pf-qtick.on {
+  color: #1a6d42;
+  font-weight: 800;
+}
+.pf-qtick.on i {
+  width: 3px;
+  height: 6px;
+  background: #1a6d42;
+}
+.pf-qtick.on b {
+  transform: scale(1.12);
 }
 .pf-qends {
   display: flex;

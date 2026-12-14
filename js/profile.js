@@ -1405,11 +1405,13 @@ export function openProfileSheet({
           const qCards = ETHICS_QUESTIONS.map((q, idx) => {
             const val = draftAnswers[idx];
             const touched = Number.isInteger(val);
+            const shownVal = touched ? val : 3;
+            const pct = ((shownVal - 1) / 4) * 100;
             const curLabel = touched
               ? `${val}/5 · ${isEn() ? q.labelsEn[val - 1] : q.labels[val - 1]}`
-              : tr('Tocca un valore 1–5', 'Tap or slide 1–5');
-            const stops = [1, 2, 3, 4, 5].map((n) =>
-              `<button type="button" class="pf-stop${val === n ? ' on' : ''}" data-qidx="${idx}" data-qval="${n}" aria-label="${q.id} ${n}"><span>${n}</span></button>`,
+              : tr('Muovi il cursore (1–5)', 'Slide 1–5');
+            const ticks = [1, 2, 3, 4, 5].map((n) =>
+              `<span class="pf-qtick${val === n ? ' on' : ''}" data-qidx="${idx}" data-qval="${n}"><i></i><b>${n}</b></span>`,
             ).join('');
 
             return `<div class="pf-qcard${touched ? ' done' : ''}" data-qcard="${idx}">` +
@@ -1418,7 +1420,10 @@ export function openProfileSheet({
                 `<span class="pf-qval${touched ? ' on' : ''}" id="pf-qval-${idx}">${curLabel}</span>` +
               '</div>' +
               `<div class="pf-qtext">${isEn() ? q.qEn : q.q}</div>` +
-              `<div class="pf-qscale" data-qtrack="${idx}">${stops}</div>` +
+              `<div class="pf-slider-wrap${touched ? ' touched' : ''}" data-qwrap="${idx}" style="--pct:${pct}%">` +
+                `<input type="range" class="pf-range" id="pf-qrange-${idx}" data-qrange="${idx}" min="1" max="5" step="1" value="${shownVal}" aria-label="${q.id}: ${isEn() ? q.qEn : q.q}">` +
+                `<div class="pf-slider-ticks" aria-hidden="true">${ticks}</div>` +
+              '</div>' +
               '<div class="pf-qends">' +
                 `<span>1 = ${isEn() ? q.minLblEn : q.minLbl}</span>` +
                 `<span>5 = ${isEn() ? q.maxLblEn : q.maxLbl}</span>` +
@@ -1431,8 +1436,8 @@ export function openProfileSheet({
               '<div class="pf-quiz-intro">' +
                 `<b>${tr('Test della Personalità Etica IA (15 domande)', 'AI Ethics Personality Test (15 questions)')}</b>` +
                 `<p>${tr(
-                  'Non esistono risposte giuste o sbagliate! Muovi o tocca i cursori da 1 a 5 (3 = neutrale) per calcolare le tue 7 dimensioni nello Spider Diagram e scoprire quale tipo di agricoltore-IA sei.',
-                  'There are no right or wrong answers! Tap or slide from 1 to 5 (3 = midpoint) to calculate your 7 spider dimensions and discover your AI-farmer ethics archetype.',
+                  'Non esistono risposte giuste o sbagliate! Muovi i cursori da 1 a 5 (3 = neutrale) per calcolare le tue 7 dimensioni nello Spider Diagram e scoprire quale tipo di agricoltore-IA sei.',
+                  'There are no right or wrong answers! Move each slider from 1 to 5 (3 = midpoint) to calculate your 7 spider dimensions and discover your AI-farmer ethics archetype.',
                 )}</p>` +
                 (!prof.quizDone
                   ? `<div class="pf-reward-teaser">${tr('Premio immediato al completamento: <b>Cappello Smeraldo Etica-IA</b> + <b>Maglietta Oro Pioniere</b> gratis!', 'Instant completion reward: free <b>Agri-AI Emerald Hat</b> + <b>Pioneer Gold Tee</b>!')}</div>`
@@ -1672,16 +1677,23 @@ export function openProfileSheet({
           scrollSheetTop();
         });
 
-        // Interactive 1..5 Slider Tracks (supports both direct tap AND horizontal pointer drag!)
+        // Interactive 1..5 Range Sliders (supports smooth dragging, track/midpoint tap, keyboard arrows, and tick click!)
         const setAnswerValue = (qIdx, val) => {
           if (!Number.isInteger(val) || val < 1 || val > 5) return;
+          const rangeEl = body.querySelector(`#pf-qrange-${qIdx}`);
+          if (rangeEl && Number(rangeEl.value) !== val) rangeEl.value = String(val);
+          const wrapEl = body.querySelector(`[data-qwrap="${qIdx}"]`);
+          if (wrapEl) {
+            wrapEl.classList.add('touched');
+            wrapEl.style.setProperty('--pct', `${((val - 1) / 4) * 100}%`);
+          }
           if (draftAnswers[qIdx] === val) return;
           draftAnswers[qIdx] = val;
 
           const card = body.querySelector(`[data-qcard="${qIdx}"]`);
           card?.classList.add('done');
-          card?.querySelectorAll('.pf-stop').forEach((stBtn) => {
-            stBtn.classList.toggle('on', Number(stBtn.dataset.qval) === val);
+          card?.querySelectorAll('.pf-qtick').forEach((tk) => {
+            tk.classList.toggle('on', Number(tk.dataset.qval) === val);
           });
           const qObj = ETHICS_QUESTIONS[qIdx];
           const valEl = body.querySelector(`#pf-qval-${qIdx}`);
@@ -1703,34 +1715,44 @@ export function openProfileSheet({
           }
         };
 
-        body.querySelectorAll('[data-qval]').forEach((b) => {
-          b.addEventListener('click', () => {
-            setAnswerValue(Number(b.dataset.qidx), Number(b.dataset.qval));
+        body.querySelectorAll('[data-qwrap]').forEach((wrap) => {
+          const qIdx = Number(wrap.dataset.qwrap);
+          const rng = wrap.querySelector('input[data-qrange]');
+          if (!rng) return;
+          let downX = 0;
+          let downY = 0;
+          const commitFromRange = () => setAnswerValue(qIdx, Number(rng.value));
+          rng.addEventListener('input', commitFromRange);
+          rng.addEventListener('change', commitFromRange);
+          rng.addEventListener('keyup', (e) => {
+            if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key === ' ' || e.key === 'Enter') {
+              commitFromRange();
+            }
           });
+          // Allow deliberately clicking/tapping midpoint 3 (where value is already 3) across Chrome, Safari & Firefox!
+          const recordDown = (e) => {
+            downX = typeof e.clientX === 'number' ? e.clientX : 0;
+            downY = typeof e.clientY === 'number' ? e.clientY : 0;
+          };
+          const onRelease = (e) => {
+            if (e.target.closest?.('.pf-qtick')) return;
+            const cx = typeof e.clientX === 'number' ? e.clientX : downX;
+            const cy = typeof e.clientY === 'number' ? e.clientY : downY;
+            if (Math.hypot(cx - downX, cy - downY) < 14) {
+              requestAnimationFrame(commitFromRange);
+            }
+          };
+          wrap.addEventListener('pointerdown', recordDown, true);
+          wrap.addEventListener('mousedown', recordDown, true);
+          wrap.addEventListener('pointerup', onRelease, true);
+          wrap.addEventListener('mouseup', onRelease, true);
+          wrap.addEventListener('click', onRelease, true);
         });
 
-        body.querySelectorAll('[data-qtrack]').forEach((track) => {
-          const qIdx = Number(track.dataset.qtrack);
-          let dragging = false;
-          const pickFromEvent = (e) => {
-            const r = track.getBoundingClientRect();
-            if (r.width <= 0) return;
-            const ratio = clamp((e.clientX - r.left) / r.width, 0, 0.9999);
-            const v = Math.min(5, Math.max(1, Math.floor(ratio * 5) + 1));
-            setAnswerValue(qIdx, v);
-          };
-          track.addEventListener('pointerdown', (e) => {
-            dragging = true;
-            try { track.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-            pickFromEvent(e);
+        body.querySelectorAll('.pf-qtick[data-qval]').forEach((tk) => {
+          tk.addEventListener('click', () => {
+            setAnswerValue(Number(tk.dataset.qidx), Number(tk.dataset.qval));
           });
-          track.addEventListener('pointermove', (e) => {
-            if (!dragging) return;
-            pickFromEvent(e);
-          });
-          const endDrag = () => { dragging = false; };
-          track.addEventListener('pointerup', endDrag);
-          track.addEventListener('pointercancel', endDrag);
         });
 
         body.querySelector('#pf-submit-quiz')?.addEventListener('click', () => {

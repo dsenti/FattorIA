@@ -49,12 +49,12 @@ function clampVal(v, a, b) {
   return Math.max(a, Math.min(b, v));
 }
 
-// Log-hyperbolic diminishing-loss curve: the first few percent drop very fast (s=0.02 -> 95%, s=0.08 -> 87%),
-// then slower and slower (s=0.4 -> 75%, s=1.2 -> 69%, s=3.5 -> 65%), keeping manual play much easier!
+// Log-hyperbolic diminishing-loss curve: first few percent drop fast, then slow down smoothly,
+// motivating upgrades (<50% harvest on un-upgraded manual play, up to 100% with AI automation).
 export function healthFromStress(s) {
   if (!Number.isFinite(s) || s <= 0) return 1;
-  const x = Math.log1p(s * 14);
-  return 1 - 0.54 * (x / (x + 2.2));
+  const x = Math.log1p(s * 16);
+  return 1 - 0.74 * (x / (x + 1.85));
 }
 
 // Selects the single farmer hint corresponding to what is costing the player the MOST harvest/time right now!
@@ -312,6 +312,10 @@ export class FarmGame {
     this.renderUI();
   }
 
+  isTimePaused() {
+    return Boolean(this.app.overlayOpen?.() || (this.el.overlay && !this.el.overlay.hidden));
+  }
+
   reset() {
     this.hide();
     this.selectedField = 0;
@@ -326,32 +330,43 @@ export class FarmGame {
     this.runtime = null;
     this.farmer = null;
     this.dismissedTips.clear();
+    this.usedEmails.clear();
+    this.emailCooldown = 12;
     this.pendingEmail = null;
+    this.sceneTime = 0;
     this._statusSig = '';
     this._infoSig = '';
     this._tipSig = '';
     if (this.el.overlay) this.el.overlay.hidden = true;
     if (this.el.infoTab) this.el.infoTab.hidden = true;
     if (this.el.tipBar) this.el.tipBar.hidden = true;
+    this.renderUI();
+    if (this.el.canvas) {
+      this.hitBoxes = drawFarmsteadScene(this.el.canvas, this.viewSnapshot(), 0);
+    }
   }
 
   startLoop() {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.lastTs = performance.now();
+    if (typeof this.sceneTime !== 'number') this.sceneTime = 0;
     const tick = (now) => {
       if (!this.active) return;
       const dt = Math.min(0.1, Math.max(0, (now - this.lastTs) / 1000));
       this.lastTs = now;
-      // Stressors continue running live even while solving a mini-game (#fm-overlay)!
-      const paused = this.app.overlayOpen();
-      if (this.phase === 'growing' && !paused) {
-        this.stepGrowing(dt * (this.turbo ? 1.85 : 1));
+      // Pause time completely whenever ANY window (minigame, shop, email, profile, settings, help) is open over the fields!
+      const paused = this.isTimePaused();
+      if (!paused) {
+        this.sceneTime += dt;
+        if (this.phase === 'growing') {
+          this.stepGrowing(dt * (this.turbo ? 1.85 : 1));
+        }
+        if (this.pendingNextYear && this.el.overlay.hidden) {
+          this.pendingNextYear = false;
+          this.finishSeasonYear();
+        }
       }
-      if (this.pendingNextYear && this.el.overlay.hidden && !paused) {
-        this.pendingNextYear = false;
-        this.finishSeasonYear();
-      }
-      this.hitBoxes = drawFarmsteadScene(this.el.canvas, this.viewSnapshot(), now / 1000);
+      this.hitBoxes = drawFarmsteadScene(this.el.canvas, this.viewSnapshot(), this.sceneTime);
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -412,24 +427,33 @@ export class FarmGame {
       harvested: false,
       birds: [],
       birdUrgency: 0,
-      nextBirdIn: 8.5 + idx * 3.0,
+      nextBirdIn: 7.5 + idx * 2.5,
       birdSeq: 1,
+      manualBirdChases: 0,
+      stressorCooldown: 0,
       fungus: null,
       fungusPending: false,
       fungusSpawned: 0,
-      fungusThresholds: crop.soilComplexity >= 3 ? [0.42 + (idx % 2) * 0.05, 0.76] : [0.46 + (idx % 2) * 0.05],
+      fungusThresholds: crop.soilComplexity >= 3
+        ? [0.28 + (idx % 2) * 0.03, 0.54 + (idx % 2) * 0.03, 0.78]
+        : [0.32 + (idx % 2) * 0.04, 0.70 + (idx % 2) * 0.03],
       dryAlert: false,
       dryPending: false,
       dryUrgency: 0,
+      drySpotScale: 1,
+      autoDry: null,
       dryWavesDone: 0,
-      dryThresholds: [0.22 + (idx % 2) * 0.05],
+      dryThresholds: [0.15 + (idx % 2) * 0.04, 0.54 + (idx % 2) * 0.04],
       nutAlert: false,
       nutPending: false,
       nutUrgency: 0,
+      nutSpotScale: 1,
+      autoNut: null,
       nutWavesDone: 0,
-      nutThresholds: crop.soilComplexity >= 2 ? [0.64 + (idx % 2) * 0.04] : [],
+      nutThresholds: crop.soilComplexity >= 2 ? [0.24 + (idx % 2) * 0.04, 0.64 + (idx % 2) * 0.04] : [],
       waterFx: 0,
       fertFx: 0,
+      fungusFx: 0,
       activeFx: null,
       killedByBirds: 0,
       killedByFungus: 0,
@@ -459,7 +483,7 @@ export class FarmGame {
     this.seasonElapsed = 0;
     this.seasonEnded = false;
     this.pendingNextYear = false;
-    this.seasonTotal = Math.max(38, Math.round(seasonDurationSec(this.farm, this.winterSpeedBonus) * 0.94));
+    this.seasonTotal = Math.max(42, Math.round(seasonDurationSec(this.farm, this.winterSpeedBonus)));
     this.emailCooldown = 12;
     this.pendingEmail = null;
     this.dismissedTips.clear();
@@ -604,7 +628,7 @@ export class FarmGame {
     return wps;
   }
 
-  assignFarmerJob({ type, fieldIdx, u, v, workSec, extraUVs = [], statusText = '', onComplete = null }) {
+  assignFarmerJob({ type, fieldIdx, u, v, workSec, extraUVs = [], faceTargetNx = null, statusText = '', onComplete = null }) {
     if (!this.farmer) return false;
     const route = this.buildFarmerRoute(fieldIdx, u, v, extraUVs);
     const travelWps = extraUVs.length > 0 ? route.slice(0, route.length - extraUVs.length) : route;
@@ -618,6 +642,8 @@ export class FarmGame {
       workTotal: workSec,
       workLeft: workSec,
       workWps,
+      workSpeed: FARMER_SPEED,
+      faceTargetNx,
       statusText: statusText || this.farmerTaskLabel(type, fieldIdx),
       onComplete,
     };
@@ -694,37 +720,78 @@ export class FarmGame {
       return;
     }
 
-    if (fm.waypoints.length > 0) {
-      const wp = fm.waypoints[0];
-      const dx = wp.nx - fm.nx, dy = wp.ny - fm.ny;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 0.008) {
-        const step = Math.min(dist, dt * FARMER_SPEED);
-        fm.nx += (dx / dist) * step;
-        fm.ny += (dy / dist) * step;
-        if (Math.abs(dx) > 0.002) fm.dir = dx >= 0 ? 1 : -1;
-        fm.moving = true;
-      } else {
-        fm.nx = wp.nx;
-        fm.ny = wp.ny;
-        fm.waypoints.shift();
-      }
-      if (fm.waypoints.length > 0) return;
-    }
-
+    // Phase 1: Sprinting to the target spot / field corner BEFORE workSec starts!
     if (!fm.job.arrived) {
+      if (fm.waypoints.length > 0) {
+        const wp = fm.waypoints[0];
+        const dx = wp.nx - fm.nx, dy = wp.ny - fm.ny;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.008) {
+          const step = Math.min(dist, dt * FARMER_SPEED);
+          fm.nx += (dx / dist) * step;
+          fm.ny += (dy / dist) * step;
+          if (Math.abs(dx) > 0.002) fm.dir = dx >= 0 ? 1 : -1;
+          fm.moving = true;
+        } else {
+          fm.nx = wp.nx;
+          fm.ny = wp.ny;
+          fm.waypoints.shift();
+        }
+        if (fm.waypoints.length > 0) return;
+      }
+
       fm.job.arrived = true;
       fm.fieldIdx = fm.job.fieldIdx;
       if (fm.job.workWps && fm.job.workWps.length > 0) {
+        // Pace the field-walk speed across all rows so the farmer walks continuously for the entire workTotal buff!
+        let pathLen = 0;
+        let px0 = fm.nx, py0 = fm.ny;
+        for (const w of fm.job.workWps) {
+          pathLen += Math.hypot(w.nx - px0, w.ny - py0);
+          px0 = w.nx; py0 = w.ny;
+        }
+        fm.job.workSpeed = Math.max(0.05, pathLen / Math.max(0.35, fm.job.workTotal));
         fm.waypoints = fm.job.workWps.slice();
         fm.job.workWps = [];
+        fm.moving = true;
       } else {
         fm.moving = false;
+        if (typeof fm.job.faceTargetNx === 'number') {
+          fm.dir = fm.job.faceTargetNx >= fm.nx ? 1 : -1;
+        }
+      }
+    }
+
+    // Phase 2: Performing the task! If workWps were loaded (water / spray / fert), walk across the field WHILE workLeft ticks down!
+    if (fm.waypoints.length > 0) {
+      const spd = fm.job.workSpeed || FARMER_SPEED;
+      let remMove = dt * spd;
+      while (remMove > 0 && fm.waypoints.length > 0) {
+        const wp = fm.waypoints[0];
+        const dx = wp.nx - fm.nx, dy = wp.ny - fm.ny;
+        const dist = Math.hypot(dx, dy);
+        if (dist > remMove) {
+          fm.nx += (dx / dist) * remMove;
+          fm.ny += (dy / dist) * remMove;
+          if (Math.abs(dx) > 0.001) fm.dir = dx >= 0 ? 1 : -1;
+          remMove = 0;
+          fm.moving = true;
+        } else {
+          fm.nx = wp.nx;
+          fm.ny = wp.ny;
+          remMove -= dist;
+          fm.waypoints.shift();
+        }
+      }
+      if (fm.waypoints.length === 0) fm.moving = false;
+    } else {
+      fm.moving = false;
+      if (typeof fm.job.faceTargetNx === 'number') {
+        fm.dir = fm.job.faceTargetNx >= fm.nx ? 1 : -1;
       }
     }
 
     fm.job.workLeft = Math.max(0, fm.job.workLeft - dt);
-    if (fm.waypoints.length === 0) fm.moving = false;
 
     if (fm.job.workLeft <= 0) {
       const doneJob = fm.job;
@@ -859,6 +926,7 @@ export class FarmGame {
       }
       if (rt.waterFx > 0) rt.waterFx = Math.max(0, rt.waterFx - dt);
       if (rt.fertFx > 0) rt.fertFx = Math.max(0, rt.fertFx - dt);
+      if (rt.fungusFx > 0) rt.fungusFx = Math.max(0, rt.fungusFx - dt);
       if (rt.activeFx) {
         rt.activeFx.ttl -= dt;
         if (rt.activeFx.ttl <= 0) rt.activeFx = null;
@@ -903,103 +971,222 @@ export class FarmGame {
         rt.lossByCause.seeding += sLoss;
       }
 
-      // ---- 1. Birds: fly in -> peck -> occasionally kill a plant if ignored for 6s+ (max 2 kills per bird, gentle!)
+      // ---- 1. Birds: visibly fly onto the field -> get treated ('deterred') if automated, or land & peck -> flee!
       for (const b of rt.birds) {
         b.age += dt;
-        if (b.state === 'fly' && b.age >= 2.4) {
-          b.state = 'peck';
-          b.peckTimer = 6.2;
-          b.killsDone = 0;
-          this.tryAutoBirdDefense(f, rt, b, 'earth');
-        } else if (b.state === 'peck' && !rt.harvestReady) {
-          const bLoss = dt * 0.036;
-          rt.stress += bLoss;
-          rt.lossByCause.birds += bLoss;
-          if (typeof b.targetSpot !== 'number' || !rt.planted[b.targetSpot] || rt.spotState[b.targetSpot] === 'dead') {
-            const live = this.findLiveSpots(rt);
-            b.targetSpot = live.length ? live[Math.floor(Math.random() * live.length)] : null;
+        if (b.state === 'fly') {
+          if (typeof b.startU === 'number' && typeof b.destU === 'number') {
+            const p = Math.min(1, b.age / 1.35);
+            const ease = 1 - (1 - p) * (1 - p);
+            b.u = b.startU + (b.destU - b.startU) * ease;
+            b.v = b.startV + (b.destV - b.startV) * ease;
           }
-          if (typeof b.targetSpot === 'number') {
-            const sc = spotCoords(b.targetSpot);
-            b.u += (sc.u - b.u) * Math.min(1, dt * 3.0);
-            b.v += (sc.v - b.v) * Math.min(1, dt * 3.0);
-            b.peckTimer = (b.peckTimer ?? 6.2) - dt;
-            if (b.peckTimer <= 0) {
-              const killed = this.killPlantSpot(rt, b.targetSpot, 'bird-kill');
-              b.killsDone = (b.killsDone || 0) + 1;
-              if (killed) {
-                rt.diag = tr(
-                  'Un uccello ha beccato una pianta (-1)! Toccalo o compra Difese anti-uccelli!',
-                  'A bird killed a plant (-1)! Tap it or buy Bird Defenses in the Shop!',
-                );
+          // Once the bird has visibly flown over the field (~1.05s), fire any sky-capable automated defense!
+          if (!b.skyChecked && b.age >= 1.05) {
+            b.skyChecked = true;
+            this.tryAutoBirdDefense(f, rt, b, 'sky');
+          }
+          if (b.state === 'fly' && b.age >= 1.48) {
+            b.state = 'peck';
+            b.peckAge = 0;
+            b.peckTimer = 6.2;
+            b.killsDone = 0;
+          }
+        } else if (b.state === 'peck' && !rt.harvestReady) {
+          b.peckAge = (b.peckAge || 0) + dt;
+          // Let earth-only AI models visibly observe the landed bird pecking for ~0.75s before firing!
+          const autoEarthReady = up.birdDefense >= 1 && (up.birdDefense >= 4 || (up.camera >= 2 && f.birdModel?.trained && f.birdModel?.hasEarth));
+          if (!b.earthChecked && b.peckAge >= 0.75) {
+            b.earthChecked = true;
+            this.tryAutoBirdDefense(f, rt, b, 'earth');
+          }
+          if (b.state === 'peck') {
+            if (!autoEarthReady || b.earthChecked) {
+              const bLoss = dt * (b.beingShooed ? 0.085 : 0.040);
+              rt.stress += bLoss;
+              rt.lossByCause.birds += bLoss;
+            }
+            if (typeof b.targetSpot !== 'number' || !rt.planted[b.targetSpot] || rt.spotState[b.targetSpot] === 'dead') {
+              const live = this.findLiveSpots(rt);
+              b.targetSpot = live.length ? live[Math.floor(Math.random() * live.length)] : null;
+            }
+            if (typeof b.targetSpot === 'number') {
+              const sc = spotCoords(b.targetSpot);
+              b.u += (sc.u - b.u) * Math.min(1, dt * 3.0);
+              b.v += (sc.v - b.v) * Math.min(1, dt * 3.0);
+              if (!b.beingShooed) {
+                b.peckTimer = (b.peckTimer ?? 6.2) - dt;
+                if (b.peckTimer <= 0) {
+                  const killed = this.killPlantSpot(rt, b.targetSpot, 'bird-kill');
+                  b.killsDone = (b.killsDone || 0) + 1;
+                  if (killed) {
+                    rt.diag = tr(
+                      'Un uccello ha beccato una pianta (-1)! Toccalo o compra Difese anti-uccelli!',
+                      'A bird killed a plant (-1)! Tap it or buy Bird Defenses in the Shop!',
+                    );
+                  }
+                  if (b.killsDone >= 2) {
+                    b.state = 'flee';
+                    b.fleeVx = b.u < 0.5 ? -0.30 : 0.30;
+                  } else {
+                    const remaining = this.findLiveSpots(rt);
+                    b.targetSpot = remaining.length ? remaining[Math.floor(Math.random() * remaining.length)] : null;
+                    b.peckTimer = 6.5 + rt.killedByBirds * 2.0;
+                  }
+                  this.renderDock();
+                }
               }
-              if (b.killsDone >= 2) {
-                b.state = 'flee'; // Bird is full and flies away after at most 2 plants!
-              } else {
-                const remaining = this.findLiveSpots(rt);
-                b.targetSpot = remaining.length ? remaining[Math.floor(Math.random() * remaining.length)] : null;
-                b.peckTimer = 6.5 + rt.killedByBirds * 2.0;
-              }
-              this.renderDock();
             }
           }
+        } else if (b.state === 'deterred') {
+          // Visible deterrent treatment reaction (~0.95s: startled flutter + beam/sound/scarecrow/drone FX) before fleeing!
+          b.deterTtl = (b.deterTtl ?? 0.95) - dt;
+          b.v -= dt * 0.07;
+          if (rt.activeFx) {
+            rt.activeFx.targetU = b.u;
+            rt.activeFx.targetV = b.v;
+          }
+          if (b.deterTtl <= 0) {
+            b.state = 'flee';
+          }
         } else if (b.state === 'flee') {
-          b.v -= dt * 0.62;
+          b.u += (b.fleeVx || 0) * dt;
+          b.v -= dt * 0.72;
         }
       }
-      rt.birds = rt.birds.filter((b) => !(b.state === 'flee' && b.v < -0.18) && b.age < 19);
+      rt.birds = rt.birds.filter((b) => !(b.state === 'flee' && (b.v < -0.22 || b.u < -0.25 || b.u > 1.25)) && b.age < 24);
 
-      const liveBirds = rt.birds.filter((b) => b.state !== 'flee');
+      const liveBirds = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck');
       rt.birdUrgency = liveBirds.length > 0
         ? Math.min(1, Math.max(0.22, (rt.birdUrgency || 0.22) + dt * 0.055 * liveBirds.length))
         : 0;
 
-      // ---- 2. Field-Wide Fungus Warning (random purple soil spots + drooping plants + big FUNGUS! warning sign)
+      // ---- 2. Field-Wide Fungus Warning (visibly commences -> either automated rover sprays & dissolves it, or awaits player!)
       if (rt.fungus) {
-        rt.fungus.severity = Math.min(1, rt.fungus.severity + dt * 0.024);
-        if (!rt.harvestReady && !rt.fungusPending) {
-          const fLoss = dt * 0.044;
-          rt.stress += fLoss;
-          rt.lossByCause.fungus += fLoss;
-          rt.fungus.killTimer = (rt.fungus.killTimer ?? 9.5) - dt;
-          if (rt.fungus.killTimer <= 0) {
-            rt.fungus.killTimer = 10.5;
-            const live = this.findLiveSpots(rt);
-            if (live.length > 0) {
-              const pick = live[Math.floor(Math.random() * live.length)];
-              if (this.killPlantSpot(rt, pick, 'fungus-kill')) {
-                rt.diag = tr(
-                  'Il fungo ha fatto morire una pianta (-1)! Tocca il segnale FUNGO! sopra il campo!',
-                  'Fungus killed a plant (-1)! Tap the big FUNGUS! warning sign above the field!',
-                );
-                this.renderDock();
+        if (rt.fungus.autoStage === 'onset') {
+          rt.fungus.autoTimer -= dt;
+          const p = 1 - Math.max(0, rt.fungus.autoTimer) / Math.max(0.1, rt.fungus.autoDur || 1.4);
+          rt.fungus.spotScale = 0.42 + 0.58 * p;
+          if (rt.fungus.autoTimer <= 0) {
+            rt.fungus.autoStage = 'treating';
+            rt.fungus.autoDur = 2.3;
+            rt.fungus.autoTimer = 2.3;
+            rt.fungusFx = 2.4;
+            if (rt.fungus.hasAllChems !== false) {
+              rt.diag = tr('Robot fungicida IA in azione: macchie viola neutralizzate!', 'Auto-Fungicide Rover spraying: neutralizing purple fungus!');
+            } else {
+              rt.stress += 0.22;
+              rt.lossByCause.fungus += 0.22;
+              rt.diag = tr('Robot fungicida IA attivo, ma compra anche il Fungicida Viola/Smeraldo!', 'Auto-Fungicide Rover active, but buy Violet/Emerald Fungicide for 100%!');
+            }
+            this.renderDock();
+          }
+        } else if (rt.fungus.autoStage === 'treating') {
+          rt.fungus.autoTimer -= dt;
+          rt.fungus.spotScale = Math.max(0, rt.fungus.autoTimer / Math.max(0.1, rt.fungus.autoDur || 2.3));
+          if (rt.fungus.autoTimer <= 0) {
+            rt.fungus = null;
+            if (crop.soilComplexity === 1) rt.stressorCooldown = 3.0;
+            this.renderDock();
+          }
+        } else {
+          rt.fungus.spotScale = 1;
+          rt.fungus.severity = Math.min(1, rt.fungus.severity + dt * 0.024);
+          if (!rt.harvestReady && !rt.fungusPending) {
+            const fLoss = dt * 0.044;
+            rt.stress += fLoss;
+            rt.lossByCause.fungus += fLoss;
+            rt.fungus.killTimer = (rt.fungus.killTimer ?? 9.5) - dt;
+            if (rt.fungus.killTimer <= 0) {
+              rt.fungus.killTimer = 10.5;
+              const live = this.findLiveSpots(rt);
+              if (live.length > 0) {
+                const pick = live[Math.floor(Math.random() * live.length)];
+                if (this.killPlantSpot(rt, pick, 'fungus-kill')) {
+                  rt.diag = tr(
+                    'Il fungo ha fatto morire una pianta (-1)! Tocca il segnale FUNGO! sopra il campo!',
+                    'Fungus killed a plant (-1)! Tap the big FUNGUS! warning sign above the field!',
+                  );
+                  this.renderDock();
+                }
               }
             }
           }
         }
       }
 
-      // ---- 3. Field-Wide Dryness & Nutrient Warnings (random light-brown/pale spots + drooping plants + big WATER!/FEED! sign)
+      // ---- 3. Field-Wide Dryness & Nutrient Warnings (visibly commence -> visibly shut down by sprinklers / rover!)
       if (rt.dryAlert) {
-        rt.dryUrgency = Math.min(1, Math.max(0.22, (rt.dryUrgency || 0.22) + dt * 0.040));
-        if (!rt.harvestReady && !rt.dryPending) {
-          const dLoss = dt * 0.038;
-          rt.stress += dLoss;
-          rt.lossByCause.dry += dLoss;
+        if (rt.autoDry) {
+          rt.autoDry.timer -= dt;
+          if (rt.autoDry.stage === 'onset') {
+            const p = 1 - Math.max(0, rt.autoDry.timer) / Math.max(0.1, rt.autoDry.dur || 1.4);
+            rt.drySpotScale = 0.42 + 0.58 * p;
+            if (rt.autoDry.timer <= 0) {
+              rt.autoDry = { stage: 'treating', timer: 2.3, dur: 2.3 };
+              rt.waterFx = 2.5;
+              rt.diag = tr('Irrigazione IA autonoma: zampilli attivi, terreno idratato!', 'Auto-Drip AI sprinklers active: quenching dry patches!');
+              this.renderDock();
+            }
+          } else {
+            rt.drySpotScale = Math.max(0, rt.autoDry.timer / Math.max(0.1, rt.autoDry.dur || 2.3));
+            if (rt.autoDry.timer <= 0) {
+              rt.autoDry = null;
+              rt.dryAlert = false;
+              rt.dryUrgency = 0;
+              rt.drySpotScale = 1;
+              if (crop.soilComplexity === 1) rt.stressorCooldown = 3.0;
+              this.renderDock();
+            }
+          }
+        } else {
+          rt.drySpotScale = 1;
+          rt.dryUrgency = Math.min(1, Math.max(0.22, (rt.dryUrgency || 0.22) + dt * 0.040));
+          if (!rt.harvestReady && !rt.dryPending) {
+            const dLoss = dt * 0.038;
+            rt.stress += dLoss;
+            rt.lossByCause.dry += dLoss;
+          }
         }
       } else {
         rt.dryUrgency = 0;
+        rt.drySpotScale = 1;
       }
 
       if (rt.nutAlert) {
-        rt.nutUrgency = Math.min(1, Math.max(0.22, (rt.nutUrgency || 0.22) + dt * 0.038));
-        if (!rt.harvestReady && !rt.nutPending) {
-          const nLoss = dt * 0.034;
-          rt.stress += nLoss;
-          rt.lossByCause.nut += nLoss;
+        if (rt.autoNut) {
+          rt.autoNut.timer -= dt;
+          if (rt.autoNut.stage === 'onset') {
+            const p = 1 - Math.max(0, rt.autoNut.timer) / Math.max(0.1, rt.autoNut.dur || 1.4);
+            rt.nutSpotScale = 0.42 + 0.58 * p;
+            if (rt.autoNut.timer <= 0) {
+              rt.autoNut = { stage: 'treating', timer: 2.3, dur: 2.3 };
+              rt.fertFx = 2.5;
+              rt.diag = tr('Fertirrigazione IA in azione: nutrienti dosati alla perfezione!', 'Auto-Fertilizer Rover active: restoring soil nutrients!');
+              this.renderDock();
+            }
+          } else {
+            rt.nutSpotScale = Math.max(0, rt.autoNut.timer / Math.max(0.1, rt.autoNut.dur || 2.3));
+            if (rt.autoNut.timer <= 0) {
+              rt.autoNut = null;
+              rt.nutAlert = false;
+              rt.nutUrgency = 0;
+              rt.nutSpotScale = 1;
+              this.renderDock();
+            }
+          }
+        } else {
+          rt.nutSpotScale = 1;
+          rt.nutUrgency = Math.min(1, Math.max(0.22, (rt.nutUrgency || 0.22) + dt * 0.038));
+          if (!rt.harvestReady && !rt.nutPending) {
+            const nLoss = dt * 0.034;
+            rt.stress += nLoss;
+            rt.lossByCause.nut += nLoss;
+          }
         }
       } else {
         rt.nutUrgency = 0;
+        rt.nutSpotScale = 1;
       }
 
       if (rt.ruined || rt.harvestReady) {
@@ -1007,9 +1194,12 @@ export class FarmGame {
         return;
       }
 
-      // ---- 4. Individual Plant Growth (generous maturation speed so crops grow reliably once sown!)
-      const stressSlowdown = (rt.dryAlert ? 0.86 : 1) * (rt.nutAlert ? 0.88 : 1) * (rt.fungus ? 0.84 : 1);
-      const growNeeded = Math.max(20, this.seasonTotal * 0.50);
+      // ---- 4. Individual Plant Growth (slower maturation across ~90% of the season so upgrades truly matter!)
+      const activeDrySlow = (rt.dryAlert && !rt.autoDry) ? 0.88 : 1;
+      const activeNutSlow = (rt.nutAlert && !rt.autoNut) ? 0.90 : 1;
+      const activeFungSlow = (rt.fungus && !rt.fungus.autoStage) ? 0.86 : 1;
+      const stressSlowdown = activeDrySlow * activeNutSlow * activeFungSlow;
+      const growNeeded = Math.max(36, this.seasonTotal * 0.90);
       for (let k = 0; k < PLANT_SPOTS; k++) {
         if (!rt.planted[k] || rt.spotState[k] === 'dead') continue;
         const stateSpeed = rt.spotState[k] === 'ok' ? 1.0 : 0.85;
@@ -1027,85 +1217,113 @@ export class FarmGame {
         return;
       }
 
-      // ---- 5. Gentle Stressor Spawns driven by Season Calendar
+      // ---- 5. Stressor Director:
+      // Soft Wheat (soilComplexity === 1): calm 1-at-a-time issues (never stressful overlaps!), while higher crops allow 2-3 at once!
+      if (rt.stressorCooldown > 0) rt.stressorCooldown = Math.max(0, rt.stressorCooldown - dt);
       if (plantedCount >= 3 && !this.seasonEnded) {
-        if (!rt.dryAlert && rt.dryWavesDone < rt.dryThresholds.length && seasonProg >= rt.dryThresholds[rt.dryWavesDone]) {
+        const maxConcurrent = crop.soilComplexity === 1 ? 1 : (crop.soilComplexity === 2 ? 2 : 3);
+        const countIssues = () =>
+          (rt.birds.some((b) => b.state === 'fly' || b.state === 'peck') ? 1 : 0) +
+          (rt.fungus ? 1 : 0) +
+          (rt.dryAlert ? 1 : 0) +
+          (rt.nutAlert ? 1 : 0);
+        const canSpawnNext = () => countIssues() < maxConcurrent && (crop.soilComplexity >= 2 || (rt.stressorCooldown || 0) <= 0);
+
+        if (!rt.dryAlert && canSpawnNext() && rt.dryWavesDone < rt.dryThresholds.length && seasonProg >= rt.dryThresholds[rt.dryWavesDone]) {
           rt.dryWavesDone += 1;
+          rt.dryAlert = true;
+          rt.dryPending = false;
+          rt.dryUrgency = 0.32;
           if (up.irrigation >= 2) {
-            rt.waterFx = 2.6;
-            rt.diag = tr('Irrigazione IA autonoma: campo irrigato senza sprechi!', 'Auto-Drip AI: field watered automatically with zero overspray!');
+            rt.drySpotScale = 0.42;
+            rt.autoDry = { stage: 'onset', timer: 1.4, dur: 1.4 };
+            rt.diag = tr('Terreno secco rilevato! I sensori IA avviano l\'irrigazione…', 'Dryness commencing! AI sensors activating drip sprinklers…');
           } else {
-            rt.dryAlert = true;
-            rt.dryPending = false;
-            rt.dryUrgency = 0.25;
+            rt.drySpotScale = 1;
+            rt.autoDry = null;
             rt.diag = tr('Allarme siccità! Tocca il grande segnale IRRIGA! sopra il campo.', 'Dryness warning! Tap the big WATER! sign above the field.');
           }
           this.renderDock();
         }
 
-        if (!rt.nutAlert && rt.nutWavesDone < rt.nutThresholds.length && seasonProg >= rt.nutThresholds[rt.nutWavesDone]) {
+        if (!rt.nutAlert && canSpawnNext() && rt.nutWavesDone < rt.nutThresholds.length && seasonProg >= rt.nutThresholds[rt.nutWavesDone]) {
           rt.nutWavesDone += 1;
+          rt.nutAlert = true;
+          rt.nutPending = false;
+          rt.nutUrgency = 0.32;
           if (up.fertilizer >= 2) {
-            rt.fertFx = 2.6;
-            rt.diag = tr('Fertirrigazione IA: nutrienti dosati alla perfezione!', 'Auto-Fertilizer Rover: nutrients dosed cleanly!');
+            rt.nutSpotScale = 0.42;
+            rt.autoNut = { stage: 'onset', timer: 1.4, dur: 1.4 };
+            rt.diag = tr('Calo nutrienti rilevato! Il rover di fertirrigazione IA parte…', 'Low nutrients detected! AI Fertigation Rover deploying…');
           } else {
-            rt.nutAlert = true;
-            rt.nutPending = false;
-            rt.nutUrgency = 0.25;
+            rt.nutSpotScale = 1;
+            rt.autoNut = null;
             rt.diag = tr('Carenza nutrienti! Tocca il segnale CONCIMA! sopra il campo.', 'Low nutrients! Tap the big FEED! sign above the field.');
           }
           this.renderDock();
         }
 
-        if (!rt.fungus && rt.fungusSpawned < rt.fungusThresholds.length && seasonProg >= rt.fungusThresholds[rt.fungusSpawned]) {
+        if (!rt.fungus && canSpawnNext() && rt.fungusSpawned < rt.fungusThresholds.length && seasonProg >= rt.fungusThresholds[rt.fungusSpawned]) {
           rt.fungusSpawned += 1;
+          const hasAllChems = (up.fungicide + 1) >= crop.fungusStrains;
+          rt.fungus = {
+            strains: crop.fungusStrains,
+            severity: 0.34,
+            killTimer: 9.5,
+            seed: Math.floor(Math.random() * 9000) + 1,
+            spotScale: up.fungusLab >= 2 ? 0.42 : 1,
+            autoStage: up.fungusLab >= 2 ? 'onset' : null,
+            autoTimer: up.fungusLab >= 2 ? 1.4 : 0,
+            autoDur: 1.4,
+            hasAllChems,
+          };
+          rt.fungusPending = false;
           if (up.fungusLab >= 2) {
-            const hasAllChems = (up.fungicide + 1) >= crop.fungusStrains;
-            rt.fertFx = 1.8;
-            if (hasAllChems) {
-              rt.diag = tr('Robot fungicida IA: spore eliminate al 100%!', 'Auto-Fungicide Rover: 100% spores neutralized!');
-            } else {
-              rt.stress += 0.22;
-              rt.diag = tr('Robot fungicida IA attivo, ma compra anche il Fungicida Viola/Smeraldo!', 'Auto-Fungicide Rover active, but buy Violet/Emerald Fungicide for 100%!');
-            }
+            rt.diag = tr('Spore fungine rilevate! Il Robot Fungicida IA parte all\'attacco…', 'Fungus outbreak commencing! AI Fungicide Rover deploying…');
           } else {
-            rt.fungus = {
-              strains: crop.fungusStrains,
-              severity: 0.25,
-              killTimer: 9.5,
-              seed: Math.floor(Math.random() * 9000) + 1,
-            };
-            rt.fungusPending = false;
             rt.diag = tr('Allarme funghi! Macchie viola nel campo: tocca il segnale FUNGO! in alto!', 'Fungus warning! Purple spots on the field — tap the big FUNGUS! sign above!');
           }
           this.renderDock();
         }
 
-        // Birds (gentle pacing: max 1 bird on Wheat/Strawberries, max 2 on Grapes/Saffron)
+        // Birds: fly visibly in from above the field edge; on Soft Wheat they wait calmly until no other issue is active!
         const maxBirds = crop.birds.length >= 3 ? 2 : 1;
+        const activeBirdCount = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck').length;
         rt.nextBirdIn -= dt;
-        if (rt.nextBirdIn <= 0 && liveBirds.length < maxBirds) {
-          rt.nextBirdIn = Math.max(9.0, 14.0 - crop.birds.length * 1.1);
+        if (rt.nextBirdIn <= 0 && activeBirdCount < maxBirds && (activeBirdCount > 0 ? countIssues() <= maxConcurrent : canSpawnNext())) {
+          rt.nextBirdIn = crop.soilComplexity === 1
+            ? 14.5
+            : Math.max(8.5, 13.5 - crop.birds.length * 1.1);
           const sp = crop.birds[Math.floor(Math.random() * crop.birds.length)];
           const live = this.findLiveSpots(rt);
           const pickSpot = live.length ? live[Math.floor(Math.random() * live.length)] : Math.floor(Math.random() * PLANT_SPOTS);
           const sc = spotCoords(pickSpot);
+          const destU = clampVal(sc.u + (Math.random() - 0.5) * 0.14, 0.18, 0.82);
+          const destV = clampVal(sc.v + (Math.random() - 0.5) * 0.12, 0.24, 0.78);
+          const startU = destU < 0.5 ? Math.max(0.04, destU - 0.24) : Math.min(0.96, destU + 0.24);
+          const startV = -0.10;
           const bird = {
             id: rt.birdSeq++,
             type: sp,
-            u: clampVal(sc.u + (Math.random() - 0.5) * 0.14, 0.16, 0.84),
-            v: clampVal(sc.v + (Math.random() - 0.5) * 0.14, 0.22, 0.80),
+            u: startU,
+            v: startV,
+            startU,
+            startV,
+            destU,
+            destV,
             targetSpot: pickSpot,
             peckTimer: 6.2,
             killsDone: 0,
+            beingShooed: false,
             state: 'fly',
+            skyChecked: false,
+            earthChecked: false,
             age: 0,
             hp: sp === 'vip' ? 2 : 1,
           };
           rt.birds.push(bird);
-          this.tryAutoBirdDefense(f, rt, bird, 'sky');
-          if (bird.state !== 'flee' && up.birdDefense === 0) {
-            rt.diag = tr('Un uccello nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'Bird on the field! Tap it to shoo it off or buy a Scarecrow!');
+          if (up.birdDefense === 0) {
+            rt.diag = tr('Un uccello entra nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'A bird is flying onto the field! Tap it to shoo it off or buy a Scarecrow!');
             if (!this.farmer?.tip && (this.farmer?.tipCooldown ?? 0) < 6) {
               this.maybeTriggerFarmerTip('birdDefense');
             }
@@ -1153,17 +1371,38 @@ export class FarmGame {
     this.renderInfoTab();
   }
 
+  deterBirdWithTool(rt, bird, tool, diagMsg = '') {
+    if (!bird || bird.state === 'flee' || bird.state === 'deterred') return;
+    bird.beingShooed = false;
+    bird.state = 'deterred';
+    bird.deterTool = tool || 'scarecrow';
+    bird.deterTtl = 0.95;
+    bird.deterMax = 0.95;
+    bird.fleeVx = bird.u < 0.5 ? -0.34 : 0.34;
+    rt.activeFx = {
+      type: bird.deterTool,
+      ttl: 1.2,
+      maxTtl: 1.2,
+      targetU: bird.u,
+      targetV: bird.v,
+    };
+    if (!rt.birds.some((b) => b.state === 'fly' || b.state === 'peck')) {
+      rt.birdUrgency = 0;
+      const crop = CROP_BY_ID[rt.cropId] || CROP_BY_ID.wheat;
+      if (crop.soilComplexity === 1) rt.stressorCooldown = 3.2;
+    }
+    if (diagMsg) rt.diag = diagMsg;
+  }
+
   tryAutoBirdDefense(field, rt, bird, bg) {
-    if (bird.state === 'flee') return;
+    if (bird.state === 'flee' || bird.state === 'deterred') return;
     const up = field.upgrades;
     const bm = field.birdModel;
     const bInfo = BIRD_TYPES[bird.type];
     const bName = isEn() ? bInfo.nameEn : bInfo.name;
 
     if (up.birdDefense >= 4) {
-      bird.state = 'flee';
-      rt.activeFx = { type: 'drone', ttl: 1.1 };
-      rt.diag = tr(`Drone guardiano IA ha scacciato ${bName}!`, `AI Guardian Drone chased off ${bName}!`);
+      this.deterBirdWithTool(rt, bird, 'drone', tr(`Drone guardiano IA intercetta e scaccia ${bName}!`, `AI Guardian Drone intercepts & chases off ${bName}!`));
       return;
     }
     if (up.camera < 2 || !bm.trained) return;
@@ -1187,9 +1426,7 @@ export class FarmGame {
       return;
     }
     if (bm.accuracy >= 0.92 || Math.random() <= bm.accuracy + 0.1) {
-      bird.state = 'flee';
-      rt.activeFx = { type: tool, ttl: 1.1 };
-      rt.diag = tr(`IA Uccelli → ${bName} scacciato in automatico!`, `Bird AI → ${bName} scared off automatically!`);
+      this.deterBirdWithTool(rt, bird, tool, tr(`IA Uccelli → ${bName} dissuaso in automatico!`, `Bird AI → ${bName} deterred automatically!`));
     }
   }
 
@@ -1197,8 +1434,8 @@ export class FarmGame {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || rt.ruined || rt.harvested) return;
-    const bird = rt.birds.find((b) => b.id === birdId && b.state !== 'flee');
-    if (!bird) return;
+    const bird = rt.birds.find((b) => b.id === birdId && b.state !== 'flee' && b.state !== 'deterred');
+    if (!bird || bird.beingShooed) return;
 
     const bg = bird.state === 'fly' ? 'sky' : 'earth';
     const pid = `${bird.type}_${bg}`;
@@ -1206,10 +1443,10 @@ export class FarmGame {
     const machineTool = f.upgrades.birdDefense >= 1 ? bestDefenseForBird(f.upgrades.birdDefense, bird.type) : null;
 
     if (machineTool && !wantsPhoto) {
-      bird.state = 'flee';
-      rt.activeFx = { type: machineTool, ttl: 1.1 };
-      if (!rt.birds.some((b) => b.state !== 'flee')) rt.birdUrgency = 0;
-      rt.diag = tr('Difesa attivata contro l\'uccello!', 'Bird defense fired!');
+      // Manual trigger of Scarecrow / Sound / Laser: much faster than hand-chasing, only a tiny reaction nibble (automated AI loses 0)!
+      rt.stress += 0.06;
+      if (rt.lossByCause) rt.lossByCause.birds += 0.06;
+      this.deterBirdWithTool(rt, bird, machineTool, tr('Difesa attivata contro l\'uccello!', 'Bird defense fired!'));
       this.renderInfoTab();
       this.renderDock();
       return;
@@ -1220,12 +1457,28 @@ export class FarmGame {
       return;
     }
 
+    // Make the bird stay on its target spot while the farmer walks right up beside it and waves both hands around!
+    if (bird.state === 'fly') {
+      bird.state = 'peck';
+      bird.u = typeof bird.destU === 'number' ? bird.destU : bird.u;
+      bird.v = typeof bird.destV === 'number' ? bird.destV : Math.max(0.24, bird.v);
+    }
+    bird.beingShooed = true;
+    const standU = clampVal(bird.u + (bird.u > 0.5 ? -0.09 : 0.09), 0.10, 0.90);
+    const standV = clampVal(bird.v + 0.02, 0.20, 0.84);
+    const birdNorm = this.fieldNorm(fieldIdx, bird.u, bird.v);
+    rt.diag = wantsPhoto
+      ? tr('Il contadino corre a fotografare e scacciare l\'uccello…', 'Farmer running over to snap photo & shoo the bird…')
+      : tr('Il contadino corre dall\'uccello e agita le braccia per scacciarlo…', 'Farmer walking up to wave hands & shoo the stubborn bird…');
+    this.renderDock();
+
     this.assignFarmerJob({
       type: wantsPhoto ? 'snap' : 'chase',
       fieldIdx,
-      u: clampVal(bird.u - 0.05, 0.08, 0.9),
-      v: bird.v,
-      workSec: 0.35,
+      u: standU,
+      v: standV,
+      faceTargetNx: birdNorm.nx,
+      workSec: wantsPhoto ? 1.4 : 2.8,
       onComplete: () => {
         const curRt = this.runtime?.[fieldIdx];
         if (!curRt) return;
@@ -1238,17 +1491,29 @@ export class FarmGame {
             2200,
           );
         }
-        const liveBird = curRt.birds.find((b) => b.id === birdId && b.state !== 'flee');
+        const liveBird = curRt.birds.find((b) => b.id === birdId && b.state !== 'flee' && b.state !== 'deterred');
         if (liveBird) {
+          liveBird.beingShooed = false;
           liveBird.hp -= 1;
+          // Even when clicked right away, shooing by hand takes time so the bird still nibbles a bit of harvest!
+          curRt.manualBirdChases = (curRt.manualBirdChases || 0) + 1;
+          curRt.stress += 0.12;
+          if (curRt.lossByCause) curRt.lossByCause.birds += 0.12;
+          if (f.upgrades.birdDefense === 0 && curRt.manualBirdChases % 2 === 1 && typeof liveBird.targetSpot === 'number') {
+            this.killPlantSpot(curRt, liveBird.targetSpot, 'bird-kill');
+          }
           if (liveBird.hp <= 0) {
-            liveBird.state = 'flee';
-            curRt.diag = tr('Il contadino ha scacciato l\'uccello!', 'The farmer ran over and chased the bird away!');
+            this.deterBirdWithTool(
+              curRt,
+              liveBird,
+              'farmer',
+              tr('Uccello finalmente scacciato a mano (ma ha beccato un po\' di raccolto)!', 'Bird finally shooed away by hand (after nibbling some crop)!'),
+            );
           } else {
             this.app.toast(tr('Corvo VIP resistente: toccalo ancora!', 'Tough VIP Raven: tap once more!'), 1600);
           }
         }
-        if (!curRt.birds.some((b) => b.state !== 'flee')) curRt.birdUrgency = 0;
+        if (!curRt.birds.some((b) => b.state === 'fly' || b.state === 'peck')) curRt.birdUrgency = 0;
         this.renderInfoTab();
         this.renderDock();
       },
@@ -1260,7 +1525,7 @@ export class FarmGame {
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || rt.ruined || rt.harvested) return;
     if (f.upgrades.birdDefense < 1) {
-      const target = rt.birds.find((b) => b.state !== 'flee');
+      const target = rt.birds.find((b) => b.state === 'fly' || b.state === 'peck');
       if (target) this.handleBirdTap(fieldIdx, target.id);
       else this.openShop(fieldIdx, 'birdDefense');
       return;
@@ -1268,25 +1533,24 @@ export class FarmGame {
     let scared = 0;
     let blockedNote = '';
     for (const b of rt.birds) {
-      if (b.state === 'flee') continue;
+      if (b.state === 'flee' || b.state === 'deterred') continue;
       const tool = bestDefenseForBird(f.upgrades.birdDefense, b.type);
       if (tool) {
-        b.state = 'flee';
-        rt.activeFx = { type: tool, ttl: 1.2 };
+        this.deterBirdWithTool(rt, b, tool);
         scared += 1;
       } else {
         blockedNote = isEn() ? BIRD_TYPES[b.type].immuneNoteEn : BIRD_TYPES[b.type].immuneNote;
       }
     }
     if (scared > 0) {
-      rt.birdUrgency = rt.birds.some((b) => b.state !== 'flee') ? rt.birdUrgency : 0;
+      rt.birdUrgency = rt.birds.some((b) => b.state === 'fly' || b.state === 'peck') ? rt.birdUrgency : 0;
       rt.diag = tr(`Difesa attivata: ${scared} uccelli scacciati!`, `Defense triggered: ${scared} birds scared off!`);
     } else if (blockedNote) {
       rt.diag = blockedNote;
       this.app.toast(blockedNote, 2600);
     } else {
       const topTool = ['scarecrow', 'sound', 'laser', 'drone'][f.upgrades.birdDefense - 1];
-      rt.activeFx = { type: topTool, ttl: 0.9 };
+      rt.activeFx = { type: topTool, ttl: 0.9, maxTtl: 0.9, targetU: 0.55, targetV: 0.45 };
     }
     this.renderInfoTab();
     this.renderDock();
@@ -1399,7 +1663,7 @@ export class FarmGame {
   openFungusForField(fieldIdx) {
     const f = this.farm.fields[fieldIdx];
     const rt = this.runtime?.[fieldIdx];
-    if (!f || !rt || !rt.fungus || rt.fungusPending || rt.ruined || rt.harvested) return;
+    if (!f || !rt || !rt.fungus || rt.fungus.autoStage || rt.fungusPending || rt.ruined || rt.harvested) return;
     if (f.upgrades.fungusLab < 2 && this.farmer?.job) {
       this.flashFarmerBusy();
       return;
@@ -1416,7 +1680,7 @@ export class FarmGame {
         const applyFungicideResult = () => {
           if (curRt.ruined || curRt.harvested || !curRt.fungus) return;
           curRt.fungusPending = false;
-          // If some fungi survived (killRate < 0.85), 1-2 random plants die from surviving spores!
+          // Manual backpack spraying (up.fungusLab === 0) still loses a plant & some vigor to initial spores even when solved well!
           if (killRate < 0.85) {
             const casualties = killRate < 0.45 ? 2 : 1;
             for (let i = 0; i < casualties; i++) {
@@ -1424,11 +1688,28 @@ export class FarmGame {
               if (!live.length) break;
               this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
             }
+          } else if (f.upgrades.fungusLab === 0) {
+            const live = this.findLiveSpots(curRt);
+            if (live.length > 0) {
+              this.killPlantSpot(curRt, live[Math.floor(Math.random() * live.length)], 'fungus-kill');
+            }
+            curRt.stress += 0.20;
+            if (curRt.lossByCause) curRt.lossByCause.fungus += 0.20;
+          } else if (f.upgrades.fungusLab === 1) {
+            curRt.stress += 0.06;
+            if (curRt.lossByCause) curRt.lossByCause.fungus += 0.06;
           }
+
           if (killRate >= 0.55) {
-            curRt.fungus = null;
+            // Visibly dissolve & shrink the purple fungus patches off the soil!
+            curRt.fungus.autoStage = 'treating';
+            curRt.fungus.autoDur = 1.4;
+            curRt.fungus.autoTimer = 1.4;
+            curRt.fungusFx = 1.6;
             curRt.diag = killRate >= 0.85
-              ? tr('Fungicida preciso: fungo eliminato senza perdere piante!', 'Precise fungicide: fungus cleared with zero plant loss!')
+              ? (f.upgrades.fungusLab === 0
+                ? tr('Fungo eliminato a mano (compra il Robot Fungicida per 0 perdite)!', 'Fungus sprayed by hand (upgrade Fungus Lab to prevent early spore loss)!')
+                : tr('Fungicida preciso: fungo eliminato!', 'Precise fungicide: fungus cleared!'))
               : tr('Fungo eliminato, ma qualche spora rimasta ha danneggiato una pianta!', 'Fungus cleared, though surviving spores hurt a plant!');
           } else if (curRt.fungus) {
             curRt.fungus.severity = Math.max(0.2, curRt.fungus.severity * 0.6);
@@ -1444,14 +1725,14 @@ export class FarmGame {
             return;
           }
           curRt.fungusPending = true;
-          curRt.diag = tr('Il contadino spruzza il fungicida nel campo (occupato)...', 'Farmer is spraying fungicide across the field (occupied)...');
+          curRt.diag = tr('Il contadino attraversa tutto il campo spruzzando il fungicida…', 'Farmer walking across the whole field spraying fungicide…');
           this.assignFarmerJob({
             type: 'spray',
             fieldIdx,
-            u: 0.32,
-            v: 0.48,
-            workSec: 2.1,
-            extraUVs: [[0.66, 0.54]],
+            u: 0.18,
+            v: 0.26,
+            workSec: 3.8,
+            extraUVs: [[0.82, 0.26], [0.82, 0.45], [0.18, 0.45], [0.18, 0.64], [0.82, 0.64], [0.22, 0.80]],
             onComplete: applyFungicideResult,
           });
           this.renderUI();
@@ -1469,7 +1750,7 @@ export class FarmGame {
     const rt = this.runtime?.[fieldIdx];
     if (!f || !rt || rt.ruined || rt.harvested) return;
     const isWater = kind === 'dry';
-    if ((isWater && rt.dryPending) || (!isWater && rt.nutPending)) return;
+    if ((isWater && (rt.dryPending || rt.autoDry)) || (!isWater && (rt.nutPending || rt.autoNut))) return;
     const sysLv = isWater ? f.upgrades.irrigation : f.upgrades.fertilizer;
     if (sysLv < 2 && this.farmer?.job) {
       this.flashFarmerBusy();
@@ -1506,27 +1787,36 @@ export class FarmGame {
             curRt.stress += ev.wasteFrac * 0.36;
           }
 
+          // Manual watering-can / spreader incurs a mild delay toll compared to automated AI drip/rover!
+          const manualToll = sysLv === 0 ? 0.24 : sysLv === 1 ? 0.07 : 0;
+
           if (isWater) {
             curRt.dryPending = false;
             if (ev.coverage >= 0.52) {
-              curRt.dryAlert = false;
-              curRt.dryUrgency = 0;
-              curRt.waterFx = 2.4;
+              if (manualToll > 0) {
+                curRt.stress += manualToll;
+                if (curRt.lossByCause) curRt.lossByCause.dry += manualToll;
+              }
+              curRt.autoDry = { stage: 'treating', timer: 1.4, dur: 1.4 };
+              curRt.waterFx = 2.0;
               curRt.diag = sickCount > 0
                 ? tr(`Irrigato, ma troppa acqua ha appesantito ${sickCount} piante (-raccolto)!`, `Watered, though excess water made ${sickCount} plants feel soggy (-harvest)!`)
-                : tr('Irrigazione precisa completata: piante in salute!', 'Precise irrigation complete: plants refreshed!');
+                : tr('Irrigazione completata: chiazze secche idratate!', 'Irrigation complete: parched patches quenched!');
             } else {
               curRt.diag = tr('Zona secca mancata: pianta altri sensori e riprova!', 'Dry zone missed — place more sensors & try again!');
             }
           } else {
             curRt.nutPending = false;
             if (ev.coverage >= 0.52) {
-              curRt.nutAlert = false;
-              curRt.nutUrgency = 0;
-              curRt.fertFx = 2.4;
+              if (manualToll > 0) {
+                curRt.stress += manualToll;
+                if (curRt.lossByCause) curRt.lossByCause.nut += manualToll;
+              }
+              curRt.autoNut = { stage: 'treating', timer: 1.4, dur: 1.4 };
+              curRt.fertFx = 2.0;
               curRt.diag = sickCount > 0
                 ? tr(`Concimato, ma troppo concime ha affaticato ${sickCount} piante (-raccolto)!`, `Fertilized, though excess fertilizer stressed ${sickCount} plants (-harvest)!`)
-                : tr('Concimazione precisa completata!', 'Precise fertilization complete!');
+                : tr('Concimazione completata: terreno rigenerato!', 'Fertilization complete: soil nutrients restored!');
             } else {
               curRt.diag = tr('Zona carente mancata: riprova con i sensori!', 'Hungry zone missed — try again with sensors!');
             }
@@ -1543,15 +1833,15 @@ export class FarmGame {
           if (isWater) curRt.dryPending = true;
           else curRt.nutPending = true;
           curRt.diag = isWater
-            ? tr('Il contadino sta irrigando a mano (occupato: non può cacciare uccelli!)...', 'Farmer is watering by hand (occupied: cannot chase birds!)...')
-            : tr('Il contadino sta concimando a mano (occupato)...', 'Farmer is fertilizing by hand (occupied)...');
+            ? tr('Il contadino percorre il campo irrigando a mano (occupato)…', 'Farmer walking across the field watering by hand (occupied)…')
+            : tr('Il contadino percorre il campo concimando a mano (occupato)…', 'Farmer walking across the field fertilizing by hand (occupied)…');
           this.assignFarmerJob({
             type: isWater ? 'water' : 'fert',
             fieldIdx,
-            u: 0.30,
-            v: 0.46,
-            workSec: 2.2,
-            extraUVs: [[0.68, 0.56]],
+            u: 0.18,
+            v: 0.26,
+            workSec: 3.8,
+            extraUVs: [[0.82, 0.26], [0.82, 0.45], [0.18, 0.45], [0.18, 0.64], [0.82, 0.64], [0.22, 0.80]],
             onComplete: finishSoilWork,
           });
           this.renderUI();
@@ -1626,7 +1916,7 @@ export class FarmGame {
     });
   }
 
-  // ------------------------------------------------------------------ Harvest Yield (Diminishing-Loss Curve!)
+  // ------------------------------------------------------------------ Harvest Yield (<50% on un-upgraded manual play, up to 100% with automation!)
   computeFieldHarvestYield(f, rt) {
     const crop = CROP_BY_ID[rt.cropId || f.cropId] || CROP_BY_ID.wheat;
     const plantedCount = rt.planted.filter(Boolean).length;
@@ -1649,16 +1939,14 @@ export class FarmGame {
       const g = rt.spotGrowth[k];
       if (g < 0.94) immature += 1;
       if (rt.spotState[k] === 'waterlogged' || rt.spotState[k] === 'burned') sick += 1;
-      // Forgiving maturity factor per sown plant (even late-sown plants contribute partial harvest!)
       matSum += g >= 0.94 ? 1.0 : (0.35 + 0.65 * (g / 0.94));
     }
 
-    const sownMatFactor = clampVal(matSum / PLANT_SPOTS, 0.25, 1.0);
-    // Core diminishing-loss health factor: first few % drop fast, then slow down smoothly!
+    const aliveFrac = clampVal(matSum / PLANT_SPOTS, 0.15, 1.0);
     const hpFactor = healthFromStress(rt.stress);
     const yieldFrac = (rt.stress <= 0.005 && unsown === 0 && dead === 0 && sick === 0 && immature === 0)
       ? 1.0
-      : clampVal(hpFactor * (0.35 + 0.65 * sownMatFactor), 0.22, 1.0);
+      : clampVal(hpFactor * aliveFrac, 0.15, 1.0);
     const yieldPct = Math.round(yieldFrac * 100);
     const winterBoost = 1 + this.winterSpeedBonus * 0.45;
     const rawCoins = Math.max(12, Math.round(crop.baseYield * yieldFrac * winterBoost));
@@ -2010,17 +2298,29 @@ export class FarmGame {
               if (this.farmer) this.farmer.sowQueue = this.farmer.sowQueue.filter((q) => q.fieldIdx !== fIdx);
             }
             if (tid === 'irrigation' && f.upgrades.irrigation >= 2 && rt.dryAlert) {
-              rt.dryAlert = false; rt.dryPending = false; rt.dryUrgency = 0; rt.waterFx = 2.2;
+              rt.dryPending = false;
+              rt.autoDry = { stage: 'treating', timer: 2.2, dur: 2.2 };
+              rt.waterFx = 2.4;
+              rt.diag = tr('Irrigazione IA attivata: zampilli in azione!', 'Auto-Drip AI activated: sprinklers quenching dry patches!');
             }
             if (tid === 'fertilizer' && f.upgrades.fertilizer >= 2 && rt.nutAlert) {
-              rt.nutAlert = false; rt.nutPending = false; rt.nutUrgency = 0; rt.fertFx = 2.2;
+              rt.nutPending = false;
+              rt.autoNut = { stage: 'treating', timer: 2.2, dur: 2.2 };
+              rt.fertFx = 2.4;
+              rt.diag = tr('Fertirrigazione IA attivata: nutrienti in arrivo!', 'Auto-Fertilizer Rover activated: feeding hungry soil!');
             }
             if (tid === 'fungusLab' && f.upgrades.fungusLab >= 2 && rt.fungus) {
-              rt.fungus = null; rt.fungusPending = false; rt.fertFx = 1.8;
+              rt.fungusPending = false;
+              rt.fungus.autoStage = 'treating';
+              rt.fungus.autoDur = 2.2;
+              rt.fungus.autoTimer = 2.2;
+              rt.fungusFx = 2.3;
+              rt.diag = tr('Robot fungicida IA attivato: spruzza contro il fungo!', 'Auto-Fungicide Rover activated: neutralizing purple fungus!');
             }
             if (tid === 'birdDefense' && f.upgrades.birdDefense >= 4) {
-              for (const brd of rt.birds) brd.state = 'flee';
-              rt.birdUrgency = 0;
+              for (const brd of rt.birds) {
+                this.deterBirdWithTool(rt, brd, 'drone', tr('Drone guardiano IA in volo!', 'AI Guardian Drone intercepting birds!'));
+              }
             }
           }
           this.app.save();
@@ -2191,17 +2491,19 @@ export class FarmGame {
         '</div>'
       : '';
 
-    let diagTxt = `<b>#${this.selectedField + 1} ${cropTitle(crop)}:</b> ${rt ? rt.diag : ''}`;
-    let btnsHTML = '';
+    const diagBody = rt
+      ? rt.diag
+      : tr('Prepara la stagione e acquista migliorie nel Negozio!', 'Prepare for the season & buy upgrades in the Shop!');
+    const diagTxt = `<b>#${this.selectedField + 1} ${cropTitle(crop)}:</b> ${diagBody}`;
+    const quick = [];
 
     if (rt) {
-      const quick = [];
       const plantedCount = rt.planted.filter(Boolean).length;
       const queuedCount = rt.queuedSpots.filter(Boolean).length;
-      const hasLiveBirds = rt.birds.some((b) => b.state !== 'flee');
+      const hasLiveBirds = rt.birds.some((b) => (b.state === 'fly' || b.state === 'peck') && !b.beingShooed);
 
       if (rt.ruined && !rt.harvested) {
-        quick.push(`<button class="btn primary" id="fm-act-clear">${tr('Pulisci campo perso ➜', 'Clear lost field ➜')}</button>`);
+        quick.push(`<button class="btn primary" id="fm-act-clear">${tr('Pulisci campo ➜', 'Clear field ➜')}</button>`);
       } else if (rt.harvestReady && !rt.harvested) {
         quick.push(`<button class="btn primary" id="fm-act-harvest">${tr(`Raccogli #${this.selectedField + 1}! ➜`, `Harvest #${this.selectedField + 1}! ➜`)}</button>`);
       } else if (!rt.harvested && !this.seasonEnded && rt.seedingAnim <= 0 && (plantedCount + queuedCount) < PLANT_SPOTS) {
@@ -2213,24 +2515,24 @@ export class FarmGame {
       }
 
       if (hasLiveBirds && !rt.ruined && !rt.harvested) {
-        quick.push(`<button class="btn olive" id="fm-act-scare">${up.birdDefense >= 1 ? tr('Attiva difesa!', 'Fire Defense!') : tr('Scaccia uccello!', 'Shoo Bird!')}</button>`);
+        quick.push(`<button class="btn olive" id="fm-act-scare">${up.birdDefense >= 1 ? tr('Attiva difesa!', 'Fire Defense!') : tr('Scaccia!', 'Shoo Bird!')}</button>`);
       }
       if (up.camera >= 2) {
         quick.push(`<button class="btn" id="fm-dock-birdai">${tr('IA Uccelli', 'Bird AI')} (${Math.round(f.birdModel.accuracy * 100)}%)</button>`);
       }
-      if (rt.fungus && !rt.fungusPending && !rt.ruined) {
-        quick.push(`<button class="btn olive" id="fm-act-fung">${tr('Lab Funghi!', 'Fungus Lab!')}</button>`);
+      if (rt.fungus && !rt.fungus.autoStage && !rt.fungusPending && !rt.ruined) {
+        quick.push(`<button class="btn olive" id="fm-act-fung">${tr('Funghi!', 'Fungus!')}</button>`);
       }
-      if (rt.dryAlert && !rt.dryPending && !rt.ruined) {
+      if (rt.dryAlert && !rt.autoDry && !rt.dryPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-dry">${tr('Irriga!', 'Irrigate!')}</button>`);
       }
-      if (rt.nutAlert && !rt.nutPending && !rt.ruined) {
+      if (rt.nutAlert && !rt.autoNut && !rt.nutPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-nut">${tr('Concima!', 'Fertilize!')}</button>`);
       }
-
-      quick.push(`<button class="btn${shouldBlink ? ' fm-shop-blink' : ''}" id="fm-dock-shop">${tr(`Negozio #${this.selectedField + 1}`, `Shop #${this.selectedField + 1}`)}</button>`);
-      btnsHTML = `<div class="fm-dock-actions">${quick.join('')}</div>`;
     }
+
+    quick.push(`<button class="btn${shouldBlink ? ' fm-shop-blink' : ''}" id="fm-dock-shop">${tr(`Negozio #${this.selectedField + 1}`, `Shop #${this.selectedField + 1}`)}</button>`);
+    const btnsHTML = `<div class="fm-dock-actions">${quick.join('')}</div>`;
 
     this.el.dock.innerHTML =
       `<div class="fm-dock-top">${tabs}<div class="fm-diag">${diagTxt}</div></div>` +

@@ -2066,7 +2066,8 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     const hasDry = !!(rt && !isPrep && !ruined && rt.dryAlert);
     const hasNut = !!(rt && !isPrep && !ruined && rt.nutAlert);
 
-    const makeScatteredSpots = (seedBase, urg, maxN = 5) => {
+    const makeScatteredSpots = (seedBase, urg, maxN = 5, spotScale = 1) => {
+      if (spotScale <= 0.03) return [];
       const nSpots = Math.min(maxN, 3 + Math.floor(clampNum(urg, 0, 1) * 2.5));
       const arr = [];
       for (let k = 0; k < nSpots; k++) {
@@ -2075,16 +2076,16 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         const qV = (Math.floor(k / 2) % 2) * 0.34;
         const u = clampNum(0.16 + qU + hsh(k * 3 + 1, idx + 7, seedBase) * 0.30, 0.14, 0.86);
         const v = clampNum(0.22 + qV + hsh(k * 5 + 2, idx + 13, seedBase + 19) * 0.26, 0.20, 0.84);
-        const ru = 0.068 + hsh(k, 9, seedBase + 3) * 0.032 + urg * 0.016;
-        const rv = 0.058 + hsh(k, 17, seedBase + 7) * 0.028 + urg * 0.014;
+        const ru = (0.068 + hsh(k, 9, seedBase + 3) * 0.032 + urg * 0.016) * spotScale;
+        const rv = (0.058 + hsh(k, 17, seedBase + 7) * 0.028 + urg * 0.014) * spotScale;
         arr.push({ u, v, ru, rv });
       }
       return arr;
     };
 
-    const fungSpots = hasFung ? makeScatteredSpots((rt.fungus.seed || 41) % 97, rt.fungus.severity || 0.25, 5) : [];
-    const drySpots = hasDry ? makeScatteredSpots(53 + (rt.dryWavesDone || 0) * 17, rt.dryUrgency || 0.25, 5) : [];
-    const nutSpots = hasNut ? makeScatteredSpots(79 + (rt.nutWavesDone || 0) * 23, rt.nutUrgency || 0.25, 4) : [];
+    const fungSpots = hasFung ? makeScatteredSpots((rt.fungus.seed || 41) % 97, rt.fungus.severity || 0.25, 5, rt.fungus.spotScale ?? 1) : [];
+    const drySpots = hasDry ? makeScatteredSpots(53 + (rt.dryWavesDone || 0) * 17, rt.dryUrgency || 0.25, 5, rt.drySpotScale ?? 1) : [];
+    const nutSpots = hasNut ? makeScatteredSpots(79 + (rt.nutWavesDone || 0) * 23, rt.nutUrgency || 0.25, 4, rt.nutSpotScale ?? 1) : [];
 
     const inSpots = (spots, u0, v0, jitter) => {
       for (let i = 0; i < spots.length; i++) {
@@ -2388,23 +2389,25 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         px(ctx, dx0 - 1, dy0 - 4, 4, 3, '#162b22');
         px(ctx, dx0, dy0 - 3, 2, 2, '#2ee675');
         if (firing?.type === 'laser') {
-          const [tx1, ty1] = mapPt(0.68, 0.45);
+          const [tx1, ty1] = mapPt(firing.targetU ?? 0.68, firing.targetV ?? 0.45);
           ctx.strokeStyle = '#39ff88';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath(); ctx.moveTo(dx0 + 2, dy0 - 3); ctx.lineTo(tx1, ty1); ctx.stroke();
-          px(ctx, tx1 - 2, ty1 - 2, 5, 5, '#b8ffd4');
+          ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.moveTo(dx0 + 2, dy0 - 3); ctx.lineTo(tx1, ty1 - 6); ctx.stroke();
+          px(ctx, tx1 - 3, ty1 - 9, 7, 7, '#b8ffd4');
         }
       }
       if (up.birdDefense >= 4) {
-        // Orbiting Quadcopter AI Guardian Drone (matching valley.js 'drone'!)
-        const du = 0.5 + Math.cos(t * 1.9 + idx) * 0.28;
-        const dv = 0.36 + Math.sin(t * 2.5 + idx) * 0.16;
+        // Orbiting Quadcopter AI Guardian Drone — swoops directly over a targeted bird when intercepting!
+        const intercepting = firing?.type === 'drone' && typeof firing.targetU === 'number';
+        const du = intercepting ? firing.targetU : (0.5 + Math.cos(t * 1.9 + idx) * 0.28);
+        const dv = intercepting ? Math.max(0.10, (firing.targetV ?? 0.36) - 0.12) : (0.36 + Math.sin(t * 2.5 + idx) * 0.16);
         const [qx, qy] = mapPt(du, dv);
         shadowEllipse(ctx, qx, qy + 10, 7, 2.2, 0.2);
-        ctx.fillStyle = 'rgba(92, 235, 140, 0.2)';
+        ctx.fillStyle = intercepting ? 'rgba(57, 255, 136, 0.42)' : 'rgba(92, 235, 140, 0.2)';
         ctx.beginPath();
         ctx.moveTo(qx - 2, qy - 5); ctx.lineTo(qx + 2, qy - 5);
-        ctx.lineTo(qx + 9, qy + 9); ctx.lineTo(qx - 9, qy + 9);
+        ctx.lineTo(qx + (intercepting ? 12 : 9), qy + (intercepting ? 16 : 9));
+        ctx.lineTo(qx - (intercepting ? 12 : 9), qy + (intercepting ? 16 : 9));
         ctx.closePath(); ctx.fill();
         const gy = qy - 10;
         px(ctx, qx - 9, gy, 18, 2, OL);
@@ -2448,9 +2451,16 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       px(ctx, drillX + 1, ty0 + 6, 2, 2, '#ffe066');
     }
 
-    // Autonomous tracked AI Rover when auto-fungicide, auto-fertilizer, or auto-seeder is installed
+    // Autonomous tracked AI Rover — sweeps actively through the crop rows whenever spraying fungus or dosing nutrients!
     if (!isPrep && (up.fungusLab >= 2 || up.fertilizer >= 2)) {
-      const [rx0, ry0] = mapPt(0.5 + Math.sin(t * 1.1 + idx) * 0.3, 0.84);
+      const roverTreating = !!(rt && ((rt.fungusFx > 0 && up.fungusLab >= 2) || (rt.fertFx > 0 && up.fertilizer >= 2)));
+      const rvU = roverTreating
+        ? (0.5 + Math.sin(t * 4.2 + idx) * 0.34)
+        : (0.5 + Math.sin(t * 1.1 + idx) * 0.30);
+      const rvV = roverTreating
+        ? (0.52 + Math.cos(t * 2.4 + idx) * 0.24)
+        : 0.84;
+      const [rx0, ry0] = mapPt(rvU, rvV);
       shadowEllipse(ctx, rx0, ry0 + 4, 8, 2.2, 0.25);
       px(ctx, rx0 - 7, ry0 - 3, 14, 6, OL);
       px(ctx, rx0 - 6, ry0 - 2, 12, 4, '#e8eef0');
@@ -2459,50 +2469,120 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       px(ctx, rx0 - 2, ry0 - 6, 2, 2, '#6ee8ff');
       px(ctx, rx0 + 1, ry0 - 6, 2, 2, '#6ee8ff');
       px(ctx, rx0 - 8, ry0 + 2, 16, 3, '#36444d');
-    }
-
-    // Active water / fertilizer mist sparkles (auto-drip sprinklers when irrigation >= 2!)
-    if (!isPrep && rt && rt.waterFx > 0 && up.irrigation >= 2) {
-      for (let w = 0; w < 12; w++) {
-        const [wx0, wy0] = mapPt(0.14 + ((w * 0.17 + t * 0.8) % 0.72), 0.22 + ((w * 0.23) % 0.6));
-        px(ctx, wx0, wy0, 2, 4, '#6ee8ff');
-        px(ctx, wx0, wy0, 2, 1, '#ffffff');
+      if (roverTreating) {
+        const mistCol = (rt.fungusFx > 0 && up.fungusLab >= 2) ? '#d699ff' : '#b8f25c';
+        const mistCol2 = (rt.fungusFx > 0 && up.fungusLab >= 2) ? '#80ffdb' : '#ffe066';
+        for (let m = 0; m < 6; m++) {
+          const side = m % 2 === 0 ? -1 : 1;
+          const dist = 8 + ((t * 28 + m * 5) % 14);
+          px(ctx, rx0 + side * dist, ry0 - 2 - (m % 3) * 2, 3, 3, m % 2 ? mistCol : mistCol2);
+        }
       }
     }
-    if (!isPrep && rt && rt.fertFx > 0 && up.fertilizer >= 2) {
+
+    // Active water / fungicide / fertilizer field-wide treatment sprays!
+    if (!isPrep && rt && rt.waterFx > 0) {
+      // Pop-up pixel drip-sprinkler nozzles + arching cyan-white water jets quenching dry patches!
+      const nozzles = [[0.26, 0.34], [0.74, 0.34], [0.26, 0.68], [0.74, 0.68]];
+      if (up.irrigation >= 2) {
+        for (const [nu, nv] of nozzles) {
+          const [nx0, ny0] = mapPt(nu, nv);
+          px(ctx, nx0 - 1, ny0 - 5, 3, 6, OL);
+          px(ctx, nx0, ny0 - 4, 1, 4, '#90a4ae');
+          px(ctx, nx0 - 2, ny0 - 6, 5, 2, '#4cc9f0');
+          for (let j = 0; j < 4; j++) {
+            const ph = ((t * 6 + j * 0.25) % 1);
+            const dirJ = j % 2 === 0 ? -1 : 1;
+            const jx = nx0 + dirJ * (3 + ph * 13);
+            const jy = ny0 - 6 - Math.sin(ph * Math.PI) * 7 + ph * 4;
+            px(ctx, jx, jy, 2, 2, j < 2 ? '#6ee8ff' : '#ffffff');
+          }
+        }
+      }
+      for (let w = 0; w < 10; w++) {
+        const [wx0, wy0] = mapPt(0.14 + ((w * 0.17 + t * 0.8) % 0.72), 0.22 + ((w * 0.23) % 0.6));
+        px(ctx, wx0, wy0, 2, 3, '#6ee8ff');
+      }
+    }
+    if (!isPrep && rt && rt.fungusFx > 0) {
+      for (let f = 0; f < 12; f++) {
+        const [fx0, fy0] = mapPt(0.15 + ((f * 0.19 + t * 0.7) % 0.70), 0.22 + ((f * 0.23) % 0.58));
+        px(ctx, fx0, fy0, 3, 3, f % 2 ? '#d699ff' : '#80ffdb');
+      }
+    }
+    if (!isPrep && rt && rt.fertFx > 0) {
       for (let f = 0; f < 10; f++) {
         const [fx0, fy0] = mapPt(0.16 + ((f * 0.21 + t * 0.6) % 0.68), 0.24 + ((f * 0.29) % 0.58));
-        px(ctx, fx0, fy0, 3, 3, '#b8f25c');
+        px(ctx, fx0, fy0, 3, 3, f % 3 === 0 ? '#ffe066' : '#b8f25c');
       }
     }
 
-    // 8. Live Birds flying in or pecking on the field (with obvious interactive target reticle & '!' badge!)
+    // 8. Live Birds: flying in -> pecking (or stubbornly hopping while farmer waves hands) -> deterred treatment FX -> fleeing!
     if (!isPrep && rt && Array.isArray(rt.birds)) {
       for (const b of rt.birds) {
-        const [bx0, by0] = mapPt(b.u, b.v);
-        const flyY = b.state === 'flee' ? by0 - 16 : b.state === 'fly' ? by0 - 9 : by0;
-        drawBirdSprite(ctx, bx0, flyY, b.type, b.state !== 'peck', t, 1.15);
+        const [bx0, by0] = mapPt(b.u, Math.max(0.02, b.v));
+        const hopY = b.beingShooed ? Math.abs(Math.round(Math.sin(t * 16 + b.id) * 3)) : 0;
+        const shakeX = b.state === 'deterred' ? Math.round(Math.sin(t * 38 + b.id) * 2.5) : 0;
+        const flyY = (b.state === 'flee' ? by0 - 16 : b.state === 'deterred' ? by0 - 11 : b.state === 'fly' ? by0 - 9 : by0) - hopY;
+        drawBirdSprite(ctx, bx0 + shakeX, flyY, b.type, b.state !== 'peck' || b.beingShooed, t, 1.15);
 
-        if (b.state !== 'flee') {
+        if (b.state === 'deterred') {
+          // Tool-specific deterrent treatment burst right on the startled bird!
+          const p = 1 - clampNum((b.deterTtl ?? 0.5) / Math.max(0.1, b.deterMax || 0.95), 0, 1);
+          const tool = b.deterTool || 'scarecrow';
+          if (tool === 'sound') {
+            for (let r = 0; r < 2; r++) {
+              ctx.strokeStyle = 'rgba(255, 224, 102, 0.95)';
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.arc(bx0, flyY - 4, 8 + ((p * 16 + r * 7) % 15), 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else if (tool === 'laser') {
+            for (let k = 0; k < 4; k++) {
+              const ang = t * 10 + k * 1.57;
+              px(ctx, bx0 + Math.cos(ang) * 10 - 1, flyY - 4 + Math.sin(ang) * 7 - 1, 3, 3, '#39ff88');
+            }
+          } else if (tool === 'drone') {
+            ctx.strokeStyle = '#5ce6f5';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bx0, flyY - 3, 11 + Math.sin(t * 20) * 2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          // Startled '!!' badge + 3 flying feathers popping off the deterred bird!
+          for (let fIdx = 0; fIdx < 3; fIdx++) {
+            const ang = -2.3 + fIdx * 0.75;
+            px(ctx, bx0 + Math.cos(ang) * (5 + p * 12), flyY - 4 + Math.sin(ang) * (5 + p * 10), 3, 2, fIdx % 2 ? '#ffe066' : '#3a4850');
+          }
+          px(ctx, bx0 - 6, flyY - 23, 12, 10, OL);
+          px(ctx, bx0 - 5, flyY - 22, 10, 8, '#2ecc71');
+          px(ctx, bx0 - 3, flyY - 21, 2, 4, '#ffffff');
+          px(ctx, bx0 + 1, flyY - 21, 2, 4, '#ffffff');
+          px(ctx, bx0 - 3, flyY - 16, 2, 1, '#ffffff');
+          px(ctx, bx0 + 1, flyY - 16, 2, 1, '#ffffff');
+        } else if (b.state !== 'flee') {
           if (b.state === 'peck' && Math.sin(t * 14 + b.id) > 0) {
             px(ctx, bx0 + 10, flyY - 1, 2, 2, '#ffe066');
             px(ctx, bx0 + 13, flyY - 4, 2, 2, '#c99b38');
           }
-          const pulse = Math.round(Math.sin(t * 8 + b.id) * 1.5);
-          const rx0 = Math.round(bx0 - 15 - pulse), ry0 = Math.round(flyY - 13 - pulse);
-          const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
-          const bCol = '#ffbe0b';
-          px(ctx, rx0, ry0, 5, 2, bCol); px(ctx, rx0, ry0, 2, 5, bCol);
-          px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
-          px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
-          px(ctx, rx0 + rw0 - 5, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0 + rh0 - 5, 2, 5, bCol);
-          const byBadge = ry0 - 10;
-          px(ctx, bx0 - 5, byBadge, 10, 10, OL);
-          px(ctx, bx0 - 4, byBadge + 1, 8, 8, '#e63229');
-          px(ctx, bx0 - 1, byBadge + 2, 2, 4, '#ffffff');
-          px(ctx, bx0 - 1, byBadge + 7, 2, 1, '#ffffff');
+          if (!b.beingShooed) {
+            const pulse = Math.round(Math.sin(t * 8 + b.id) * 1.5);
+            const rx0 = Math.round(bx0 - 15 - pulse), ry0 = Math.round(flyY - 13 - pulse);
+            const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
+            const bCol = '#ffbe0b';
+            px(ctx, rx0, ry0, 5, 2, bCol); px(ctx, rx0, ry0, 2, 5, bCol);
+            px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
+            px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
+            px(ctx, rx0 + rw0 - 5, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0 + rh0 - 5, 2, 5, bCol);
+            const byBadge = ry0 - 10;
+            px(ctx, bx0 - 5, byBadge, 10, 10, OL);
+            px(ctx, bx0 - 4, byBadge + 1, 8, 8, '#e63229');
+            px(ctx, bx0 - 1, byBadge + 2, 2, 4, '#ffffff');
+            px(ctx, bx0 - 1, byBadge + 7, 2, 1, '#ffffff');
 
-          hits.push({ x: bx0 - 20, y: byBadge - 3, w: 40, h: 38, kind: 'bird', fieldIdx: idx, birdId: b.id });
+            hits.push({ x: bx0 - 20, y: byBadge - 3, w: 40, h: 38, kind: 'bird', fieldIdx: idx, birdId: b.id });
+          }
         }
       }
     }
@@ -2533,17 +2613,38 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     ctx.fillStyle = ruined ? '#ff595e' : ripe ? '#ffe066' : healthPct < 55 ? '#ff8fa3' : '#a8f0b0';
     ctx.fillText(rightTxt, xTR - 5, fy + 14);
 
-    // 9B. BIG PIXEL-ART WARNING SIGNS ABOVE THE FIELD for Fungus, Irrigation (Dryness) & Nutrients!
+    // 9B. BIG PIXEL-ART WARNING & SHUTDOWN SIGNS ABOVE THE FIELD for Fungus, Irrigation (Dryness) & Nutrients!
     if (rt && !harvested && !ruined && !ripe) {
       const warnings = [];
       if (rt.dryAlert && !rt.dryPending) {
-        warnings.push({ kind: 'dry', urg: rt.dryUrgency || 0.25, lbl: tr('IRRIGA!', 'WATER!'), col: '#1b769e' });
+        const treating = rt.autoDry?.stage === 'treating';
+        warnings.push({
+          kind: 'dry',
+          urg: treating ? 0 : (rt.dryUrgency || 0.25),
+          lbl: treating ? tr('IRRIGA ✓', 'WATER ✓') : tr('IRRIGA!', 'WATER!'),
+          col: treating ? '#1f8a5b' : '#1b769e',
+          interactive: !rt.autoDry,
+        });
       }
       if (rt.fungus && !rt.fungusPending) {
-        warnings.push({ kind: 'fungus', urg: rt.fungus.severity || 0.25, lbl: tr('FUNGO!', 'FUNGUS!'), col: '#7b2cbf' });
+        const treating = rt.fungus.autoStage === 'treating';
+        warnings.push({
+          kind: 'fungus',
+          urg: treating ? 0 : (rt.fungus.severity || 0.25),
+          lbl: treating ? tr('SPRAY ✓', 'SPRAY ✓') : tr('FUNGO!', 'FUNGUS!'),
+          col: treating ? '#1f8a5b' : '#7b2cbf',
+          interactive: !rt.fungus.autoStage,
+        });
       }
       if (rt.nutAlert && !rt.nutPending) {
-        warnings.push({ kind: 'nut', urg: rt.nutUrgency || 0.25, lbl: tr('CONCIMA!', 'FEED!'), col: '#4f8228' });
+        const treating = rt.autoNut?.stage === 'treating';
+        warnings.push({
+          kind: 'nut',
+          urg: treating ? 0 : (rt.nutUrgency || 0.25),
+          lbl: treating ? tr('NUTRE ✓', 'FEED ✓') : tr('CONCIMA!', 'FEED!'),
+          col: treating ? '#1f8a5b' : '#4f8228',
+          interactive: !rt.autoNut,
+        });
       }
       if (warnings.length > 0) {
         const bias = row === 0 ? (col === 0 ? 0.43 : 0.57) : 0.5;
@@ -2558,8 +2659,9 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
           const wx = startX + wi * (signW + gap);
           const wy = Math.max(4, baseWy + bob);
           drawFieldWarningSignPx(ctx, wx, wy, signW, w, t);
-          // Unshift so big warning signs above any row always beat full-field select-field hitboxes!
-          hits.unshift({ x: wx - signW / 2 - 4, y: wy - 3, w: signW + 8, h: 38, kind: w.kind, fieldIdx: idx });
+          if (w.interactive) {
+            hits.unshift({ x: wx - signW / 2 - 4, y: wy - 3, w: signW + 8, h: 38, kind: w.kind, fieldIdx: idx });
+          }
         });
       }
     }
@@ -2940,10 +3042,24 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
 
   // Task-specific manual tool & action!
   if (farmer.task === 'chase') {
-    const wave = Math.round(Math.sin(t * 24) * 3);
-    px(ctx, x - 8, by - 13 + wave, 4, 3, shirtCol);
-    px(ctx, x + 4, by - 13 - wave, 4, 3, shirtCol);
-    px(ctx, x - dir * 7, by - 13, 2, 3, '#6ee8ff');
+    // Expressive two-handed shooing: both arms & hands waving wide up and down around head + whoosh arcs & sweat drops!
+    const wave = Math.round(Math.sin(t * 20) * 4);
+    const wave2 = Math.round(Math.cos(t * 20) * 4);
+    // Left waving arm + hand
+    px(ctx, x - 9, by - 11 + wave, 5, 3, OL);
+    px(ctx, x - 8, by - 10 + wave, 4, 2, shirtCol);
+    px(ctx, x - 11, by - 12 + wave, 3, 3, '#f4c7a1');
+    // Right waving arm + hand
+    px(ctx, x + 4, by - 11 + wave2, 5, 3, OL);
+    px(ctx, x + 4, by - 10 + wave2, 4, 2, shirtCol);
+    px(ctx, x + 8, by - 12 + wave2, 3, 3, '#f4c7a1');
+    // Motion-whoosh arcs & sweat droplet
+    px(ctx, x - 13, by - 14 + wave, 2, 4, '#fff3b0');
+    px(ctx, x + 11, by - 14 + wave2, 2, 4, '#fff3b0');
+    if (Math.sin(t * 14) > 0) {
+      px(ctx, x + dir * 7, by - 17, 3, 2, '#ffbe0b');
+    }
+    px(ctx, x - dir * 7, by - 14, 2, 3, '#6ee8ff');
   } else if (farmer.task === 'snap') {
     px(ctx, x + dir * 4, by - 11, 5, 4, OL);
     px(ctx, x + dir * 5, by - 10, 3, 2, '#cfd6dc');

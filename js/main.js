@@ -1579,13 +1579,15 @@ function openSettings() {
       });
       body.querySelector('#set-reset').addEventListener('click', async () => {
         const ok = await modal(
-          `<h2>${tr('Ricominciare?', 'Start over?')}</h2><p>${tr('Perdi tutte le monete, le chiavi, le decorazioni e le migliorie. Il tuo account resta lo stesso.', 'You will lose all coins, keys, decorations, and upgrades. Your account stays the same.')}</p>`,
+          `<h2>${tr('Ricominciare?', 'Start over?')}</h2><p>${tr('Perdi tutte le monete, le chiavi, le decorazioni, la fattoria e le migliorie. Il tuo account resta lo stesso.', 'You will lose all coins, keys, decorations, your farm, and upgrades. Your account stays the same.')}</p>`,
           [
             { label: tr('Sì, ricomincia', 'Yes, reset'), value: true, cls: 'primary' },
             { label: tr('No, annulla', 'No, cancel'), value: false },
           ],
         );
         if (!ok) return;
+        const wasOnFarm = !$('#screen-farm').hidden && isFarmOpen();
+        const wasOnMap = !$('#screen-map').hidden;
         pendingKeys.length = 0;
         if (guestMode) {
           enterGuestMode(true);
@@ -1601,7 +1603,14 @@ function openSettings() {
           resetAllGames();
         }
         closeSheet();
+        renderCoins(false);
+        renderTopbarProfileIcons(state.profile);
         renderMap();
+        if (wasOnFarm) {
+          farmGame.show();
+        } else if (!wasOnMap) {
+          showScreen('screen-map');
+        }
         toast(tr('Si ricomincia! 🌱', 'Fresh start! 🌱'));
       });
     };

@@ -363,15 +363,14 @@ export function fieldAutomationScore(field) {
   return pts; // 0 .. 6
 }
 
-// Base growing season is ~85s, accelerated by automation & winter forecast curve fitting!
+// Base growing season is ~124s (all manual), accelerated down to ~45s by automation & winter curve fitting!
 export function seasonDurationSec(farm, winterSpeedBonus = 0) {
   const owned = farm.fields.filter((f) => f.owned);
   const avgAuto = owned.length
     ? owned.reduce((s, f) => s + fieldAutomationScore(f), 0) / (owned.length * 6)
     : 0;
-  // Ranges smoothly from ~88s (all manual) down to ~42s (high automation + good winter fit)
-  const factor = 1 + avgAuto * 0.75 + winterSpeedBonus;
-  return Math.max(38, Math.round(88 / factor));
+  const factor = 1 + avgAuto * 1.15 + winterSpeedBonus;
+  return Math.max(42, Math.round(124 / factor));
 }
 
 // Evaluate a player's gate assignment array `board` (length = tree.gates.length) on `crop.tree`
