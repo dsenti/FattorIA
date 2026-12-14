@@ -697,7 +697,7 @@ function allStationsCompleted() {
 }
 
 function isFarmOpen() {
-  return !!(state.farm?.unlocked || allStationsCompleted() || sheetApp.unlockAllLevels());
+  return IS_DEBUG;
 }
 
 // Celebratory Congrats modal when unlocking a FREE map reward (Sensor Stations / Flock of Sheep)
@@ -873,7 +873,7 @@ function checkKeyUnlocks(silent = false) {
       }
     }
   }
-  if (state.farm && !state.farm.unlocked && allStationsCompleted()) {
+  if (IS_DEBUG && state.farm && !state.farm.unlocked && allStationsCompleted()) {
     state.farm.unlocked = true;
     changed = true;
     if (!silent && !state.farm.notifiedUnlock && !pendingKeys.includes('farm')) {
@@ -892,7 +892,7 @@ function redeemAnyLectureCode(rawCode) {
   const entered = String(rawCode || '').trim().toUpperCase();
   if (!entered) return null;
   const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
-  if (farmExpected && entered === farmExpected) {
+  if (IS_DEBUG && farmExpected && entered === farmExpected) {
     state.farm.unlocked = true;
     save();
     renderMap();
@@ -955,7 +955,7 @@ function askPasscode(id) {
         input.focus();
         return;
       }
-      if (farmExpected && entered === farmExpected) {
+      if (IS_DEBUG && farmExpected && entered === farmExpected) {
         state.farm.unlocked = true;
         save();
         renderMap();
@@ -1481,6 +1481,15 @@ function openSettings() {
           'Questo dispositivo ricorda automaticamente il tuo account. Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.',
           'This device remembers your account automatically. On another device you can sign in using your player name and 4-digit passcode. No real name or email needed.',
         );
+      const farmTipsRowHTML = IS_DEBUG
+        ? '<div class="settings-row">' +
+            `<div>${tr('<b>Consigli del contadino</b> (suggerimenti in basso nella fattoria):', '<b>Farmer hints</b> (upgrade tips at the bottom of My Farm):')}</div>` +
+            '<div class="lang-btns" role="group" aria-label="Farmer hints">' +
+              `<button type="button" class="btn lang-btn" data-farmtips="on" aria-pressed="${tipsOn}">${tr('Attivi', 'On')}</button>` +
+              `<button type="button" class="btn lang-btn" data-farmtips="off" aria-pressed="${!tipsOn}">${tr('Disattivati', 'Off')}</button>` +
+            '</div>' +
+          '</div>'
+        : '';
       body.innerHTML =
         '<div class="lang-row">' +
           `<div class="lang-label">${tr('Lingua / Language', 'Language / Lingua')}</div>` +
@@ -1489,13 +1498,7 @@ function openSettings() {
             `<button type="button" class="btn lang-btn" data-lang="en" aria-pressed="${lang === 'en'}">${FLAG_EN_SVG}<span>English</span></button>` +
           '</div>' +
         '</div>' +
-        '<div class="settings-row">' +
-          `<div>${tr('<b>Consigli del contadino</b> (suggerimenti in basso nella fattoria):', '<b>Farmer hints</b> (upgrade tips at the bottom of My Farm):')}</div>` +
-          '<div class="lang-btns" role="group" aria-label="Farmer hints">' +
-            `<button type="button" class="btn lang-btn" data-farmtips="on" aria-pressed="${tipsOn}">${tr('Attivi', 'On')}</button>` +
-            `<button type="button" class="btn lang-btn" data-farmtips="off" aria-pressed="${!tipsOn}">${tr('Disattivati', 'Off')}</button>` +
-          '</div>' +
-        '</div>' +
+        farmTipsRowHTML +
         `<div class="settings-row">${tr('Account attivo su questo dispositivo:', 'Active account on this device:')}<br><b>${activeAcc}</b>` +
         '<div class="acc-set-btns">' +
           `<button class="btn" id="set-switch">${tr('Accedi con un altro account', 'Sign in to another account')}</button>` +

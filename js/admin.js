@@ -25,7 +25,7 @@ const LECTURE_STATIONS = [
   { id: 'lab',    lecture: 5, title: 'Il campionamento', titleEn: 'Sampling',      note: 'Training/test, campionamento tra le nuvole e recinti · si sblocca anche completando La pulizia dati', noteEn: 'Train/test sets, cloud sampling & fences · also unlocks by completing Data Cleaning' },
   { id: 'herd',   lecture: 6, title: 'L\'addestramento', titleEn: 'Training',      note: 'Funzioni di perdita (4/4) e robot pastore (RL)',               noteEn: 'Asymmetric loss (4/4) & sheepdog robot (RL)' },
   { id: 'forest', lecture: 7, title: 'La taratura',      titleEn: 'Model Tuning',  note: 'Funghi k-NN, tagli degli alberi, overfitting e modalità ∞ · si sblocca anche completando L\'addestramento', noteEn: 'Mushroom k-NN, tree splits, overfitting & ∞ mode · also unlocks by completing Training' },
-  { id: 'farm',   bonus: true, badge: 'Mappa Finale', badgeEn: 'Bonus Map', title: 'La mia fattoria', titleEn: 'My Farm', note: 'Gioco finale completo · compare da solo completando tutte e 7 le stazioni (o sbloccalo in anticipo da Impostazioni con questo codice!)', noteEn: 'Full capstone farm game · appears automatically once all 7 stations are completed (or unlock early in Settings with this code!)' },
+  { id: 'farm',   bonus: true, badge: 'Solo Debug', badgeEn: 'Debug Only', title: 'La mia fattoria', titleEn: 'My Farm', note: 'Visibile solo aprendo il gioco con il link di debug (?debug)', noteEn: 'Visible only when opening the game with the debug link (?debug)' },
 ];
 
 const $ = (sel) => document.querySelector(sel);

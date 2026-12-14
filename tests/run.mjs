@@ -1280,6 +1280,8 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(CONFIG.LECTURE_CODES.farm, 'RACCOLTO');
   const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
   assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes('bonus: true'), 'admin console includes hidden My Farm passcode card');
+  const mainSrc = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*return IS_DEBUG;\s*\}/, 'La mia fattoria / My Farm button only appears in debug mode (?debug)');
 
   // 1. Escalating crops & 1 -> 2 -> 3 -> 4 gate harvest Decision Trees
   assert.equal(CROPS.length, 4);
