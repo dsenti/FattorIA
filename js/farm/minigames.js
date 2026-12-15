@@ -10,6 +10,7 @@ import { spriteImgHTML } from '../weighing/sprites.js';
 import { tr, isEn } from '../i18n.js';
 import {
   CROP_BY_ID, BIRD_TYPES, SOIL_PROBE_SPECS, evaluateHarvestTree, cropTitle,
+  CONSULTING_REWARD, CONSULTING_PENALTY, FUNGUS_SPRAY_COST, fmtCoins,
 } from './data.js';
 import {
   drawWinterOffice, drawNeighborReaction, drawBirdPhotoCard,
@@ -74,7 +75,7 @@ export function scoreWinterCurve(curve, splits) {
   const pass = splits >= 1 && mine.testErr <= best.testErr * 1.15 + 0.01;
   const perfect = pass && mine.testErr <= best.testErr * 1.05 + 0.004;
   const verdict = pass ? 'sweet' : splits < best.cap ? 'under' : 'over';
-  const coins = !pass ? 5 : perfect ? 25 : 16;
+  const coins = !pass ? 30 : perfect ? 220 : 110;
   const speedBonus = !pass ? 0 : perfect ? 0.12 : 0.07;
   return { ...mine, bestCap: best.cap, pass, perfect, verdict, coins, speedBonus };
 }
@@ -872,7 +873,7 @@ export function evaluateFungusSpray(sample, ax, ay, drops, fungicideLv) {
   return { killed, total: sample.pts.length, killRate, radius };
 }
 
-export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, onOpenShop, onClose }) {
+export function openFungusLab(overlay, { field, fieldIdx, outbreak, part2Unlocked = true, onSprayed, onOpenShop, onClose }) {
   const labLv = field.upgrades.fungusLab;
   const fungLv = field.upgrades.fungicide;
   const sample = makeFungusSample(outbreak.strains, labLv, outbreak.seed || 7);
@@ -912,7 +913,7 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
   };
 
   const render = () => {
-    const missingFung = outbreak.strains > maxDoses;
+    const missingFung = part2Unlocked && outbreak.strains > maxDoses;
     const neededName = outbreak.strains >= 3
       ? tr('Fungicida Smeraldo', 'Emerald Fungicide')
       : tr('Fungicida Viola', 'Violet Fungicide');
@@ -931,12 +932,13 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
         : '') +
       '</div></div>';
 
+    const canUpgradeHere = labLv < 2 || (part2Unlocked && fungLv < 2);
     overlay.innerHTML =
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
           `<b>${tr(`Campo #${fieldIdx + 1} · Laboratorio Funghi`, `Field #${fieldIdx + 1} · Fungus Lab`)}</b>` +
           '<div style="display:flex;gap:4px">' +
-            ((labLv < 2 || fungLv < 2) && onOpenShop
+            (canUpgradeHere && onOpenShop
               ? `<button class="btn rl-mini" id="fl-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
               : '') +
             `<button class="btn rl-mini" id="flm-close">${tr('Chiudi', 'Close')}</button>` +
@@ -946,9 +948,9 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
         (missingFung ? `<div class="fm-note warn">${tr(`Questo fungo ha ceppi extra! Compra "${neededName}" direttamente nel Negozio per eliminarli tutti.`, `This outbreak has extra fungal strains! Buy "${neededName}" in the Shop to cure them all.`)}</div>` : '') +
         '<canvas class="fm-plot-can" id="flm-can" width="280" height="175"></canvas>' +
         `<div class="fm-controls-box">${axisRow('x', ax)}${axisRow('y', ay)}${doseRow}</div>` +
-        (sprayed ? `<div class="fm-note ${sprayed.killRate >= 0.72 ? 'ok' : 'warn'}"><b>${tr('Spore eliminate:', 'Spores neutralized:')} ${Math.round(sprayed.killRate * 100)}%</b></div>` : '') +
+        (sprayed ? `<div class="fm-note ${sprayed.killRate >= 0.72 ? 'ok' : 'warn'}"><b>${tr('Spore eliminate:', 'Spores neutralized:')} ${Math.round(sprayed.killRate * 100)}%</b> · ${tr('Costo:', 'Cost:')} <b>-${FUNGUS_SPRAY_COST}</b> ${spriteImgHTML('u_coin', 13, 13)}</div>` : '') +
         '<div class="fm-actions">' +
-          `<button class="btn olive" id="flm-spray" ${drops.length > 0 && !sprayed ? '' : 'disabled'}>${tr('Spruzza fungicida', 'Spray fungicide')}</button>` +
+          `<button class="btn olive" id="flm-spray" ${drops.length > 0 && !sprayed ? '' : 'disabled'}>${tr('Spruzza fungicida', 'Spray fungicide')} (${FUNGUS_SPRAY_COST} ${spriteImgHTML('u_coin', 12, 12)})</button>` +
           (sprayed ? `<button class="btn primary" id="flm-done">${tr('Torna al campo', 'Back to field')}</button>` : '') +
         '</div>' +
       '</div>';
@@ -982,7 +984,9 @@ export function openFungusLab(overlay, { field, fieldIdx, outbreak, onSprayed, o
       render();
     }));
     overlay.querySelector('#fl-upg')?.addEventListener('click', () => {
-      const recTrack = (missingFung && fungLv < 2) ? 'fungicide' : (labLv < 2 ? 'fungusLab' : 'fungicide');
+      const recTrack = !part2Unlocked
+        ? 'fungusLab'
+        : ((missingFung && fungLv < 2) ? 'fungicide' : (labLv < 2 ? 'fungusLab' : 'fungicide'));
       overlay.hidden = true;
       onOpenShop?.(recTrack);
     });
@@ -1447,7 +1451,7 @@ export function evaluateSoilPlan(truth, shapes, invert, sysLv, readSamples = nul
   const coverage = needTotal ? healed / needTotal : 1;
   const wasteFrac = totalCells ? wasted / totalCells : 0;
   const discount = sysLv >= 1 ? 0.6 : 1.0;
-  const cost = Math.max(2, Math.round((2 + wasteFrac * 18) * discount));
+  const cost = Math.max(15, Math.round((25 + wasteFrac * 220) * discount));
   return { coverage, wasteFrac, cost, inRegion, truth, activeShapes, selectedCell };
 }
 
@@ -1962,7 +1966,13 @@ export function openSoilSampler(overlay, { field, fieldIdx, kind, seed, activeCr
 }
 
 // ================================================================== 5. NEIGHBOR CONSULTING EMAIL
-export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins, onAnswer, onClose }) {
+export function openConsultingModal(overlay, {
+  email,
+  rewardCoins = CONSULTING_REWARD,
+  penaltyCoins = CONSULTING_PENALTY,
+  onAnswer,
+  onClose,
+}) {
   let answered = null; // { ok }
   let raf = 0;
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
@@ -1971,6 +1981,8 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
     const sender = isEn() ? email.senderEn : email.sender;
     const ask = isEn() ? email.askEn : email.ask;
     const explain = isEn() ? email.explainEn : email.explain;
+    const rewTxt = fmtCoins(rewardCoins);
+    const penTxt = fmtCoins(penaltyCoins);
 
     let choicesHTML = '';
     if (!answered) {
@@ -1996,14 +2008,14 @@ export function openConsultingModal(overlay, { email, rewardCoins, penaltyCoins,
       '<div class="fm-card">' +
         '<div class="fm-card-head">' +
           `<b>${tr('Email di consulenza', 'Consulting Email')} · ${sender}</b>` +
-          (!answered ? `<span class="fm-fee-badge">+${rewardCoins} / -${penaltyCoins} ${spriteImgHTML('u_coin', 13, 13)}</span>` : '') +
+          (!answered ? `<span class="fm-fee-badge">+${rewTxt} / -${penTxt} ${spriteImgHTML('u_coin', 13, 13)}</span>` : '') +
         '</div>' +
         '<canvas class="fm-neighbor-can" id="cm-can" width="304" height="112"></canvas>' +
         `<div class="fm-email-quote">${ask}</div>` +
         choicesHTML +
         (answered
           ? `<div class="fm-note ${answered.ok ? 'ok' : 'warn'}">` +
-              `<b>${answered.ok ? tr(`Risposta esatta! +${rewardCoins} monete!`, `Spot on! +${rewardCoins} coins!`) : tr(`Oh no, vicino infuriato! -${penaltyCoins} monete!`, `Uh oh, furious neighbor! -${penaltyCoins} coins!`)}</b><br>${explain}` +
+              `<b>${answered.ok ? tr(`Risposta esatta! +${rewTxt} monete!`, `Spot on! +${rewTxt} coins!`) : tr(`Oh no, vicino infuriato! -${penTxt} monete!`, `Uh oh, furious neighbor! -${penTxt} coins!`)}</b><br>${explain}` +
             '</div>' +
             `<div class="fm-actions"><button class="btn primary" id="cm-done">${tr('Torna alla fattoria', 'Back to farm')}</button></div>`
           : '') +
@@ -2449,11 +2461,12 @@ export function openHarvestModal(overlay, opts) {
     }
 
     const emptyCount = rep.board.filter((x) => !x).length;
+    const payoutTxt = fmtCoins(payout);
     const breakdownHTML = rep.yieldBreakdownHTML ? `<div class="fm-note ${rep.yieldPct >= 95 ? 'ok' : 'warn'}">${rep.yieldBreakdownHTML}</div>` : '';
     const statusHTML = rep.autoSorted
       ? `<div class="fm-note ok"><b>${tr('Smistatore ottico IA attivo!', 'AI Optical Auto-Sorter active!')}</b> ${tr('Raccolto smistato al 100% automaticamente per i camion in attesa (×1.50)!', 'Harvest graded at 100% automatically for the waiting trucks (×1.50)!')}</div>`
       : rep.testedEv
-        ? `<div class="fm-note ${rep.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Accuratezza:', 'Sorting accuracy:')} ${rep.testedEv.right}/${rep.testedEv.total} (${Math.round(rep.testedEv.acc * 100)}%)</b> → <b>×${rep.testedEv.mult.toFixed(2)}</b> (+${payout} ${spriteImgHTML('u_coin', 13, 13)})</div>`
+        ? `<div class="fm-note ${rep.testedEv.acc === 1 ? 'ok' : 'warn'}"><b>${tr('Accuratezza:', 'Sorting accuracy:')} ${rep.testedEv.right}/${rep.testedEv.total} (${Math.round(rep.testedEv.acc * 100)}%)</b> → <b>×${rep.testedEv.mult.toFixed(2)}</b> (+${payoutTxt} ${spriteImgHTML('u_coin', 13, 13)})</div>`
         : `<div class="fm-note">${emptyCount > 0
           ? tr(`Guarda quali camion aspettano in basso e scegli il filtro giusto nei cancelli ? (${emptyCount} vuoti)! Tocca un pezzo in alto per ispezionarlo.`, `Check which trucks are waiting below and pick the matching filter in the ? gates (${emptyCount} empty)! Tap any item above to inspect it.`)
           : tr('Tutti i cancelli sono impostati! Premi "Prova l\'albero" per vedere il raccolto scendere nei camion.', 'All gates set! Tap "Test tree" to watch your harvest roll into the waiting trucks.')}</div>`;
@@ -2463,7 +2476,7 @@ export function openHarvestModal(overlay, opts) {
         '<div class="fm-card-head">' +
           `<b>${tr(`Raccolto Campo #${rep.fieldIdx + 1}`, `Harvest Field #${rep.fieldIdx + 1}`)} · ${cropTitle(rep.crop)}</b>` +
           '<div style="display:flex;gap:4px;align-items:center">' +
-            `<span class="fm-fee-badge">+${payout} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
+            `<span class="fm-fee-badge">+${payoutTxt} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
             (!rep.autoSorted && onOpenShop
               ? `<button class="btn rl-mini" id="hm-upg">${tr('Potenzia ➜', 'Upgrade ➜')}</button>`
               : '') +
@@ -2481,7 +2494,7 @@ export function openHarvestModal(overlay, opts) {
           (!rep.autoSorted
             ? `<button class="btn olive" id="hm-test" ${ev.ready ? '' : 'disabled'}>${tr('Prova l\'albero', 'Test tree')}</button>`
             : '') +
-          `<button class="btn primary" id="hm-collect">${tr(`Incassa +${payout}`, `Collect +${payout}`)} ${spriteImgHTML('u_coin', 13, 13)} ➜</button>` +
+          `<button class="btn primary" id="hm-collect">${tr(`Incassa +${payoutTxt}`, `Collect +${payoutTxt}`)} ${spriteImgHTML('u_coin', 13, 13)} ➜</button>` +
         '</div>' +
       '</div>';
     overlay.hidden = false;

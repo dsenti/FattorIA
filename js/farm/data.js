@@ -5,10 +5,15 @@ import { tr, isEn } from '../i18n.js';
 
 export const FARM_VERSION = 1;
 
-// Up to 4 perspective fields in front of the distant farmhouse.
-// Field 1 is free; Fields 2–4 are expensive and each starts from scratch!
-export const MAX_FIELDS = 4;
-export const FIELD_COSTS = [0, 600, 1800, 4500];
+// Up to 2 perspective fields flanking the central farmhouse lane.
+// Field 1 is free; Field 2 costs 14,000 coins and starts from scratch!
+export const MAX_FIELDS = 2;
+export const FIELD_COSTS = [0, 14000];
+
+export const CONSULTING_REWARD = 600;
+export const CONSULTING_PENALTY = 200;
+export const FUNGUS_SPRAY_COST = 35;
+export const FALSE_ALARM_PENALTY = 35;
 
 // ------------------------------------------------------------------ Crops (unlocked PER FIELD)
 // Higher crops yield much more money, bring trickier birds (earmuffs, sunglasses, both) & multi-strain
@@ -19,7 +24,7 @@ export const CROPS = [
     name: 'Grano tenero', nameEn: 'Soft Wheat',
     unlockCost: 0,
     seedCost: 0,
-    baseYield: 75,
+    baseYield: 2200,
     color: '#e5be52', accent: '#b8862d',
     birds: ['crow'],
     fungusStrains: 1,
@@ -54,9 +59,9 @@ export const CROPS = [
   {
     id: 'straw',
     name: 'Fragole di bosco', nameEn: 'Wild Strawberries',
-    unlockCost: 180,
-    seedCost: 15,
-    baseYield: 180,
+    unlockCost: 9500,
+    seedCost: 400,
+    baseYield: 5400,
     color: '#e0483a', accent: '#4ca362',
     birds: ['crow', 'earmuff'],
     fungusStrains: 2,
@@ -93,9 +98,9 @@ export const CROPS = [
   {
     id: 'grape',
     name: 'Uva del Matese', nameEn: 'Matese Grapes',
-    unlockCost: 480,
-    seedCost: 35,
-    baseYield: 420,
+    unlockCost: 24000,
+    seedCost: 900,
+    baseYield: 12500,
     color: '#7a49a5', accent: '#569862',
     birds: ['crow', 'earmuff', 'shades'],
     fungusStrains: 2,
@@ -137,9 +142,9 @@ export const CROPS = [
   {
     id: 'saffron',
     name: 'Zafferano alpino', nameEn: 'Alpine Saffron',
-    unlockCost: 1100,
-    seedCost: 75,
-    baseYield: 920,
+    unlockCost: 58000,
+    seedCost: 2000,
+    baseYield: 28000,
     color: '#b44ac4', accent: '#e0392a',
     birds: ['crow', 'earmuff', 'shades', 'vip'],
     fungusStrains: 3,
@@ -248,8 +253,8 @@ export const UPGRADE_TRACKS = [
     name: 'Semina', nameEn: 'Seeding',
     tiers: [
       { cost: 0, name: 'Semina pianta per pianta', nameEn: 'Plant-by-Plant Hand Sowing', desc: '16 clic a mano pianta per pianta ad ogni stagione.', descEn: '16 manual taps plant-by-plant every season.' },
-      { cost: 90, name: 'Trattore seminatore', nameEn: 'Seeder Tractor', desc: '1 solo clic invia il trattore a seminare tutte le 16 piante!', descEn: '1 tap sends the tractor to sow all 16 plants quickly!' },
-      { cost: 320, name: 'Robot seminatore IA', nameEn: 'Auto-Seeder Robot', desc: 'Semina da solo all\'istante a inizio stagione (+velocità)!', descEn: 'Automatically sows all plants at season start (+season speed)!' },
+      { cost: 2400, name: 'Trattore seminatore', nameEn: 'Seeder Tractor', desc: '1 solo clic invia il trattore a seminare tutte le 16 piante!', descEn: '1 tap sends the tractor to sow all 16 plants quickly!' },
+      { cost: 7500, name: 'Robot seminatore IA', nameEn: 'Auto-Seeder Robot', desc: 'Semina da solo all\'istante a inizio stagione (+velocità)!', descEn: 'Automatically sows all plants at season start (+season speed)!' },
     ],
   },
   {
@@ -258,11 +263,11 @@ export const UPGRADE_TRACKS = [
     name: 'Sistema Anti-Uccelli & IA', nameEn: 'Bird Deterrent & AI System',
     tiers: [
       { cost: 0, name: 'Contadino a piedi', nameEn: 'Farmer on Foot', desc: 'Nessun impianto: clicca l\'uccello e il contadino corre a cacciarlo a mano.', descEn: 'No device: tap a bird and the farmer runs over to shoo it by hand.' },
-      { cost: 80, name: 'Spaventapasseri digitale', nameEn: 'Digital Pop-up Scarecrow', desc: 'Comando manuale rapido (1 clic senza impegnare il contadino; scaccia i corvi).', descEn: '1-click manual remote trigger (frees the farmer; scares common crows).' },
-      { cost: 190, name: 'Altoparlante Smart IA (5 slot)', nameEn: 'AI Sonic Deterrent (5 slots)', desc: 'Fotocamera IA (Training Set vuoto 0/5): clicca gli uccelli "?" o i falsi allarmi per addestrarlo! (Scansione dopo l\'atterraggio).', descEn: 'AI camera (starts with 0/5 Training Set): click "?" missed birds or false alarms to train it! (Scans after landing).' },
-      { cost: 380, name: 'Torretta Laser-Sonora Rapida (7 slot)', nameEn: 'Fast Laser-Sonic Turret (7 slots)', desc: 'Reazione istantanea all\'atterraggio + Laser e Suono (scaccia cuffie e occhiali) + 7 slot memoria!', descEn: 'Fast touchdown reaction + Dual Laser & Sound (scares earmuffs & shades) + 7 memory slots!' },
-      { cost: 640, name: 'Radar Aereo Pre-Atterraggio (9 slot)', nameEn: 'Pre-Landing Sky Radar AI (9 slots)', desc: 'Intercetta gli uccelli IN VOLO prima che tocchino terra (0 danni, anche VIP!) + 9 slot memoria!', descEn: 'Intercepts recognized birds MID-AIR before they even land (0 crop loss, incl. VIP!) + 9 memory slots!' },
-      { cost: 1150, name: 'Drone Guardiano Autonomo', nameEn: 'Autonomous Guardian Drone', desc: 'Modello fondazionale pre-addestrato: intercetta in volo il 100% degli uccelli senza addestramento!', descEn: 'Pre-trained foundation model: intercepts 100% of all birds mid-air automatically!' },
+      { cost: 2000, name: 'Spaventapasseri digitale', nameEn: 'Digital Pop-up Scarecrow', desc: 'Comando manuale rapido (1 clic senza impegnare il contadino; scaccia i corvi).', descEn: '1-click manual remote trigger (frees the farmer; scares common crows).' },
+      { cost: 6800, name: 'Altoparlante Smart IA (5 slot)', nameEn: 'AI Sonic Deterrent (5 slots)', desc: 'Fotocamera IA (Training Set vuoto 0/5): clicca gli uccelli "?" o i falsi allarmi per addestrarlo! (Scansione dopo l\'atterraggio).', descEn: 'AI camera (starts with 0/5 Training Set): click "?" missed birds or false alarms to train it! (Scans after landing).' },
+      { cost: 14500, name: 'Torretta Laser-Sonora Rapida (7 slot)', nameEn: 'Fast Laser-Sonic Turret (7 slots)', desc: 'Reazione istantanea all\'atterraggio + Laser e Suono (scaccia cuffie e occhiali) + 7 slot memoria!', descEn: 'Fast touchdown reaction + Dual Laser & Sound (scares earmuffs & shades) + 7 memory slots!' },
+      { cost: 27000, name: 'Radar Aereo Pre-Atterraggio (9 slot)', nameEn: 'Pre-Landing Sky Radar AI (9 slots)', desc: 'Intercetta gli uccelli IN VOLO prima che tocchino terra (0 danni, anche VIP!) + 9 slot memoria!', descEn: 'Intercepts recognized birds MID-AIR before they even land (0 crop loss, incl. VIP!) + 9 memory slots!' },
+      { cost: 52000, name: 'Drone Guardiano Autonomo', nameEn: 'Autonomous Guardian Drone', desc: 'Modello fondazionale pre-addestrato: intercetta in volo il 100% degli uccelli senza addestramento!', descEn: 'Pre-trained foundation model: intercepts 100% of all birds mid-air automatically!' },
     ],
   },
   {
@@ -271,8 +276,8 @@ export const UPGRADE_TRACKS = [
     name: 'Fungicidi (Ambra / Viola / Smeraldo)', nameEn: 'Fungicides (Amber / Violet / Emerald)',
     tiers: [
       { cost: 0, name: 'Fungicida Ambra', nameEn: 'Amber Fungicide', desc: 'Elimina solo il fungo Ambra (1 dose, raggio base).', descEn: 'Cures Amber fungus only (1 dose, base spray radius).' },
-      { cost: 140, name: 'Fungicida Viola (+Ambra)', nameEn: 'Violet Fungicide (+Amber)', desc: 'Sblocca il fungicida Viola per Fragole e Uva + raggio ampio!', descEn: 'Unlocks Violet fungicide for Strawberries & Grapes + wider spray!' },
-      { cost: 360, name: 'Fungicida Smeraldo (Tutti e 3)', nameEn: 'Emerald Fungicide (All 3)', desc: 'Sblocca tutti e 3 i fungicidi (Ambra + Viola + Smeraldo) per lo Zafferano!', descEn: 'Unlocks all 3 fungicides (Amber + Violet + Emerald) for Saffron!' },
+      { cost: 4500, name: 'Fungicida Viola (+Ambra)', nameEn: 'Violet Fungicide (+Amber)', desc: 'Sblocca il fungicida Viola per Fragole e Uva + raggio ampio!', descEn: 'Unlocks Violet fungicide for Strawberries & Grapes + wider spray!' },
+      { cost: 11500, name: 'Fungicida Smeraldo (Tutti e 3)', nameEn: 'Emerald Fungicide (All 3)', desc: 'Sblocca tutti e 3 i fungicidi (Ambra + Viola + Smeraldo) per lo Zafferano!', descEn: 'Unlocks all 3 fungicides (Amber + Violet + Emerald) for Saffron!' },
     ],
   },
   {
@@ -281,8 +286,8 @@ export const UPGRADE_TRACKS = [
     name: 'Laboratorio funghi e Robot', nameEn: 'Fungus Lab & Rover',
     tiers: [
       { cost: 0, name: 'Vetrino rumoroso', nameEn: 'Noisy Slide Kit', desc: '3 misure con rumore alto nel grafico dei cluster.', descEn: '3 noisy measurements in the spore clustering plot.' },
-      { cost: 150, name: 'Spettrometro preciso', nameEn: 'Precision Spectrometer', desc: 'Sblocca 4 assi puliti con pochissimo rumore!', descEn: 'Unlocks 4 crisp axes with very low measurement noise!' },
-      { cost: 780, name: 'Robot fungicida IA', nameEn: 'Auto-Fungicide Rover', desc: 'Analizza i cluster e spruzza il fungicida giusto in automatico!', descEn: 'Automatically clusters spores & sprays outbreaks without clicking!' },
+      { cost: 3200, name: 'Spettrometro preciso', nameEn: 'Precision Spectrometer', desc: 'Sblocca 4 assi puliti con pochissimo rumore!', descEn: 'Unlocks 4 crisp axes with very low measurement noise!' },
+      { cost: 12500, name: 'Robot fungicida IA', nameEn: 'Auto-Fungicide Rover', desc: 'Analizza i cluster e spruzza il fungicida giusto in automatico!', descEn: 'Automatically clusters spores & sprays outbreaks without clicking!' },
     ],
   },
   {
@@ -291,8 +296,8 @@ export const UPGRADE_TRACKS = [
     name: 'Sensori del suolo', nameEn: 'Soil Sensors',
     tiers: [
       { cost: 0, name: 'Sensore a picchetto', nameEn: 'Basic Stake Sensor', desc: '6 sensori: la misura impiega qualche secondo (~2.8s).', descEn: '6 soil sensors: each reading takes a few seconds (~2.8s).' },
-      { cost: 130, name: 'Sensore digitale rapido', nameEn: 'Fast Digital Sensor', desc: '9 sensori più ampi con misura molto più veloce (~1.0s)!', descEn: '9 wider-range sensors with much faster readings (~1.0s)!' },
-      { cost: 420, name: 'Multi-sensore istantaneo', nameEn: 'Instant Multi-Sensor', desc: '13 sensori ad ampio raggio con lettura quasi istantanea!', descEn: '13 wide-radius sensors with nearly instantaneous readings!' },
+      { cost: 2800, name: 'Sensore digitale rapido', nameEn: 'Fast Digital Sensor', desc: '9 sensori più ampi con misura molto più veloce (~1.0s)!', descEn: '9 wider-range sensors with much faster readings (~1.0s)!' },
+      { cost: 7200, name: 'Multi-sensore istantaneo', nameEn: 'Instant Multi-Sensor', desc: '13 sensori ad ampio raggio con lettura quasi istantanea!', descEn: '13 wide-radius sensors with nearly instantaneous readings!' },
     ],
   },
   {
@@ -301,8 +306,8 @@ export const UPGRADE_TRACKS = [
     name: 'Impianto irrigazione', nameEn: 'Irrigation System',
     tiers: [
       { cost: 0, name: 'Tubo singolo (1 linea)', nameEn: 'Basic Hose (1 line)', desc: '1 confine rettilineo manuale per irrigare.', descEn: '1 straight boundary line for manual watering.' },
-      { cost: 150, name: 'Irrigatori multi-zona', nameEn: 'Circles & Multi-Lines', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (acqua -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% water cost!).' },
-      { cost: 720, name: 'Irrigazione IA autonoma', nameEn: 'Auto-Drip AI Irrigation', desc: 'Rileva e irriga solo le zone secche in totale autonomia!', descEn: 'Detects & waters dry pockets automatically with zero clicks!' },
+      { cost: 3200, name: 'Irrigatori multi-zona', nameEn: 'Circles & Multi-Lines', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (acqua -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% water cost!).' },
+      { cost: 11500, name: 'Irrigazione IA autonoma', nameEn: 'Auto-Drip AI Irrigation', desc: 'Rileva e irriga solo le zone secche in totale autonomia!', descEn: 'Detects & waters dry pockets automatically with zero clicks!' },
     ],
   },
   {
@@ -311,8 +316,8 @@ export const UPGRADE_TRACKS = [
     name: 'Spandiconcime', nameEn: 'Fertilizer System',
     tiers: [
       { cost: 0, name: 'Spaglio base (1 linea)', nameEn: 'Basic Spreader (1 line)', desc: '1 confine rettilineo manuale per concimare.', descEn: '1 straight boundary line for manual fertilizing.' },
-      { cost: 160, name: 'Micro-dosatore multi-zona', nameEn: 'Multi-Zone Micro-Doser', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (concime -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% fertilizer cost!).' },
-      { cost: 750, name: 'Fertirrigazione IA autonoma', nameEn: 'Auto-Fertilizer Rover', desc: 'Nutre automaticamente solo le piante carenti senza clic!', descEn: 'Automatically feeds nutrient-poor zones with zero clicks!' },
+      { cost: 3400, name: 'Micro-dosatore multi-zona', nameEn: 'Multi-Zone Micro-Doser', desc: 'Fino a 3 linee + 2 cerchi per isole e curve (concime -40% costo!).', descEn: 'Up to 3 lines + 2 circles for islands & wavy zones (-40% fertilizer cost!).' },
+      { cost: 12000, name: 'Fertirrigazione IA autonoma', nameEn: 'Auto-Fertilizer Rover', desc: 'Nutre automaticamente solo le piante carenti senza clic!', descEn: 'Automatically feeds nutrient-poor zones with zero clicks!' },
     ],
   },
   {
@@ -321,7 +326,7 @@ export const UPGRADE_TRACKS = [
     name: 'Smistamento raccolto', nameEn: 'Harvest Sorter',
     tiers: [
       { cost: 0, name: 'Albero manuale', nameEn: 'Manual Decision Tree', desc: 'Costruisci l\'albero di decisione a fine stagione (fino a ×1.5).', descEn: 'Build the harvest decision tree at season end (up to ×1.5).' },
-      { cost: 680, name: 'Smistatore ottico IA', nameEn: 'AI Optical Auto-Sorter', desc: 'Smista automaticamente il raccolto al 100% (×1.5 garantito)!', descEn: 'Automatically grades 100% of this field\'s harvest (×1.5 payout)!' },
+      { cost: 9800, name: 'Smistatore ottico IA', nameEn: 'AI Optical Auto-Sorter', desc: 'Smista automaticamente il raccolto al 100% (×1.5 garantito)!', descEn: 'Automatically grades 100% of this field\'s harvest (×1.5 payout)!' },
     ],
   },
 ];
@@ -336,7 +341,7 @@ export const SOIL_PROBE_SPECS = [
   { count: 13, radius: 0.17, readMs: 140 },
 ];
 
-// Additional fields (Field #2..4) can only be purchased after completing at least 1 whole season!
+// Additional field (Field #2) can only be purchased after completing at least 1 whole season!
 export function canUnlockAdditionalFields(farm) {
   return (farm?.totalHarvests || 0) >= 1;
 }
@@ -358,8 +363,9 @@ export function fieldAutomationScore(field) {
 // Base growing season is ~124s (all manual), accelerated down to ~45s by automation & winter curve fitting!
 export function seasonDurationSec(farm, winterSpeedBonus = 0) {
   const owned = farm.fields.filter((f) => f.owned);
+  const denom = farm.part2Unlocked ? 6 : 4.5;
   const avgAuto = owned.length
-    ? owned.reduce((s, f) => s + fieldAutomationScore(f), 0) / (owned.length * 6)
+    ? Math.min(1, owned.reduce((s, f) => s + fieldAutomationScore(f), 0) / (owned.length * denom))
     : 0;
   const factor = 1 + avgAuto * 1.15 + winterSpeedBonus;
   return Math.max(42, Math.round(124 / factor));
@@ -815,6 +821,7 @@ export function defaultFarm() {
   return {
     version: FARM_VERSION,
     unlocked: false,
+    part2Unlocked: false,
     notifiedUnlock: false,
     seenHelp: false,
     season: 1,
@@ -822,8 +829,6 @@ export function defaultFarm() {
     consultingRight: 0,
     fields: [
       defaultField(true),
-      defaultField(false),
-      defaultField(false),
       defaultField(false),
     ],
   };
@@ -910,6 +915,7 @@ export function sanitizeFarm(raw) {
   return {
     version: FARM_VERSION,
     unlocked: raw.unlocked === true,
+    part2Unlocked: raw.part2Unlocked === true,
     notifiedUnlock: raw.notifiedUnlock === true,
     seenHelp: raw.seenHelp === true,
     season: Math.max(1, posInt(raw.season, 1)),
@@ -917,6 +923,15 @@ export function sanitizeFarm(raw) {
     consultingRight: posInt(raw.consultingRight, 0),
     fields,
   };
+}
+
+export function fmtCoins(n) {
+  const v = Math.round(Number(n) || 0);
+  const sign = v < 0 ? '-' : '';
+  const abs = Math.abs(v);
+  if (abs < 1000) return `${sign}${abs}`;
+  const sep = isEn() ? ',' : '.';
+  return sign + String(abs).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
 }
 
 export function cropTitle(crop) {

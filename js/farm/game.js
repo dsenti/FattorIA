@@ -15,9 +15,10 @@ import { spriteImgHTML } from '../weighing/sprites.js';
 import { tr, isEn } from '../i18n.js';
 import {
   CROPS, CROP_BY_ID, FIELD_COSTS, MAX_FIELDS, BIRD_TYPES, UPGRADE_TRACKS,
-  CONSULTING_EMAILS, bestDefenseForBird, fieldAutomationScore, seasonDurationSec,
+  CONSULTING_EMAILS, CONSULTING_REWARD, CONSULTING_PENALTY, FUNGUS_SPRAY_COST, FALSE_ALARM_PENALTY,
+  bestDefenseForBird, fieldAutomationScore, seasonDurationSec,
   canUnlockAdditionalFields, evaluateHarvestTree, getHarvestTreeVariant, pickNextHarvestVariantIdx,
-  defaultField, cropTitle, trackTitle, tierTitle, tierDesc, farmHelpHTML,
+  defaultField, cropTitle, trackTitle, tierTitle, tierDesc, farmHelpHTML, fmtCoins,
 } from './data.js';
 import {
   drawFarmsteadScene, fieldUVToNorm, farmhouseDoorNorm, getComputerDeskNorm, tractorSeedPose, drawShopItemIcon,
@@ -117,8 +118,11 @@ export function healthFromStress(s) {
 
 // Selects the single farmer hint corresponding to what is costing the player the MOST harvest/time right now!
 // Never suggests seeding once the player has already bought a Seeder Tractor (up.seeder >= 1).
-export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null) {
+export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null, part2Unlocked = true) {
   if (!Array.isArray(fields) || !Array.isArray(runtime)) return null;
+  const isPart2 = (part2Unlocked && typeof part2Unlocked === 'object')
+    ? part2Unlocked.part2Unlocked !== false
+    : part2Unlocked !== false;
   const dismissed = dismissedKeys instanceof Set ? dismissedKeys : new Set();
   const candidates = [];
 
@@ -147,11 +151,12 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
       }
     }
 
-    // 2. Birds (Unified 6-tier Bird Deterrent & AI System)
+    // 2. Birds (Part 1 caps birdDefense at Lv 1 Scarecrow; Part 2 unlocks Lv 2..5 AI System)
     const liveBirds = Array.isArray(rt.birds) ? rt.birds.filter((b) => b.state !== 'flee') : [];
     const birdScore = (loss.birds || 0) + liveBirds.length * 0.44 + (rt.killedByBirds || 0) * 0.35;
     const bLv = up.birdDefense || 0;
-    if (birdScore >= 0.14 && bLv < 5) {
+    const birdMaxCap = isPart2 ? 5 : 1;
+    if (birdScore >= 0.14 && bLv < birdMaxCap) {
       const uncoveredBird = liveBirds.some((b) => !bestDefenseForBird(bLv, b.type))
         || crop.birds.some((sp) => !bestDefenseForBird(bLv, sp));
       if (bLv === 0) {
@@ -165,7 +170,7 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
             `Birds are costing you the most harvest on Field ${fn} — buy the Digital Scarecrow in the Shop!`,
           ),
         });
-      } else if (bLv === 1 || uncoveredBird) {
+      } else if (isPart2 && (bLv === 1 || uncoveredBird)) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'birdDefense',
@@ -176,7 +181,7 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
             `Upgrade the Bird Deterrent & AI System on Field ${fn} for faster AI reaction & stronger gear!`,
           ),
         });
-      } else if ((f.birdModel?.accuracy || 0) < 0.72) {
+      } else if (isPart2 && (f.birdModel?.accuracy || 0) < 0.72) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'birdDefense',
@@ -190,12 +195,13 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
       }
     }
 
-    // 3. Fungus
+    // 3. Fungus (in Part 1 never recommend multi-strain 'fungicide', only 'fungusLab'!)
     const fungScore = (loss.fungus || 0)
       + (rt.fungus && !rt.fungusPending ? 0.45 + (rt.fungus.severity || 0.25) * 0.35 : 0)
       + (rt.killedByFungus || 0) * 0.35;
-    if (fungScore >= 0.14 && ((up.fungusLab || 0) < 2 || (up.fungicide || 0) < crop.fungusStrains - 1)) {
-      if ((up.fungicide || 0) < crop.fungusStrains - 1) {
+    const needExtraFung = isPart2 && (up.fungicide || 0) < crop.fungusStrains - 1;
+    if (fungScore >= 0.14 && ((up.fungusLab || 0) < 2 || needExtraFung)) {
+      if (needExtraFung) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'fungicide',
@@ -206,7 +212,7 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
             `Fungus is costing you the most harvest on Field ${fn} — buy the new Fungicide in the Shop!`,
           ),
         });
-      } else {
+      } else if ((up.fungusLab || 0) < 2) {
         candidates.push({
           fieldIdx: idx,
           trackId: 'fungusLab',
@@ -250,21 +256,23 @@ export function selectLossDrivenFarmerTip(fields, runtime, dismissedKeys = null)
       }
     }
 
-    // 5. Nutrients / Fertilizer
-    const nutScore = (loss.nut || 0)
-      + (rt.nutAlert && !rt.nutPending ? 0.40 + (rt.nutUrgency || 0.25) * 0.32 : 0)
-      + (rt.sickenedByFert || 0) * 0.25;
-    if (nutScore >= 0.14 && (up.fertilizer || 0) < 2) {
-      candidates.push({
-        fieldIdx: idx,
-        trackId: 'fertilizer',
-        cause: 'nut',
-        score: nutScore,
-        text: tr(
-          `La carenza di nutrienti ti costa raccolto sul Campo ${fn}: potenzia lo Spandiconcime!`,
-          `Nutrient loss is costing Field ${fn} the most — upgrade Fertilizer in the Shop!`,
-        ),
-      });
+    // 5. Nutrients / Fertilizer (Part 2 ONLY!)
+    if (isPart2) {
+      const nutScore = (loss.nut || 0)
+        + (rt.nutAlert && !rt.nutPending ? 0.40 + (rt.nutUrgency || 0.25) * 0.32 : 0)
+        + (rt.sickenedByFert || 0) * 0.25;
+      if (nutScore >= 0.14 && (up.fertilizer || 0) < 2) {
+        candidates.push({
+          fieldIdx: idx,
+          trackId: 'fertilizer',
+          cause: 'nut',
+          score: nutScore,
+          text: tr(
+            `La carenza di nutrienti ti costa raccolto sul Campo ${fn}: potenzia lo Spandiconcime!`,
+            `Nutrient loss is costing Field ${fn} the most — upgrade Fertilizer in the Shop!`,
+          ),
+        });
+      }
     }
   });
 
@@ -539,6 +547,8 @@ export class FarmGame {
     syncBirdModelSummary(f);
     const autoSeed = f.upgrades.seeder >= 2;
     const crop = CROP_BY_ID[f.cropId] || CROP_BY_ID.wheat;
+    const isPart2 = Boolean(this.farm?.part2Unlocked);
+    const initBirdCd = 3.5 + Math.random() * 1.3 + idx * 0.6;
     return {
       cropId: f.cropId || 'wheat',
       planted: Array(PLANT_SPOTS).fill(autoSeed),
@@ -561,10 +571,11 @@ export class FarmGame {
       birds: [],
       visitors: [],
       visitorSeq: 1,
-      nextVisitorIn: 10.5 + idx * 2.5,
+      nextVisitorIn: 6.5 + idx * 2.0,
       turretCooldown: 0,
       birdUrgency: 0,
-      nextBirdIn: 7.5 + idx * 2.5,
+      birdCooldown: initBirdCd,
+      nextBirdIn: initBirdCd,
       birdSeq: 1,
       manualBirdChases: 0,
       stressorCooldown: 0,
@@ -583,6 +594,7 @@ export class FarmGame {
       autoDry: null,
       dryWavesDone: 0,
       dryThresholds: [0.15 + (idx % 2) * 0.04, 0.54 + (idx % 2) * 0.04],
+      nutTimer: isPart2 ? 0 : 9999,
       nutAlert: false,
       nutPending: false,
       nutUrgency: 0,
@@ -591,7 +603,9 @@ export class FarmGame {
       nutSpotScale: 1,
       autoNut: null,
       nutWavesDone: 0,
-      nutThresholds: crop.soilComplexity >= 2 ? [0.24 + (idx % 2) * 0.04, 0.64 + (idx % 2) * 0.04] : [],
+      nutThresholds: isPart2
+        ? (crop.soilComplexity >= 2 ? [0.24 + (idx % 2) * 0.04, 0.64 + (idx % 2) * 0.04] : [0.46 + (idx % 2) * 0.04])
+        : [],
       waterFx: 0,
       fertFx: 0,
       fungusFx: 0,
@@ -681,7 +695,12 @@ export class FarmGame {
     if (this.farmer.tip && this.farmer.tip.ttl > 0) return;
     if (!this.runtime) return;
 
-    const best = selectLossDrivenFarmerTip(this.farm.fields, this.runtime, this.dismissedTips);
+    const best = selectLossDrivenFarmerTip(
+      this.farm.fields,
+      this.runtime,
+      this.dismissedTips,
+      Boolean(this.farm?.part2Unlocked),
+    );
     if (!best) return;
     if (preferredTrackId && best.trackId !== preferredTrackId && best.score < 0.25) return;
 
@@ -1348,28 +1367,65 @@ export class FarmGame {
       }
       rt.birds = rt.birds.filter((b) => !(b.state === 'flee' && (b.v < -0.22 || b.u < -0.25 || b.u > 1.25)) && b.age < 24);
 
-      // ---- 1B. Harmless Farm Visitors (Leaves, Pollinating Bee, Hedgehog) -> trigger FALSE ALARM if no negative example!
+      // ---- 1B. Harmless Farm Visitors (Leaves, Pollinating Bee, Hedgehog) -> trigger 15s FALSE ALARM if no negative example!
       if (!Array.isArray(rt.visitors)) rt.visitors = [];
+      const isPart2 = Boolean(this.farm?.part2Unlocked);
+      if (!isPart2) {
+        rt.nutTimer = 9999;
+        rt.nutAlert = false;
+        rt.nutPending = false;
+        rt.autoNut = null;
+        rt.nutUrgency = 0;
+        rt.nutAge = 0;
+        rt.nutDmg = 0;
+      } else if (Array.isArray(rt.nutThresholds) && rt.nutThresholds.length === 0) {
+        rt.nutThresholds = crop.soilComplexity >= 2
+          ? [0.24 + (idx % 2) * 0.04, 0.64 + (idx % 2) * 0.04]
+          : [0.46 + (idx % 2) * 0.04];
+        if ((rt.nutTimer || 0) >= 9000) rt.nutTimer = 0;
+      }
+
       for (const v of rt.visitors) {
         v.age = (v.age || 0) + dt;
         v.ttl -= dt;
-        const spdMul = v.falseAlarm ? 0.18 : 1.0;
-        v.u += v.vx * dt * spdMul;
-        if (!v.checked && bSpec.hasAI && !bSpec.foundation && v.u >= 0.26 && v.u <= 0.74 && (rt.turretCooldown || 0) <= 0) {
+        if (v.falseAlarm || v.misfire) {
+          // Keep misfiring visitor hovering on the field for the full ~15s jam while turret periodically misfires!
+          v.u = clampVal((v.misfireU ?? v.u) + Math.sin(v.age * 3.4) * 0.045, 0.18, 0.82);
+          v.misfirePulse = (v.misfirePulse ?? 1.4) - dt;
+          if (v.misfirePulse <= 0) {
+            v.misfirePulse = 1.55;
+            if (!rt.activeFx || rt.activeFx.falseAlarm) {
+              const faTool = up.birdDefense >= 4 ? 'sky_interceptor' : up.birdDefense >= 3 ? 'laser' : 'sound';
+              rt.activeFx = { type: faTool, ttl: 0.95, maxTtl: 0.95, targetU: v.u, targetV: v.v, falseAlarm: true };
+            }
+          }
+        } else {
+          v.u += v.vx * dt;
+        }
+        if (isPart2 && !v.checked && bSpec.hasAI && !bSpec.foundation && v.u >= 0.24 && v.u <= 0.76 && (rt.turretCooldown || 0) <= 0) {
           v.checked = true;
           const cls = classifyBirdSnapshot(v.snap, getBirdSamples(f));
           if (cls.pred === 'bird') {
             v.falseAlarm = true;
-            v.ttl = Math.max(v.ttl, 6.8);
-            rt.turretCooldown = 5.5;
+            v.misfire = true;
+            v.misfireU = clampVal(v.u, 0.24, 0.76);
+            v.misfirePulse = 1.4;
+            v.ttl = 15.0;
+            rt.turretCooldown = 15.0;
+            // Make a real bird swoop in almost immediately while the turret is jammed!
+            const curBirdCd = typeof rt.birdCooldown === 'number' ? rt.birdCooldown : (rt.nextBirdIn ?? 8.0);
+            rt.birdCooldown = Math.min(curBirdCd, 1.8 + Math.random() * 1.6);
+            rt.nextBirdIn = rt.birdCooldown;
+
             const faTool = up.birdDefense >= 4 ? 'sky_interceptor' : up.birdDefense >= 3 ? 'laser' : 'sound';
-            rt.activeFx = { type: faTool, ttl: 1.15, maxTtl: 1.15, targetU: v.u, targetV: v.v, falseAlarm: true };
-            if (this.coins > 0) this.spendCoins(1);
-            rt.stress += 0.03;
-            rt.lossByCause.birds += 0.03;
+            rt.activeFx = { type: faTool, ttl: 1.25, maxTtl: 1.25, targetU: v.u, targetV: v.v, falseAlarm: true };
+            const lostCoins = Math.min(this.coins, FALSE_ALARM_PENALTY);
+            if (lostCoins > 0) this.spendCoins(lostCoins);
+            rt.stress += 0.05;
+            rt.lossByCause.birds += 0.05;
             rt.diag = tr(
-              'FALSO ALLARME! La difesa ha sparato a un visitatore innocuo (-1 moneta, ricarica 5s): clicca "FALSO ALLARME!" per aggiungere −NON UCCELLO!',
-              'FALSE ALARM! Deterrent fired at a harmless visitor (-1 coin, 5s cooldown) — click "FALSE ALARM!" to add a −NOT A BIRD negative example!',
+              `FALSO ALLARME! La torretta si è inceppata per 15s su un visitatore innocuo (-${FALSE_ALARM_PENALTY} monete): clicca "FALSO ALLARME!" per aggiungere −NON UCCELLO!`,
+              `FALSE ALARM! Turret jammed for 15s on a harmless visitor (-${FALSE_ALARM_PENALTY} coins) — click "FALSE ALARM!" to add a −NOT A BIRD negative example!`,
             );
             this.renderDock();
           }
@@ -1410,7 +1466,7 @@ export class FarmGame {
           rt.fungus.spotScale = Math.max(0, rt.fungus.autoTimer / Math.max(0.1, rt.fungus.autoDur || 2.3));
           if (rt.fungus.autoTimer <= 0) {
             rt.fungus = null;
-            if (crop.soilComplexity === 1) rt.stressorCooldown = 3.0;
+            if (crop.soilComplexity === 1) rt.stressorCooldown = 2.4;
             this.renderDock();
           }
         } else {
@@ -1466,7 +1522,7 @@ export class FarmGame {
               rt.dryAge = 0;
               rt.dryDmg = 0;
               rt.drySpotScale = 1;
-              if (crop.soilComplexity === 1) rt.stressorCooldown = 3.0;
+              if (crop.soilComplexity === 1) rt.stressorCooldown = 2.4;
               this.renderDock();
             }
           }
@@ -1550,28 +1606,32 @@ export class FarmGame {
       }
       this.updateFieldSummaryStats(rt);
 
-      // While fewer than 3 plants are sown, advance any already-passed stressor windows so late sowing never dumps backlogged stressors!
+      if (typeof rt.birdCooldown !== 'number') {
+        rt.birdCooldown = typeof rt.nextBirdIn === 'number' ? rt.nextBirdIn : 4.5;
+      }
+      // While no plants are sown yet, advance already-passed soil/fungus windows & keep first bird ready in 3.5–5.5s!
       if (plantedCount < 3) {
         while (rt.dryWavesDone < rt.dryThresholds.length && seasonProg > rt.dryThresholds[rt.dryWavesDone] + 0.10) rt.dryWavesDone += 1;
         while (rt.nutWavesDone < rt.nutThresholds.length && seasonProg > rt.nutThresholds[rt.nutWavesDone] + 0.10) rt.nutWavesDone += 1;
         while (rt.fungusSpawned < rt.fungusThresholds.length && seasonProg > rt.fungusThresholds[rt.fungusSpawned] + 0.10) rt.fungusSpawned += 1;
-        rt.nextBirdIn = Math.max(rt.nextBirdIn, 5.5);
+      }
+      if (plantedCount === 0 && rt.birdCooldown < 100) {
+        rt.birdCooldown = clampVal(rt.birdCooldown, 3.5, 5.5);
+        rt.nextBirdIn = rt.birdCooldown;
       }
 
       // ---- 5. Stressor Director:
-      // Soft Wheat (soilComplexity === 1): calm 1-at-a-time issues (never stressful overlaps!), while higher crops allow 2-3 at once!
-      // Never spawn brand-new stressors in the final 10% of the season (seasonProg >= 0.90)!
       if (rt.stressorCooldown > 0) rt.stressorCooldown = Math.max(0, rt.stressorCooldown - dt);
-      if (plantedCount >= 3 && !this.seasonEnded && seasonProg < 0.90) {
-        const maxConcurrent = crop.soilComplexity === 1 ? 1 : (crop.soilComplexity === 2 ? 2 : 3);
-        const countIssues = () =>
-          (rt.birds.some((b) => b.state === 'fly' || b.state === 'peck') ? 1 : 0) +
-          (rt.fungus ? 1 : 0) +
-          (rt.dryAlert ? 1 : 0) +
-          (rt.nutAlert ? 1 : 0);
-        const canSpawnNext = () => countIssues() < maxConcurrent && (crop.soilComplexity >= 2 || (rt.stressorCooldown || 0) <= 0);
+      const maxConcurrent = crop.soilComplexity === 1 ? 1 : (crop.soilComplexity === 2 ? 2 : 3);
+      const countSoilFungusIssues = () =>
+        (rt.fungus ? 1 : 0) +
+        (rt.dryAlert ? 1 : 0) +
+        (rt.nutAlert ? 1 : 0);
+      const canSpawnSoilFungus = () =>
+        countSoilFungusIssues() < maxConcurrent && (crop.soilComplexity >= 2 || (rt.stressorCooldown || 0) <= 0);
 
-        if (!rt.dryAlert && canSpawnNext() && rt.dryWavesDone < rt.dryThresholds.length && seasonProg >= rt.dryThresholds[rt.dryWavesDone]) {
+      if (plantedCount >= 3 && !this.seasonEnded && seasonProg < 0.90) {
+        if (!rt.dryAlert && canSpawnSoilFungus() && rt.dryWavesDone < rt.dryThresholds.length && seasonProg >= rt.dryThresholds[rt.dryWavesDone]) {
           rt.dryWavesDone += 1;
           rt.dryAlert = true;
           rt.dryPending = false;
@@ -1590,7 +1650,7 @@ export class FarmGame {
           this.renderDock();
         }
 
-        if (!rt.nutAlert && canSpawnNext() && rt.nutWavesDone < rt.nutThresholds.length && seasonProg >= rt.nutThresholds[rt.nutWavesDone]) {
+        if (isPart2 && (rt.nutTimer || 0) < 900 && !rt.nutAlert && canSpawnSoilFungus() && rt.nutWavesDone < rt.nutThresholds.length && seasonProg >= rt.nutThresholds[rt.nutWavesDone]) {
           rt.nutWavesDone += 1;
           rt.nutAlert = true;
           rt.nutPending = false;
@@ -1609,7 +1669,7 @@ export class FarmGame {
           this.renderDock();
         }
 
-        if (!rt.fungus && canSpawnNext() && rt.fungusSpawned < rt.fungusThresholds.length && seasonProg >= rt.fungusThresholds[rt.fungusSpawned]) {
+        if (!rt.fungus && canSpawnSoilFungus() && rt.fungusSpawned < rt.fungusThresholds.length && seasonProg >= rt.fungusThresholds[rt.fungusSpawned]) {
           rt.fungusSpawned += 1;
           const hasAllChems = (up.fungicide + 1) >= crop.fungusStrains;
           rt.fungus = {
@@ -1634,28 +1694,36 @@ export class FarmGame {
           }
           this.renderDock();
         }
+      }
 
-        // Birds: fly visibly in from above the field edge, challenging uncovered Training Set axes (species/bg/dir/scale) naturally!
-        const maxBirds = crop.birds.length >= 3 ? 2 : 1;
+      // Birds: first bird arrives 3.5–5.5s after sowing starts; subsequent birds every 5.0–8.5s (3x faster during active False Alarms!),
+      // allowing up to 2 simultaneous birds once seededFrac >= 0.5!
+      if (plantedCount >= 1 && !this.seasonEnded && seasonProg < 0.93) {
+        const hasMisfire = (rt.turretCooldown || 0) > 0 || rt.visitors.some((vis) => vis.falseAlarm || vis.misfire);
+        const maxBirds = (rt.seededFrac >= 0.5 || crop.birds.length >= 3 || hasMisfire) ? 2 : 1;
         const activeBirdCount = rt.birds.filter((b) => b.state === 'fly' || b.state === 'peck').length;
-        rt.nextBirdIn -= dt;
-        if (rt.nextBirdIn <= 0 && activeBirdCount < maxBirds && (activeBirdCount > 0 ? countIssues() <= maxConcurrent : canSpawnNext())) {
-          rt.nextBirdIn = crop.soilComplexity === 1
-            ? 14.5
-            : Math.max(8.5, 13.5 - crop.birds.length * 1.1);
+        rt.birdCooldown -= dt * (hasMisfire ? 3.0 : 1.0);
+        rt.nextBirdIn = rt.birdCooldown;
 
+        if (rt.birdCooldown <= 0 && activeBirdCount < maxBirds) {
+          const minBirdCd = Math.max(4.6, 5.4 - (crop.soilComplexity - 1) * 0.25);
+          const spanBirdCd = Math.max(2.2, 3.1 - (crop.soilComplexity - 1) * 0.25);
+          rt.birdCooldown = minBirdCd + Math.random() * spanBirdCd;
+          rt.nextBirdIn = rt.birdCooldown;
+
+          const birdPool = isPart2 ? crop.birds : ['crow'];
           const samples = getBirdSamples(f);
           const posBirds = samples.filter((s) => s.label === 'bird' && s.kind === 'bird');
-          const unseenSp = crop.birds.filter((s) => !posBirds.some((p) => p.species === s));
-          const sp = (up.birdDefense >= 2 && up.birdDefense < 5 && unseenSp.length > 0 && Math.random() < 0.78)
+          const unseenSp = birdPool.filter((s) => !posBirds.some((p) => p.species === s));
+          const sp = (isPart2 && up.birdDefense >= 2 && up.birdDefense < 5 && unseenSp.length > 0 && Math.random() < 0.78)
             ? unseenSp[Math.floor(Math.random() * unseenSp.length)]
-            : crop.birds[Math.floor(Math.random() * crop.birds.length)];
+            : birdPool[Math.floor(Math.random() * birdPool.length)];
 
           // Pick snapshot features (bg, dir, scale) so fresh installs experience 2-3 clear generalization steps!
           let snapBg = Math.random() < 0.5 ? 'earth' : 'sky';
           let snapDir = Math.random() < 0.5 ? 'right' : 'left';
           let snapScale = Math.random() < 0.5 ? 'large' : 'small';
-          if (up.birdDefense >= 2 && up.birdDefense < 5) {
+          if (isPart2 && up.birdDefense >= 2 && up.birdDefense < 5) {
             if (posBirds.length === 0) {
               snapBg = up.birdDefense >= 4 ? 'sky' : 'earth';
               snapDir = 'right';
@@ -1715,19 +1783,26 @@ export class FarmGame {
           };
           rt.birds.push(bird);
           if (up.birdDefense === 0) {
-            rt.diag = tr('Un uccello entra nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'A bird is flying onto the field! Tap it to shoo it off or buy a Digital Scarecrow!');
+            rt.diag = hasMisfire
+              ? tr('Un uccello approfitta del Falso Allarme! Scaccialo o addestra subito −NON UCCELLO!', 'A real bird is exploiting the False Alarm! Shoo it or train −NOT A BIRD fast!')
+              : tr('Un uccello entra nel campo! Toccalo per scacciarlo o compra lo Spaventapasseri!', 'A bird is flying onto the field! Tap it to shoo it off or buy a Digital Scarecrow!');
             if (!this.farmer?.tip && (this.farmer?.tipCooldown ?? 0) < 6) {
               this.maybeTriggerFarmerTip('birdDefense');
             }
+          } else if (hasMisfire) {
+            rt.diag = tr(
+              'Uccello vero in attacco mentre la torretta è bloccata dal Falso Allarme! Clicca "FALSO ALLARME!" per sbloccarla!',
+              'Real bird attacking while the turret is jammed by the False Alarm! Click "FALSE ALARM!" to unjam it!',
+            );
           }
           this.renderDock();
         }
 
-        // Harmless Visitors (Leaves / Pollinating Bee / Friendly Hedgehog) -> test negative decision boundary when AI is active!
-        if (up.birdDefense >= 2 && up.birdDefense < 5) {
-          rt.nextVisitorIn = (rt.nextVisitorIn ?? 11.5) - dt;
-          if (rt.nextVisitorIn <= 0 && (!rt.visitors || rt.visitors.length === 0) && activeBirdCount === 0) {
-            rt.nextVisitorIn = 12.5 + Math.random() * 4.5;
+        // Harmless Visitors (Leaves / Pollinating Bee / Friendly Hedgehog) -> test negative decision boundary in Part 2 when AI is active!
+        if (isPart2 && plantedCount >= 3 && seasonProg < 0.90 && up.birdDefense >= 2 && up.birdDefense < 5) {
+          rt.nextVisitorIn = (rt.nextVisitorIn ?? 8.5) - dt;
+          if (rt.nextVisitorIn <= 0 && (!rt.visitors || rt.visitors.length === 0) && (rt.turretCooldown || 0) <= 0) {
+            rt.nextVisitorIn = 9.5 + Math.random() * 4.0;
             const samples = getBirdSamples(f);
             const posBirds = samples.filter((s) => s.label === 'bird' && s.kind === 'bird');
             if (posBirds.length > 0) {
@@ -1745,11 +1820,12 @@ export class FarmGame {
                 bg: vBg,
                 u: fromLeft ? 0.04 : 0.96,
                 v: vBg === 'sky' ? 0.34 + Math.random() * 0.22 : 0.62 + Math.random() * 0.18,
-                vx: fromLeft ? 0.14 : -0.14,
-                ttl: 7.5,
+                vx: fromLeft ? 0.15 : -0.15,
+                ttl: 8.5,
                 age: 0,
                 checked: false,
                 falseAlarm: false,
+                misfire: false,
                 snap: { kind: 'visitor', visitor: vType, bg: vBg, dir: fromLeft ? 'right' : 'left', scale: 'small' },
               });
             }
@@ -1916,19 +1992,23 @@ export class FarmGame {
     if (!f || !rt || this.seasonEnded || rt.ruined || rt.harvested) return;
     const vis = visitorId
       ? rt.visitors?.find((x) => x.id === visitorId)
-      : rt.visitors?.find((x) => x.falseAlarm);
+      : rt.visitors?.find((x) => x.falseAlarm || x.misfire);
     if (!vis) return;
     const snap = vis.snap || { kind: 'visitor', visitor: vis.visitor, bg: vis.bg, dir: 'right', scale: 'small' };
     this.openBirdTrainerForField(fieldIdx, snap, () => {
       const curRt = this.runtime?.[fieldIdx];
       if (!curRt) return;
       vis.falseAlarm = false;
+      vis.misfire = false;
       vis.ttl = Math.min(vis.ttl, 0.9);
       curRt.turretCooldown = 0;
       curRt.diag = tr(
         'Esempio negativo (−NON UCCELLO) aggiunto! La difesa non sparerà più ai visitatori innocui su questo sfondo.',
         'Negative example (−NOT A BIRD) added! The deterrent will stop false-alarming on this background.',
       );
+      for (const b of curRt.birds) {
+        this.tryAutoBirdDefense(f, curRt, b);
+      }
       this.renderDock();
     });
   }
@@ -2224,9 +2304,11 @@ export class FarmGame {
         field: f,
         fieldIdx,
         outbreak: curRt0.fungus,
+        part2Unlocked: Boolean(this.farm?.part2Unlocked),
         onSprayed: (killRate) => {
           const curRt = this.runtime?.[fieldIdx];
           if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
+          if (this.coins >= FUNGUS_SPRAY_COST) this.spendCoins(FUNGUS_SPRAY_COST);
 
           const applyFungicideResult = () => {
             if (this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
@@ -2497,9 +2579,8 @@ export class FarmGame {
     let closedHandled = false;
     this.renderStatusBar();
 
-    const ownedCount = this.farm.fields.filter((f) => f.owned).length;
-    const rewardCoins = 50 + ownedCount * 20;
-    const penaltyCoins = 12 + (ownedCount - 1) * 4;
+    const rewardCoins = CONSULTING_REWARD;
+    const penaltyCoins = CONSULTING_PENALTY;
 
     const handleFinishOrDismiss = (answered) => {
       if (closedHandled) return;
@@ -2787,7 +2868,7 @@ export class FarmGame {
     fm.crateColors = [];
     fm.perspScale = this.computeFarmerPerspScale(fm.ny);
 
-    const pickupOrder = [2, 3, 0, 1].filter((idx) => {
+    const pickupOrder = [0, 1].filter((idx) => {
       const f = this.farm.fields[idx];
       const rt = this.runtime?.[idx];
       return f?.owned && rt && (rt.fieldCrates || 0) > 0;
@@ -3006,7 +3087,7 @@ export class FarmGame {
     }
     const cost = FIELD_COSTS[idx];
     if (this.coins < cost) {
-      this.app.toast(tr(`Servono ${cost} monete per comprare il Campo #${idx + 1}!`, `You need ${cost} coins to buy Field #${idx + 1}!`), 2500);
+      this.app.toast(tr(`Servono ${fmtCoins(cost)} monete per comprare il Campo #${idx + 1}!`, `You need ${fmtCoins(cost)} coins to buy Field #${idx + 1}!`), 2500);
       return;
     }
     this.spendCoins(cost);
@@ -3032,6 +3113,7 @@ export class FarmGame {
   selectCropForField(fieldIdx, cid) {
     const f = this.farm.fields[fieldIdx];
     if (!f || !f.unlockedCrops.includes(cid)) return;
+    if (!this.farm.part2Unlocked && cid !== 'wheat') return;
     f.cropId = cid;
     f.harvestBoard = null;
     const rt = this.runtime?.[fieldIdx];
@@ -3056,6 +3138,7 @@ export class FarmGame {
 
   getRecommendedUpgrades(field, rt) {
     const rec = new Map();
+    const isPart2 = Boolean(this.farm?.part2Unlocked);
     const crop = CROP_BY_ID[rt?.cropId || field.cropId] || CROP_BY_ID.wheat;
     const up = field.upgrades;
 
@@ -3066,28 +3149,30 @@ export class FarmGame {
     }
     if ((rt && rt.birds?.some((b) => b.state !== 'flee')) || up.birdDefense === 0) {
       if (up.birdDefense === 0) rec.set('birdDefense', tr('Spaventapasseri digitale!', 'Digital Scarecrow!'));
-      else if (up.birdDefense === 1) rec.set('birdDefense', tr('Sblocca Fotocamera IA!', 'Unlock Bird AI Camera!'));
+      else if (isPart2 && up.birdDefense === 1) rec.set('birdDefense', tr('Sblocca Fotocamera IA!', 'Unlock Bird AI Camera!'));
     }
-    if (crop.birds.includes('earmuff') && up.birdDefense < 3) {
-      rec.set('birdDefense', tr('Serve Laser-Sonoro (Lv 3)!', 'Laser-Sonic (Lv 3) for earmuffs!'));
-    } else if (crop.birds.includes('shades') && up.birdDefense < 2) {
-      rec.set('birdDefense', tr('Serve Suono IA (Lv 2)!', 'AI Sonic (Lv 2) for shades!'));
-    } else if (crop.birds.includes('vip') && up.birdDefense < 4) {
-      rec.set('birdDefense', tr('Serve Radar Aereo (Lv 4)!', 'Sky Radar (Lv 4) for VIPs!'));
-    } else if (up.birdDefense === 1) {
-      rec.set('birdDefense', tr('Automatizza con IA!', 'Automate with Bird AI!'));
-    }
-    const neededFungLv = Math.max(0, crop.fungusStrains - 1);
-    if (up.fungicide < neededFungLv || (rt?.fungus && rt.fungus.strains > up.fungicide + 1)) {
-      rec.set('fungicide', crop.fungusStrains >= 3
-        ? tr('Serve Fungicida Smeraldo!', 'Emerald Fungicide needed!')
-        : tr('Serve Fungicida Viola!', 'Violet Fungicide needed!'));
+    if (isPart2) {
+      if (crop.birds.includes('earmuff') && up.birdDefense < 3) {
+        rec.set('birdDefense', tr('Serve Laser-Sonoro (Lv 3)!', 'Laser-Sonic (Lv 3) for earmuffs!'));
+      } else if (crop.birds.includes('shades') && up.birdDefense < 2) {
+        rec.set('birdDefense', tr('Serve Suono IA (Lv 2)!', 'AI Sonic (Lv 2) for shades!'));
+      } else if (crop.birds.includes('vip') && up.birdDefense < 4) {
+        rec.set('birdDefense', tr('Serve Radar Aereo (Lv 4)!', 'Sky Radar (Lv 4) for VIPs!'));
+      } else if (up.birdDefense === 1) {
+        rec.set('birdDefense', tr('Automatizza con IA!', 'Automate with Bird AI!'));
+      }
+      const neededFungLv = Math.max(0, crop.fungusStrains - 1);
+      if (up.fungicide < neededFungLv || (rt?.fungus && rt.fungus.strains > up.fungicide + 1)) {
+        rec.set('fungicide', crop.fungusStrains >= 3
+          ? tr('Serve Fungicida Smeraldo!', 'Emerald Fungicide needed!')
+          : tr('Serve Fungicida Viola!', 'Violet Fungicide needed!'));
+      }
     }
     if (rt?.dryAlert || up.soilProbe === 0) {
       if (up.soilProbe === 0) rec.set('soilProbe', tr('Sensori più rapidi!', 'Faster sensor readings!'));
       if (rt?.dryAlert && up.irrigation < 2) rec.set('irrigation', tr('Irrigazione precisa!', 'Precise irrigation!'));
     }
-    if (rt?.nutAlert && up.fertilizer < 2) {
+    if (isPart2 && rt?.nutAlert && up.fertilizer < 2) {
       rec.set('fertilizer', tr('Dosaggio preciso!', 'Precise fertilizer!'));
     }
     return rec;
@@ -3095,8 +3180,11 @@ export class FarmGame {
 
   hasAffordableRec(field, rt) {
     if (!field) return false;
+    const isPart2 = Boolean(this.farm?.part2Unlocked);
     const recs = this.getRecommendedUpgrades(field, rt);
     for (const tid of recs.keys()) {
+      if (!isPart2 && (tid === 'fungicide' || tid === 'fertilizer')) continue;
+      if (!isPart2 && tid === 'birdDefense' && (field.upgrades.birdDefense || 0) >= 1) continue;
       const trk = UPGRADE_TRACKS.find((t) => t.id === tid);
       const next = trk?.tiers[(field.upgrades[tid] || 0) + 1];
       if (next && this.coins >= next.cost) return true;
@@ -3111,6 +3199,8 @@ export class FarmGame {
 
     this.app.openSheet(tr('Negozio della Fattoria', 'Farm Upgrade Shop'), (body) => {
       const draw = () => {
+        const isPart2 = Boolean(this.farm?.part2Unlocked);
+        const isDebugUrl = typeof window !== 'undefined' && Boolean(window.location?.search?.includes('debug'));
         const f = this.farm.fields[fIdx];
         const rt = this.runtime?.[fIdx];
         const recs = this.getRecommendedUpgrades(f, rt);
@@ -3124,31 +3214,45 @@ export class FarmGame {
             }
             if (i === nextFieldIdx) {
               return canBuy2nd
-                ? `<button class="btn olive rl-pill" data-buyf="${i}">+ ${tr('Campo', 'Field')} #${i + 1} (${FIELD_COSTS[i]})</button>`
+                ? `<button class="btn olive rl-pill" data-buyf="${i}">+ ${tr('Campo', 'Field')} #${i + 1} (${fmtCoins(FIELD_COSTS[i])})</button>`
                 : `<button class="btn rl-pill" data-buyf="${i}" disabled>+ ${tr('Campo', 'Field')} #${i + 1} (${tr('dopo 1 stagione', 'after 1 season')})</button>`;
             }
             return '';
           }).join('') +
         '</div>';
 
-        const orderedTracks = UPGRADE_TRACKS.slice().sort((a, b) => {
+        const visibleTracks = UPGRADE_TRACKS.filter((trk) => {
+          if (!isPart2 && (trk.id === 'fertilizer' || trk.id === 'fungicide')) return false;
+          return true;
+        });
+
+        const orderedTracks = visibleTracks.slice().sort((a, b) => {
           const aFocus = a.id === activeFocusTrack ? -2 : recs.has(a.id) ? -1 : 0;
           const bFocus = b.id === activeFocusTrack ? -2 : recs.has(b.id) ? -1 : 0;
           return aFocus - bFocus;
         });
 
+        const upgSecTitle = isPart2
+          ? tr(`Fungicidi, Sensori e Automazione IA · Campo #${fIdx + 1}`, `Fungicides, Sensors & AI Automation · Field #${fIdx + 1}`)
+          : tr(`Sensori e Automazione IA (Parte 1) · Campo #${fIdx + 1}`, `Sensors & AI Automation (Part 1) · Field #${fIdx + 1}`);
+
         const upgSec =
-          `<h3 class="fm-sec-h">${tr(`Fungicidi, Sensori e Automazione IA · Campo #${fIdx + 1}`, `Fungicides, Sensors & AI Automation · Field #${fIdx + 1}`)}</h3>` +
+          `<h3 class="fm-sec-h">${upgSecTitle}</h3>` +
           '<div class="fm-shop-list">' +
             orderedTracks.map((trk) => {
               const curLv = f.upgrades[trk.id] || 0;
-              const maxLv = trk.tiers.length - 1;
+              const isPart1BirdCap = !isPart2 && trk.id === 'birdDefense';
+              const maxLv = isPart1BirdCap ? 1 : (trk.tiers.length - 1);
               const curTier = trk.tiers[curLv];
               const nextTier = curLv < maxLv ? trk.tiers[curLv + 1] : null;
-              const dots = trk.tiers.slice(1).map((_, di) => `<i class="fm-lvl-dot${di < curLv ? ' on' : ''}"></i>`).join('');
+              const shownTiers = isPart1BirdCap ? trk.tiers.slice(1, 2) : trk.tiers.slice(1);
+              const dots = shownTiers.map((_, di) => `<i class="fm-lvl-dot${di < curLv ? ' on' : ''}"></i>`).join('');
               const isFocus = trk.id === activeFocusTrack && !!nextTier;
               const recReason = nextTier ? (recs.get(trk.id) || (isFocus ? tr('Potenzia questo!', 'Upgrade this!') : null)) : null;
               const isHi = isFocus || !!recReason;
+              const maxTagTxt = (isPart1BirdCap && curLv >= 1)
+                ? tr('Max Parte 1 ✓ (IA in Parte 2)', 'Part 1 Max ✓ (AI in Part 2)')
+                : tr('MAX IA', 'MAX AI');
               return `<div class="fm-shop-item${isHi ? ' rec' : ''}${isFocus ? ' fm-shop-highlight' : ''}" data-trkcard="${trk.id}">` +
                 `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${trk.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
@@ -3159,17 +3263,18 @@ export class FarmGame {
                   `<div class="fm-shop-desc">${nextTier ? `${tr('Compra:', 'Buy:')} <b>${tierTitle(nextTier)}</b> — ${tierDesc(nextTier)}` : tierDesc(curTier)}</div>` +
                 '</div>' +
                 (nextTier
-                  ? `<button class="btn primary" data-buyup="${trk.id}" ${this.coins >= nextTier.cost ? '' : 'disabled'}>${nextTier.cost} ${spriteImgHTML('u_coin', 13, 13)}</button>`
-                  : `<span class="fm-max-tag">${tr('MAX IA', 'MAX AI')}</span>`) +
+                  ? `<button class="btn primary" data-buyup="${trk.id}" ${this.coins >= nextTier.cost ? '' : 'disabled'}>${fmtCoins(nextTier.cost)} ${spriteImgHTML('u_coin', 13, 13)}</button>`
+                  : `<span class="fm-max-tag">${maxTagTxt}</span>`) +
               '</div>';
             }).join('') +
           '</div>';
 
         const canSwitchNow = !rt || (!rt.harvested && !rt.ruined && rt.growth < 0.14 && this.seasonElapsed < this.seasonTotal * 0.28);
+        const visibleCrops = isPart2 ? CROPS : CROPS.filter((c) => c.id === 'wheat');
         const cropsSec =
           `<h3 class="fm-sec-h">${tr(`Colture del Campo #${fIdx + 1} (sblocco per singolo campo)`, `Field #${fIdx + 1} Crops (unlocked per field)`)}</h3>` +
           '<div class="fm-shop-list">' +
-            CROPS.map((c) => {
+            visibleCrops.map((c) => {
               const unlocked = f.unlockedCrops.includes(c.id);
               const active = f.cropId === c.id;
               const gatesN = c.tree.gates.length;
@@ -3177,17 +3282,34 @@ export class FarmGame {
               return `<div class="fm-shop-item${isCropFocus ? ' rec fm-shop-highlight' : ''}" data-cropcard="${c.id}">` +
                 `<canvas class="fm-shop-icon" width="28" height="28" data-shopicon="${c.id}" aria-hidden="true"></canvas>` +
                 '<div class="fm-shop-info">' +
-                  `<b>${cropTitle(c)}</b> <span class="fm-chip">${tr('Base', 'Base')}: ~${c.baseYield} ${spriteImgHTML('u_coin', 12, 12)} · ${gatesN} ${gatesN === 1 ? tr('cancello', 'gate') : tr('cancelli', 'gates')}</span>` +
+                  `<b>${cropTitle(c)}</b> <span class="fm-chip">${tr('Base', 'Base')}: ~${fmtCoins(c.baseYield)} ${spriteImgHTML('u_coin', 12, 12)} · ${gatesN} ${gatesN === 1 ? tr('cancello', 'gate') : tr('cancelli', 'gates')}</span>` +
                   `<div class="fm-shop-desc">${isEn() ? c.descEn : c.desc}</div>` +
                 '</div>' +
                 (unlocked
                   ? `<button class="btn ${active ? 'olive' : ''}" data-pickcrop="${c.id}" ${active ? 'disabled' : ''}>${active ? tr('Scelta', 'Active') : (canSwitchNow ? tr('Pianta ora', 'Plant now') : tr('Prossima prim.', 'Next spring'))}</button>`
-                  : `<button class="btn primary" data-buycrop="${c.id}" ${this.coins >= c.unlockCost ? '' : 'disabled'}>${c.unlockCost} ${spriteImgHTML('u_coin', 13, 13)}</button>`) +
+                  : `<button class="btn primary" data-buycrop="${c.id}" ${this.coins >= c.unlockCost ? '' : 'disabled'}>${fmtCoins(c.unlockCost)} ${spriteImgHTML('u_coin', 13, 13)}</button>`) +
               '</div>';
             }).join('') +
           '</div>';
 
-        body.innerHTML = fieldTabs + upgSec + cropsSec;
+        const part2Banner = !isPart2
+          ? '<div class="fm-part2-banner" style="margin-top:12px;padding:12px 14px;border-radius:12px;border:2px dashed #c99732;background:linear-gradient(135deg,#fffbf0,#f6eedb)">' +
+              `<div style="font-weight:900;font-size:0.98rem;color:#4a3310;margin-bottom:4px">${tr('Espansione Parte 2 · IA Avanzata & Nuove Colture', 'Part 2 Expansion · Advanced AI & High-Yield Crops')}</div>` +
+              `<div style="font-size:0.84rem;color:#5f4b28;line-height:1.38;margin-bottom:10px">${tr('Nella prossima lezione sbloccherai Fotocamera IA Anti-Uccelli (Train/Test + Falsi Allarmi), Fragole, Uva, Zafferano e Concimazione di precisione!', 'In the next class, unlock the Bird AI Camera (Train/Test + False Alarms), Strawberries, Grapes, Saffron & Precision Fertilization!')}</div>` +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
+                `<button type="button" class="btn primary" id="fm-unlock-part2">${tr('Inserisci codice Parte 2', 'Enter Part 2 Code')}</button>` +
+                (isDebugUrl
+                  ? `<button type="button" class="btn rl-mini" id="fm-debug-toggle-part2">[${tr('Debug: Sblocca Parte 2', 'Debug: Unlock Part 2')}]</button>`
+                  : '') +
+              '</div>' +
+            '</div>'
+          : (isDebugUrl
+            ? '<div style="margin-top:12px;display:flex;justify-content:flex-end">' +
+                `<button type="button" class="btn rl-mini" id="fm-debug-toggle-part2">[${tr('Debug: Torna a Parte 1', 'Debug: Back to Part 1')}]</button>` +
+              '</div>'
+            : '');
+
+        body.innerHTML = fieldTabs + upgSec + cropsSec + part2Banner;
         body.querySelectorAll('[data-shopicon]').forEach((cv) => drawShopItemIcon(cv, cv.dataset.shopicon));
 
         if (activeFocusTrack && scrollPending) {
@@ -3199,6 +3321,64 @@ export class FarmGame {
             targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
           });
         }
+
+        body.querySelector('#fm-unlock-part2')?.addEventListener('click', async () => {
+          const unlocked = await this.app.unlockPart2?.();
+          if (unlocked === true && !this.farm.part2Unlocked) {
+            this.farm.part2Unlocked = true;
+            this.app.save();
+          }
+          if (this.farm.part2Unlocked) {
+            if (this.runtime) {
+              this.farm.fields.forEach((fl, i) => {
+                const r = this.runtime[i];
+                if (!fl.owned || !r) return;
+                const cr = CROP_BY_ID[r.cropId || fl.cropId] || CROP_BY_ID.wheat;
+                r.nutTimer = 0;
+                if (!r.nutThresholds || r.nutThresholds.length === 0) {
+                  r.nutThresholds = cr.soilComplexity >= 2
+                    ? [0.24 + (i % 2) * 0.04, 0.64 + (i % 2) * 0.04]
+                    : [0.46 + (i % 2) * 0.04];
+                }
+              });
+            }
+            draw();
+            this.renderUI();
+          }
+        });
+
+        body.querySelector('#fm-debug-toggle-part2')?.addEventListener('click', () => {
+          this.farm.part2Unlocked = !this.farm.part2Unlocked;
+          if (!this.farm.part2Unlocked) {
+            this.farm.fields.forEach((fl, i) => {
+              if (fl.cropId !== 'wheat') fl.cropId = 'wheat';
+              const r = this.runtime?.[i];
+              if (r) {
+                r.nutTimer = 9999;
+                r.nutAlert = false;
+                r.nutPending = false;
+                r.autoNut = null;
+                r.visitors = [];
+                r.turretCooldown = 0;
+              }
+            });
+          } else if (this.runtime) {
+            this.farm.fields.forEach((fl, i) => {
+              const r = this.runtime[i];
+              if (!fl.owned || !r) return;
+              const cr = CROP_BY_ID[r.cropId || fl.cropId] || CROP_BY_ID.wheat;
+              r.nutTimer = 0;
+              if (!r.nutThresholds || r.nutThresholds.length === 0) {
+                r.nutThresholds = cr.soilComplexity >= 2
+                  ? [0.24 + (i % 2) * 0.04, 0.64 + (i % 2) * 0.04]
+                  : [0.46 + (i % 2) * 0.04];
+              }
+            });
+          }
+          this.app.save();
+          draw();
+          this.renderUI();
+        });
 
         body.querySelectorAll('[data-sfield]').forEach((b) => b.addEventListener('click', () => {
           fIdx = Number(b.dataset.sfield);
@@ -3217,6 +3397,7 @@ export class FarmGame {
           draw();
         }));
         body.querySelectorAll('[data-buycrop]').forEach((b) => b.addEventListener('click', () => {
+          if (!this.farm.part2Unlocked && b.dataset.buycrop !== 'wheat') return;
           const cid = b.dataset.buycrop;
           const c = CROP_BY_ID[cid];
           if (!c || !this.spendCoins(c.unlockCost)) return;
@@ -3227,6 +3408,7 @@ export class FarmGame {
         }));
         body.querySelectorAll('[data-pickcrop]').forEach((b) => b.addEventListener('click', () => {
           const cid = b.dataset.pickcrop;
+          if (!this.farm.part2Unlocked && cid !== 'wheat') return;
           if (activeFocusTrack === cid) activeFocusTrack = null;
           this.selectCropForField(fIdx, cid);
           draw();
@@ -3235,7 +3417,9 @@ export class FarmGame {
           const tid = b.dataset.buyup;
           const trk = UPGRADE_TRACKS.find((t) => t.id === tid);
           if (!trk) return;
+          if (!this.farm.part2Unlocked && (tid === 'fertilizer' || tid === 'fungicide')) return;
           const lv = f.upgrades[tid] || 0;
+          if (!this.farm.part2Unlocked && tid === 'birdDefense' && lv >= 1) return;
           const next = trk.tiers[lv + 1];
           if (!next || !this.spendCoins(next.cost)) return;
           f.upgrades[tid] = lv + 1;
@@ -3429,8 +3613,9 @@ export class FarmGame {
         );
       }
 
-      const hasMissedBird = up.birdDefense >= 2 && up.birdDefense < 5 && rt.birds.some((b) => (b.state === 'fly' || b.state === 'peck') && b.aiMissed);
-      const hasFalseAlarm = up.birdDefense >= 2 && up.birdDefense < 5 && Array.isArray(rt.visitors) && rt.visitors.some((v) => v.falseAlarm);
+      const isPart2Dock = Boolean(this.farm?.part2Unlocked);
+      const hasMissedBird = isPart2Dock && up.birdDefense >= 2 && up.birdDefense < 5 && rt.birds.some((b) => (b.state === 'fly' || b.state === 'peck') && b.aiMissed);
+      const hasFalseAlarm = isPart2Dock && up.birdDefense >= 2 && up.birdDefense < 5 && Array.isArray(rt.visitors) && rt.visitors.some((v) => v.falseAlarm || v.misfire);
 
       if (hasMissedBird && !rt.ruined && !rt.harvested) {
         quick.push(`<button class="btn primary" id="fm-act-scare">${tr('? Aggiungi foto uccello!', '? Add Bird Snapshot!')}</button>`);
@@ -3440,7 +3625,7 @@ export class FarmGame {
       if (hasFalseAlarm && !rt.ruined && !rt.harvested) {
         quick.push(`<button class="btn" id="fm-act-falsealarm" style="border-color:#d95424;color:#a63612;font-weight:800">${tr('Falso allarme!', 'False Alarm!')}</button>`);
       }
-      if (up.birdDefense >= 2 && up.birdDefense < 5 && !this.seasonEnded) {
+      if (isPart2Dock && up.birdDefense >= 2 && up.birdDefense < 5 && !this.seasonEnded) {
         const bSpecDock = getBirdDefenseSpec(up.birdDefense);
         const slotCount = getBirdSamples(f).length;
         quick.push(`<button class="btn" id="fm-dock-birdai">${tr('IA Uccelli', 'Bird AI')} (${slotCount}/${bSpecDock.memCap})</button>`);
@@ -3451,7 +3636,7 @@ export class FarmGame {
       if (rt.dryAlert && !rt.autoDry && !rt.dryPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-dry">${tr('Irriga!', 'Irrigate!')}</button>`);
       }
-      if (rt.nutAlert && !rt.autoNut && !rt.nutPending && !rt.ruined) {
+      if (isPart2Dock && rt.nutAlert && !rt.autoNut && !rt.nutPending && !rt.ruined) {
         quick.push(`<button class="btn olive" id="fm-act-nut">${tr('Concima!', 'Fertilize!')}</button>`);
       }
     }

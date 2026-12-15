@@ -226,6 +226,7 @@ export const CONFIG = {
     herd: 'ROBOT',
     forest: 'FUNGHI',
     farm: 'RACCOLTO',
+    farm2: 'FUTURO',
   },
   WEIGH_KEY_FARMERS: 5,
 

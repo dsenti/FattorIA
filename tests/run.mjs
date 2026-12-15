@@ -1118,8 +1118,8 @@ test('la mia valle + lecture passcodes: 20 escalating valley items + 6 special s
     assert.ok(typeof code === 'string' && code.trim().length >= 3, `lecture code for ${id}`);
   }
   const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
-  const adminIds = [...adminSrc.matchAll(/\{\s*id:\s*'([a-z]+)',\s*lecture:\s*\d+/g)].map((m) => m[1]);
-  assert.deepEqual(adminIds, CONFIG.COURSE_ORDER.slice(1), 'admin console lecture order matches COURSE_ORDER');
+  const adminIds = [...adminSrc.matchAll(/\{\s*id:\s*'([a-z0-9]+)',\s*lecture:\s*\d+/g)].map((m) => m[1]);
+  assert.deepEqual(adminIds, [...CONFIG.COURSE_ORDER.slice(1), 'farm', 'farm2'], 'admin console lecture order matches COURSE_ORDER + My Farm Part 1 & Part 2');
   const base = { playerId: '11111111-2222-4333-8444-555555555555', coins: 50 };
   const fresh = sanitize(base);
   assert.equal(fresh.weighUnlocked, false, 'fresh save has La pesatura locked behind La piazza key + passcode');
@@ -1325,14 +1325,22 @@ test('i18n: IT/EN language toggle + 100% English content coverage across all sta
   }
 });
 
-test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, bird gear defenses, 5 integrated AI mini-games, automation speedup & save safety', () => {
-  assert.equal(MAX_FIELDS, 4);
-  assert.deepEqual(FIELD_COSTS, [0, 600, 1800, 4500]);
+test('my farm (capstone map): 2-field Part 1 / Part 2 split, hyper-scaled 1h economy, live password gate, 4 crops, bird AI & save safety', () => {
+  assert.equal(MAX_FIELDS, 2);
+  assert.deepEqual(FIELD_COSTS, [0, 14000]);
   assert.equal(CONFIG.LECTURE_CODES.farm, 'RACCOLTO');
+  assert.equal(CONFIG.LECTURE_CODES.farm2, 'FUTURO');
+  assert.equal(defaultFarm().part2Unlocked, false, 'Part 1 is active by default until Part 2 code is entered');
+  assert.equal(sanitizeFarm({ unlocked: true, part2Unlocked: true }).part2Unlocked, true);
+  assert.equal(CROPS[0].baseYield, 2200, 'hyper-scaled Wheat yield makes pre-farm coins negligible');
+  for (const trk of UPGRADE_TRACKS) {
+    assert.ok(trk.tiers[1].cost >= 2000, `${trk.id} tier 1 cost >= 2000 so leftover pre-farm money is negligible`);
+  }
   const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
-  assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes('bonus: true'), 'admin console includes hidden My Farm passcode card');
+  assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes("id: 'farm2'"), 'admin console includes My Farm Part 1 & Part 2 passcode cards');
   const mainSrc = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*return IS_DEBUG;\s*\}/, 'La mia fattoria / My Farm button only appears in debug mode (?debug)');
+  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*return Boolean\(state\.farm\?\.unlocked\)\s*\|\|\s*IS_DEBUG;\s*\}/, 'My Farm is live on non-debug map gated strictly by password');
+  assert.ok(!/allStationsCompleted\(\)[\s\S]{0,120}state\.farm\.unlocked\s*=\s*true/.test(mainSrc), 'completing stations or spider never auto-unlocks My Farm without password');
 
   // 1. Escalating crops & 1 -> 2 -> 3 -> 4 gate harvest Decision Trees
   assert.equal(CROPS.length, 4);
@@ -1606,13 +1614,11 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   assert.equal(cleanedFarm.fields[1].owned, true);
   assert.equal(cleanedFarm.fields[1].cropId, 'wheat', 'new/sanitized field defaults safely to wheat');
 
-  // 7. Cross-field farmer routing coordinates across central lane (nx = 0.50)
+  // 7. Cross-field farmer routing coordinates across central lane (nx = 0.50) for the 2 fields
   const f0 = fieldUVToNorm(360, 320, 0, 0.5, 0.5);
   const f1 = fieldUVToNorm(360, 320, 1, 0.5, 0.5);
-  const f2 = fieldUVToNorm(360, 320, 2, 0.5, 0.5);
-  const f3 = fieldUVToNorm(360, 320, 3, 0.5, 0.5);
   assert.ok(f0.nx < 0.5 && f1.nx > 0.5, 'Fields 1 and 2 straddle central farm lane nx=0.50');
-  assert.ok(f2.ny > f0.ny && f3.ny > f1.ny, 'Fields 3 and 4 sit below Fields 1 and 2');
+  assert.ok(Math.abs(f0.ny - f1.ny) < 1e-6, 'Fields 1 and 2 align cleanly across the central farmhouse lane');
 
   // 8. Harvest Decision Tree variants (varying waiting trucks per harvest!), icons & Neighbor Dioramas
   const makeMockCtx = () => {
@@ -1709,12 +1715,12 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   }
 
   // 11. Loss-driven farmer hints: never suggests seeding after buying Seeder Tractor (up.seeder >= 1),
-  //     and picks whichever issue is costing the most harvest ATM!
+  //     and picks whichever issue is costing the most harvest ATM (respecting Part 1 vs Part 2 gating)!
   const fieldsWithTractor = [
     {
       owned: true,
       cropId: 'wheat',
-      upgrades: { seeder: 1, camera: 0, birdDefense: 0, fungicide: 0, fungusLab: 0, soilProbe: 0, irrigation: 0, fertilizer: 0, autoSorter: 0 },
+      upgrades: { seeder: 1, birdDefense: 0, fungicide: 0, fungusLab: 0, soilProbe: 0, irrigation: 0, fertilizer: 0, autoSorter: 0 },
     },
   ];
   const rtOnlyUnsown = [
@@ -1749,12 +1755,23 @@ test('my farm (capstone map): 4 escalating crops with 1-4 gate decision trees, b
   const tipNext = selectLossDrivenFarmerTip(fieldsWithTractor, rtBirdsWorst, dismissed);
   assert.ok(tipNext && tipNext.trackId === 'irrigation', `dismissing bird tip falls back to next costliest issue (irrigation), got ${tipNext?.trackId}`);
 
+  // In Part 1 (part2Unlocked === false), once birdDefense === 1 (Digital Scarecrow), tips fall back to irrigation instead of Lv 2 AI!
+  const fieldsPart1Scarecrow = [
+    {
+      owned: true,
+      cropId: 'wheat',
+      upgrades: { seeder: 1, birdDefense: 1, fungicide: 0, fungusLab: 0, soilProbe: 0, irrigation: 0, fertilizer: 0, autoSorter: 0 },
+    },
+  ];
+  const tipPart1 = selectLossDrivenFarmerTip(fieldsPart1Scarecrow, rtBirdsWorst, new Set(), false);
+  assert.ok(tipPart1 && tipPart1.trackId === 'irrigation', `Part 1 caps birdDefense at Lv 1 and recommends irrigation next, got ${tipPart1?.trackId}`);
+
   // Settings toggle farmTips persists cleanly
   assert.equal(sanitize({}).farmTips, true);
   assert.equal(sanitize({ farmTips: false }).farmTips, false);
 });
 
-test('my farm polish: perimeter route to/from P0, shop icons, 3-stage warning signs, central computer desk, farmhouse haul & accelerating untreated damage', () => {
+test('my farm polish: perimeter route to/from P0, shop icons, 3-stage warning signs, central computer desk, follower dogs & 15s false-alarm jam', () => {
   const makeColorMockCtx = () => {
     let draws = 0;
     const colors = [];
@@ -1784,18 +1801,17 @@ test('my farm polish: perimeter route to/from P0, shop icons, 3-stage warning si
     };
   };
 
-  // 1. Rectangular perimeter route: closest point P0 along the 4 edges, loops all 4 corners, closes back at exact P0!
+  // 1. Rectangular perimeter route on both fields (MAX_FIELDS = 2): closest point P0 along the 4 edges, loops all 4 corners, closes back at exact P0!
   const fnNorm = (fi, u, v) => fieldUVToNorm(360, 320, fi, u, v);
   const desk = getComputerDeskNorm(360, 320);
   assert.ok(Math.abs(desk.nx - 0.50) < 0.015, `central computer desk centered horizontally at nx~0.50 (got ${desk.nx})`);
   const f0Bottom = fnNorm(0, 0.5, 1.0);
-  const f2Top = fnNorm(2, 0.5, 0.0);
-  assert.ok(desk.ny > f0Bottom.ny && desk.ny < f2Top.ny, `central computer desk sits at crossroads between top & bottom fields (${f0Bottom.ny} < ${desk.ny} < ${f2Top.ny})`);
+  assert.ok(desk.ny > f0Bottom.ny && desk.ny < 0.96, `central computer desk sits below the 2 fields on the central lane (${f0Bottom.ny} < ${desk.ny})`);
 
   const door = farmhouseDoorNorm(360, 320);
   assert.ok(Math.abs(door.nx - 0.503) < 0.02 && door.ny > 0.22 && door.ny < 0.34, `farmhouse door aligns with central path top (${door.nx}, ${door.ny})`);
 
-  for (let fi = 0; fi < 4; fi++) {
+  for (let fi = 0; fi < MAX_FIELDS; fi++) {
     const route = computeFieldPerimeterRoute(fnNorm, fi, desk.nx, desk.ny);
     assert.equal(route.travelWps.length, 1, `field ${fi}: travel goes straight to P0`);
     assert.deepEqual(route.travelWps[0], route.p0);
@@ -1826,6 +1842,20 @@ test('my farm polish: perimeter route to/from P0, shop icons, 3-stage warning si
         assert.ok(dP0 <= candD + 1e-9, `field ${fi}: P0 is closest point on perimeter`);
       }
     }
+  }
+
+  // Follower companions (farm_dog, robo_dog, plasma_hound, singularity_pack) & luxury prestige items
+  assert.ok(FARMER_OUTFITS.some((o) => o.cost >= 700000), 'includes ultra-expensive prestige outfits impossible to buy all');
+  assert.ok(FARMER_HATS.some((h) => h.cost >= 600000), 'includes ultra-expensive prestige hats');
+  for (const dogId of ['farm_dog', 'robo_dog', 'plasma_hound', 'singularity_pack']) {
+    const dogProf = sanitizeProfile({
+      hair: 'long', hairColor: 'blonde', quizDone: true, rewardClaimed: true,
+      answers: Array(19).fill(3), hat: 'cosmic_sovereign', outfit: 'omega_suit', gadget: dogId,
+      ownedHats: ['straw', 'cosmic_sovereign'], ownedOutfits: ['classic', 'omega_suit'], ownedGadgets: ['none', dogId],
+    });
+    const ctxDog = makeColorMockCtx();
+    drawFieldFarmerPx(ctxDog, 120, 120, { dir: 1, moving: true }, 0.8, dogProf);
+    assert.ok(ctxDog.count >= 25, `${dogId}: renders running field farmer + follower companion`);
   }
 
   // 2. Shop icons: all 8 unified upgrade tracks + all 4 crops render crisp pixels

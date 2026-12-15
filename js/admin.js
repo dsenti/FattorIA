@@ -40,7 +40,8 @@ const LECTURE_STATIONS = [
   { id: 'lab',    lecture: 5, title: 'Il campionamento', titleEn: 'Sampling',      note: 'Training/test, campionamento tra le nuvole e recinti · si sblocca anche completando La pulizia dati', noteEn: 'Train/test sets, cloud sampling & fences · also unlocks by completing Data Cleaning' },
   { id: 'herd',   lecture: 6, title: 'L\'addestramento', titleEn: 'Training',      note: 'Funzioni di perdita (4/4) e robot pastore (RL)',               noteEn: 'Asymmetric loss (4/4) & sheepdog robot (RL)' },
   { id: 'forest', lecture: 7, title: 'La taratura',      titleEn: 'Model Tuning',  note: 'Funghi k-NN, tagli degli alberi, overfitting e modalità ∞ · si sblocca anche completando L\'addestramento', noteEn: 'Mushroom k-NN, tree splits, overfitting & ∞ mode · also unlocks by completing Training' },
-  { id: 'farm',   bonus: true, badge: 'Solo Debug', badgeEn: 'Debug Only', title: 'La mia fattoria', titleEn: 'My Farm', note: 'Visibile solo aprendo il gioco con il link di debug (?debug)', noteEn: 'Visible only when opening the game with the debug link (?debug)' },
+  { id: 'farm',   lecture: 8, title: 'La mia fattoria · Parte 1', titleEn: 'My Farm · Part 1', note: '2 campi, Grano tenero, irrigazione, funghi e corvi (dopo Ragno Etica IA e negozio look)', noteEn: '2 fields, Soft Wheat, irrigation, fungi & basic crows (after AI Ethics Spider & look shop)' },
+  { id: 'farm2',  lecture: 9, title: 'La mia fattoria · Parte 2', titleEn: 'My Farm · Part 2', note: 'Espansione IA: fotocamera uccelli Train/Test e falsi allarmi, Fragole/Uva/Zafferano e concime', noteEn: 'AI Expansion: Bird AI camera (Train/Test & false alarms), Strawberries/Grapes/Saffron & fertilizer' },
 ];
 
 const CSV_DIM_COLUMNS = [

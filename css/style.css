@@ -1661,13 +1661,58 @@ canvas.admin-vcan {
   height: 44px;
   padding: 0 11px;
   z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: var(--gold) !important;
   color: var(--ink) !important;
   font-family: 'Chakra Petch', system-ui, sans-serif;
   font-weight: 700;
   font-size: 13.5px;
+  white-space: nowrap;
   box-shadow: var(--frame), var(--drop), inset 0 calc(-2 * var(--u)) 0 0 var(--gold-dk), inset 0 var(--u) 0 0 rgba(255, 255, 255, 0.55) !important;
   animation: farmpulse 2.2s ease-in-out infinite;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+.map-farm-btn.locked {
+  background: rgba(232, 226, 213, 0.96) !important;
+  color: #30414a !important;
+  box-shadow: var(--frame), var(--drop), inset 0 calc(-2 * var(--u)) 0 0 #b7aea0, inset 0 var(--u) 0 0 rgba(255, 255, 255, 0.72) !important;
+  animation: none;
+}
+.map-farm-btn.locked:hover {
+  background: #f2ece0 !important;
+}
+.map-farm-btn.locked:active {
+  transform: translateY(var(--u));
+}
+#screen-map.night .map-farm-btn.locked {
+  background: rgba(56, 61, 88, 0.94) !important;
+  color: #eef2f6 !important;
+  box-shadow: var(--frame), var(--drop), inset 0 calc(-2 * var(--u)) 0 0 #262a40, inset 0 var(--u) 0 0 rgba(255, 255, 255, 0.18) !important;
+}
+#screen-map.night .map-farm-btn.locked:hover {
+  background: rgba(68, 74, 104, 0.96) !important;
+}
+.map-farm-lock-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+.farm-lock-svg {
+  display: block;
+}
+.farm-gate-callout {
+  margin: 4px 0 6px;
+  padding: 9px 11px;
+  background: #fff6dc;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.38;
+  text-align: left;
+  box-shadow: var(--frame), inset 3px 0 0 #d99b26;
 }
 @keyframes farmpulse {
   0%, 100% { transform: translateY(0); }

@@ -557,7 +557,10 @@ const herdGame = new HerdGame($('#screen-herd'), sheetApp);
 const quizGame = new QuizGame($('#screen-quiz'), sheetApp);
 const flockGame = new FlockGame($('#screen-flock'), sheetApp);
 const forestGame = new ForestGame($('#screen-forest'), sheetApp);
-const farmGame = new FarmGame($('#screen-farm'), sheetApp);
+const farmGame = new FarmGame($('#screen-farm'), {
+  ...sheetApp,
+  unlockPart2: () => askFarmPart2Passcode(),
+});
 
 async function daySummary() {
   const recent = state.fits.slice(-state.dayFarmers);
@@ -617,6 +620,16 @@ const BIG_KEY_LOCK_SVG =
   '<circle cx="32" cy="40" r="4.5" fill="#22313a"/>' +
   '<path d="M29.5 42 L34.5 42 L35.5 50 L28.5 50 Z" fill="#22313a"/>' +
   '</svg><span class="biglock-code">CODICE</span>';
+
+const FARM_BTN_LOCK_SVG =
+  '<svg class="farm-lock-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+  '<path d="M7.5 10.5V7.8C7.5 4.9 9.4 3.2 12 3.2C14.6 3.2 16.5 4.9 16.5 7.8V10.5" stroke="#22313a" stroke-width="3.6" stroke-linecap="round"/>' +
+  '<path d="M7.5 10.5V7.8C7.5 4.9 9.4 3.2 12 3.2C14.6 3.2 16.5 4.9 16.5 7.8V10.5" stroke="#fff0b3" stroke-width="1.6" stroke-linecap="round"/>' +
+  '<rect x="4.5" y="10" width="15" height="11" rx="2.2" fill="#d9a84e" stroke="#22313a" stroke-width="2.2"/>' +
+  '<rect x="6" y="11.4" width="12" height="2" rx="0.8" fill="#fff4c4"/>' +
+  '<circle cx="12" cy="15" r="1.6" fill="#22313a"/>' +
+  '<path d="M11.1 15.8H12.9L13.3 18.6H10.7L11.1 15.8Z" fill="#22313a"/>' +
+  '</svg>';
 
 const STATIONS = {
   weigh: {
@@ -698,7 +711,7 @@ function allStationsCompleted() {
 }
 
 function isFarmOpen() {
-  return IS_DEBUG;
+  return Boolean(state.farm?.unlocked) || IS_DEBUG;
 }
 
 // Celebratory Congrats modal when unlocking a FREE map reward (Sensor Stations / Flock of Sheep)
@@ -874,14 +887,6 @@ function checkKeyUnlocks(silent = false) {
       }
     }
   }
-  if (IS_DEBUG && state.farm && !state.farm.unlocked && allStationsCompleted()) {
-    state.farm.unlocked = true;
-    changed = true;
-    if (!silent && !state.farm.notifiedUnlock && !pendingKeys.includes('farm')) {
-      state.farm.notifiedUnlock = true;
-      pendingKeys.push('farm');
-    }
-  }
   if (changed) {
     if (!guestMode) saveState(state);
     if (!$('#screen-map').hidden) renderMap();
@@ -893,11 +898,21 @@ function redeemAnyLectureCode(rawCode) {
   const entered = String(rawCode || '').trim().toUpperCase();
   if (!entered) return null;
   const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
-  if (IS_DEBUG && farmExpected && entered === farmExpected) {
+  if (farmExpected && entered === farmExpected) {
     state.farm.unlocked = true;
     save();
     renderMap();
+    farmGame.refresh();
     return 'farm';
+  }
+  const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
+  if (farm2Expected && entered === farm2Expected) {
+    state.farm.unlocked = true;
+    state.farm.part2Unlocked = true;
+    save();
+    renderMap();
+    farmGame.refresh();
+    return 'farm2';
   }
   for (const [sid, st] of Object.entries(STATIONS)) {
     const exp = String(CONFIG.LECTURE_CODES[sid] || '').trim().toUpperCase();
@@ -912,9 +927,9 @@ function redeemAnyLectureCode(rawCode) {
 }
 
 function askPasscode(id) {
-  const st = STATIONS[id];
   const expected = String(CONFIG.LECTURE_CODES[id] || '').trim().toUpperCase();
   const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
+  const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
   const hint = id === 'weigh'
     ? tr(
       'Completa tutti e 4 i giri de <b>La piazza</b> per aprirla automaticamente, oppure inserisci il codice dato dal prof:',
@@ -956,12 +971,25 @@ function askPasscode(id) {
         input.focus();
         return;
       }
-      if (IS_DEBUG && farmExpected && entered === farmExpected) {
+      if (farmExpected && entered === farmExpected) {
         state.farm.unlocked = true;
         save();
         renderMap();
+        farmGame.refresh();
         m.hidden = true;
         toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
+        openFarm();
+        resolve(false);
+        return;
+      }
+      if (farm2Expected && entered === farm2Expected) {
+        state.farm.unlocked = true;
+        state.farm.part2Unlocked = true;
+        save();
+        renderMap();
+        farmGame.refresh();
+        m.hidden = true;
+        toast(tr('Parte 2 sbloccata! Nuove colture, IA Uccelli e Concime disponibili!', 'Part 2 unlocked! New crops, Bird AI & Fertilizer available!'), 3200);
         openFarm();
         resolve(false);
         return;
@@ -990,6 +1018,138 @@ function askPasscode(id) {
     m.hidden = false;
     setTimeout(() => input.focus({ preventScroll: true }), 40);
   });
+}
+
+function askFarmPasscode(mode = 'farm') {
+  const isPart2 = mode === 'farm2';
+  const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
+  const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
+  const spiderDone = Boolean(state.profile?.quizDone);
+
+  let introHTML = '';
+  if (isPart2) {
+    introHTML = `<p>${tr(
+      'Inserisci la password della seconda lezione data dal prof per sbloccare la <b>Parte 2</b> (nuove colture, Fotocamera IA Uccelli e Concime):',
+      'Enter the second lecture password from your teacher to unlock <b>Part 2</b> (new crops, Bird AI Camera & Fertilizer):',
+    )}</p>`;
+  } else if (!spiderDone) {
+    introHTML = `<div class="farm-gate-callout">${tr(
+      'Prima completa il tuo <b>Ragno Etica IA</b> e personalizza il tuo contadino nel <b>Profilo</b> in alto, poi inserisci la password del prof per entrare ne <b>La mia fattoria</b>!',
+      'First complete your <b>AI Ethics Spider</b> & customize your farmer in your <b>Profile</b> above, then enter your teacher\'s password to unlock <b>My Farm</b>!',
+    )}</div>`;
+  } else {
+    introHTML = `<p>${tr(
+      'Inserisci la password della lezione data dal prof per sbloccare <b>La mia fattoria</b>:',
+      'Enter the lecture password from your teacher to unlock <b>My Farm</b>:',
+    )}</p>`;
+  }
+
+  const heading = isPart2
+    ? tr('La mia fattoria · Parte 2', 'My Farm · Part 2')
+    : tr('La mia fattoria', 'My Farm');
+
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    $('#modal-body').innerHTML =
+      '<div class="key-celebrate">' +
+        `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${BIG_LOCK_SVG}</div>` +
+        `<h2>${heading}</h2>` +
+        introHTML +
+      '</div>' +
+      '<form class="code-form" id="code-form">' +
+        `<input class="code-input" id="code-input" type="text" placeholder="${tr('CODICE', 'CODE')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">` +
+        '<div class="code-err" id="code-err" role="alert"></div>' +
+      '</form>';
+    const form = $('#code-form');
+    const input = $('#code-input');
+    const err = $('#code-err');
+    const submit = () => {
+      const entered = input.value.trim().toUpperCase();
+      if (!entered) {
+        err.textContent = tr('Scrivi la password della lezione!', 'Type the lecture password!');
+        input.focus();
+        return;
+      }
+      if (isPart2) {
+        if (farm2Expected && entered === farm2Expected) {
+          state.farm.unlocked = true;
+          state.farm.part2Unlocked = true;
+          save();
+          renderMap();
+          farmGame.refresh();
+          m.hidden = true;
+          toast(tr('Parte 2 sbloccata! Nuove colture, IA Uccelli e Concime disponibili!', 'Part 2 unlocked! New crops, Bird AI & Fertilizer available!'), 3200);
+          resolve(true);
+          return;
+        }
+        if (farmExpected && entered === farmExpected) {
+          err.textContent = tr('Quella è la password della Parte 1! Chiedi al prof il codice della Parte 2.', 'That is the Part 1 password! Ask your teacher for the Part 2 code.');
+          input.select();
+          input.focus();
+          return;
+        }
+        err.textContent = tr('Codice non valido: chiedi la parola al prof!', 'Wrong code: ask your teacher for the password!');
+        input.select();
+        input.focus();
+        return;
+      }
+
+      if (farm2Expected && entered === farm2Expected) {
+        state.farm.unlocked = true;
+        state.farm.part2Unlocked = true;
+        save();
+        renderMap();
+        farmGame.refresh();
+        m.hidden = true;
+        toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
+        resolve(true);
+        return;
+      }
+      if (farmExpected && entered === farmExpected) {
+        state.farm.unlocked = true;
+        save();
+        renderMap();
+        farmGame.refresh();
+        m.hidden = true;
+        toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
+        resolve(true);
+        return;
+      }
+      err.textContent = tr('Codice non valido: chiedi la parola al prof!', 'Wrong code: ask your teacher for the password!');
+      input.select();
+      input.focus();
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+    const acts = $('#modal-actions');
+    acts.innerHTML = '';
+    const okBtn = document.createElement('button');
+    okBtn.className = 'btn primary';
+    okBtn.textContent = tr('Sblocca', 'Unlock');
+    okBtn.addEventListener('click', submit);
+    acts.appendChild(okBtn);
+    if (!isPart2 && !spiderDone) {
+      const profBtn = document.createElement('button');
+      profBtn.className = 'btn olive';
+      profBtn.textContent = tr('Apri Profilo', 'Open Profile');
+      profBtn.addEventListener('click', () => {
+        m.hidden = true;
+        resolve(false);
+        openProfile();
+      });
+      acts.appendChild(profBtn);
+    }
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'btn';
+    cancelBtn.textContent = tr('Non ora', 'Not now');
+    cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
+    acts.appendChild(cancelBtn);
+    m.hidden = false;
+    setTimeout(() => input.focus({ preventScroll: true }), 40);
+  });
+}
+
+async function askFarmPart2Passcode() {
+  return askFarmPasscode('farm2');
 }
 
 // ------------------------------------------------------------ map & live valley overlay
@@ -1059,7 +1219,20 @@ function renderMap() {
   }
 
   const farmBtn = $('#btn-farm-map');
-  if (farmBtn) farmBtn.hidden = !isFarmOpen();
+  if (farmBtn) {
+    const farmOpen = isFarmOpen();
+    farmBtn.hidden = false;
+    farmBtn.classList.toggle('locked', !farmOpen);
+    farmBtn.innerHTML = farmOpen
+      ? `<span class="map-farm-lbl">${tr('La mia fattoria ➜', 'My Farm ➜')}</span>`
+      : `<span class="map-farm-lock-ic" aria-hidden="true">${FARM_BTN_LOCK_SVG}</span><span class="map-farm-lbl">${tr('La mia fattoria', 'My Farm')}</span>`;
+    farmBtn.setAttribute(
+      'aria-label',
+      farmOpen
+        ? tr('La mia fattoria', 'My Farm')
+        : tr('La mia fattoria (bloccata: inserisci la password del prof)', 'My Farm (locked: enter teacher password)'),
+    );
+  }
 
   // the valley picture: day or dusk, with the places that are open
   const sortOpen = isStationOpen('sort');
@@ -1101,7 +1274,10 @@ async function openStation(id) {
 }
 
 async function openFarm() {
-  if (!isFarmOpen()) return;
+  if (!isFarmOpen()) {
+    const unlocked = await askFarmPasscode('farm');
+    if (!unlocked) return;
+  }
   if (!state.farm.seenHelp) {
     state.farm.seenHelp = true;
     save();
@@ -1488,7 +1664,7 @@ function openSettings() {
           'Questo dispositivo ricorda automaticamente il tuo account. Su un altro telefono puoi accedere usando il tuo nome animale e la tua password di 4 cifre. Niente nome vero, niente email.',
           'This device remembers your account automatically. On another device you can sign in using your player name and 4-digit passcode. No real name or email needed.',
         );
-      const farmTipsRowHTML = IS_DEBUG
+      const farmTipsRowHTML = isFarmOpen()
         ? '<div class="settings-row">' +
             `<div>${tr('<b>Consigli del contadino</b> (suggerimenti in basso nella fattoria):', '<b>Farmer hints</b> (upgrade tips at the bottom of My Farm):')}</div>` +
             '<div class="lang-btns" role="group" aria-label="Farmer hints">' +
@@ -1560,6 +1736,9 @@ function openSettings() {
         if (unlockedId === 'farm') {
           toast(tr('La mia fattoria sbloccata!', 'My Farm unlocked!'), 2600);
           openFarm();
+        } else if (unlockedId === 'farm2') {
+          toast(tr('Parte 2 sbloccata! Nuove colture, IA Uccelli e Concime disponibili!', 'Part 2 unlocked! New crops, Bird AI & Fertilizer available!'), 3200);
+          openFarm();
         } else {
           toast(tr(`${stationDisplayName(unlockedId)} sbloccata!`, `${stationDisplayName(unlockedId)} unlocked!`), 2600);
           openStation(unlockedId);
@@ -1613,7 +1792,7 @@ function openSettings() {
         renderCoins(false);
         renderTopbarProfileIcons(state.profile);
         renderMap();
-        if (wasOnFarm) {
+        if (wasOnFarm && isFarmOpen()) {
           farmGame.show();
         } else if (!wasOnMap) {
           showScreen('screen-map');

@@ -8,7 +8,7 @@
 //   - Physical IoT soil sensor stakes with live progress bars & radio arcs
 //   - Crop-specific harvest items & sorting trucks for the Lo smistamento-style Harvest Decision Tree
 // Zero raw emoji.
-import { CROP_BY_ID, FIELD_COSTS, canUnlockAdditionalFields } from './data.js';
+import { CROP_BY_ID, FIELD_COSTS, MAX_FIELDS, canUnlockAdditionalFields, fmtCoins } from './data.js';
 import { tr } from '../i18n.js';
 import { resolveFarmerAppearance } from '../profile.js';
 
@@ -87,7 +87,10 @@ export function drawWinterOffice(canvas, t = 0, profile = null) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
-  const app = resolveFarmerAppearance(profile);
+  const effProf = (profile && typeof profile === 'object' && profile.quizDone === undefined)
+    ? { ...profile, quizDone: true }
+    : profile;
+  const app = resolveFarmerAppearance(effProf);
 
   // Warm tongue-and-groove timber cabin wall with wood grain
   px(ctx, 0, 0, W, H, '#6d4c34');
@@ -176,16 +179,44 @@ export function drawWinterOffice(canvas, t = 0, profile = null) {
     px(ctx, fx - 4, fy - 4, 3, 6, hpW.main);
     px(ctx, fx - 3, fy - 4, 1, 4, hpW.hi);
   }
-  const hatCol = app.hatId === 'ethics_emerald' ? '#2d9d6a' : app.hatId === 'red_cap' ? '#d63b2f' : app.hatId === 'solar_hat' ? '#264673' : '#3b6e8c';
-  if (app.hatId === 'none' || app.hatId === 'holo_crown') {
+  const hatCol = app.hatId === 'ethics_emerald' ? '#2d9d6a' : app.hatId === 'red_cap' ? '#d63b2f' : app.hatId === 'solar_hat' ? '#264673' : app.hatId === 'cowboy' ? '#7a4d2c' : app.hatId === 'straw' ? '#e8c167' : '#3b6e8c';
+  if (app.hatId === 'none' || app.hatId === 'holo_crown' || app.hatId === 'plasma_crown' || app.hatId === 'singularity_halo') {
     px(ctx, fx - 3, fy - 9, 14, 2, hpW.main);
     px(ctx, fx - 4, fy - 7, 16, 3, hpW.main);
     px(ctx, fx - 2, fy - 8, 8, 2, hpW.hi);
-    if (app.hatId === 'holo_crown') px(ctx, fx - 4, fy - 13, 18, 2, '#00e5ff');
+    if (app.hatId === 'holo_crown') {
+      px(ctx, fx - 4, fy - 13, 18, 2, '#00e5ff');
+    } else if (app.hatId === 'plasma_crown') {
+      const fl = Math.round(Math.sin(t * 6) * 1);
+      for (const ox of [-2, 4, 10]) {
+        px(ctx, fx + ox, fy - 15 + fl, 3, 5, '#f59e0b');
+        px(ctx, fx + ox + 1, fy - 17 + fl, 2, 3, '#00f5d4');
+      }
+    } else if (app.hatId === 'singularity_halo') {
+      px(ctx, fx - 6, fy - 14, 22, 2, '#f59e0b');
+      px(ctx, fx - 4, fy - 16, 18, 2, '#00f5d4');
+      px(ctx, fx + 3, fy - 17, 4, 3, '#ffffff');
+    }
+  } else if (app.hatId === 'cyber_helm') {
+    px(ctx, fx - 5, fy - 12, 20, 8, INK);
+    px(ctx, fx - 4, fy - 11, 18, 6, '#f1f5f9');
+    px(ctx, fx - 4, fy - 7, 18, 2, '#cbd5e1');
+    px(ctx, fx + 2, fy - 10, 12, 3, '#10b981');
+    px(ctx, fx + 4, fy - 10, 6, 1, '#a7f3d0');
+  } else if (app.hatId === 'cosmic_sovereign') {
+    px(ctx, fx - 5, fy - 12, 20, 7, INK);
+    px(ctx, fx - 4, fy - 11, 18, 5, '#f59e0b');
+    px(ctx, fx - 2, fy - 11, 14, 2, '#fde047');
+    // Winged gold-cyan photonic crests
+    px(ctx, fx - 10, fy - 15, 6, 5, '#00f5d4');
+    px(ctx, fx + 14, fy - 15, 6, 5, '#00f5d4');
+    px(ctx, fx - 8, fy - 14, 4, 3, '#ffd43b');
+    px(ctx, fx + 14, fy - 14, 4, 3, '#ffd43b');
+    px(ctx, fx + 3, fy - 16, 4, 5, '#00f5d4');
   } else {
     px(ctx, fx - 6, fy - 12, 22, 8, INK);
     px(ctx, fx - 5, fy - 11, 20, 6, hatCol);
-    px(ctx, fx + 1, fy - 16, 6, 4, '#f5ca63');
+    if (app.hatId === 'beanie') px(ctx, fx + 1, fy - 16, 6, 4, '#f5ca63');
   }
   if (app.gadgetId === 'ar_visor') {
     px(ctx, fx + 6, fy - 2, 8, 4, '#1ee6a8');
@@ -198,6 +229,33 @@ export function drawWinterOffice(canvas, t = 0, profile = null) {
     const by = Math.round(Math.sin(t * 7) * 2);
     px(ctx, fx - 14, fy - 12 + by, 6, 4, INK);
     px(ctx, fx - 13, fy - 11 + by, 4, 2, '#ffd43b');
+  } else if (app.gadgetId === 'singularity_pack') {
+    for (const ph of [0, Math.PI]) {
+      const ox = Math.round(Math.cos(t * 4 + ph) * 16);
+      const oy = Math.round(Math.sin(t * 4 + ph) * 5);
+      px(ctx, fx + 4 + ox - 3, fy - 4 + oy - 3, 6, 6, '#f59e0b');
+      px(ctx, fx + 4 + ox - 2, fy - 4 + oy - 2, 4, 4, '#00f5d4');
+    }
+  } else if (app.gadgetId === 'farm_dog' || app.gadgetId === 'robo_dog' || app.gadgetId === 'plasma_hound') {
+    // Cozy companion sitting on the desk/bench right beside the farmer!
+    const dx = fx - 24, dy = H - 35;
+    const wag = Math.round(Math.sin(t * 10) * 1);
+    const bodyCol = app.gadgetId === 'farm_dog' ? '#9c6644' : app.gadgetId === 'robo_dog' ? '#cbd5e1' : '#1e1b2e';
+    const accCol = app.gadgetId === 'farm_dog' ? '#fff3e0' : app.gadgetId === 'robo_dog' ? '#00f5d4' : '#f59e0b';
+    px(ctx, dx - 6, dy + wag, 4, 3, bodyCol);
+    px(ctx, dx - 3, dy, 10, 9, INK);
+    px(ctx, dx - 2, dy + 1, 8, 7, bodyCol);
+    px(ctx, dx + 2, dy + 3, 4, 5, accCol);
+    px(ctx, dx + 1, dy - 6, 9, 7, INK);
+    px(ctx, dx + 2, dy - 5, 7, 5, bodyCol);
+    if (app.gadgetId === 'farm_dog') {
+      px(ctx, dx + 1, dy - 5, 3, 5, '#4a2c18');
+      px(ctx, dx + 7, dy - 3, 3, 2, '#fff3e0');
+      px(ctx, dx + 6, dy - 4, 2, 2, INK);
+    } else {
+      px(ctx, dx + 5, dy - 4, 4, 2, '#00f5d4');
+      px(ctx, dx + 3, dy - 9, 2, 3, accCol);
+    }
   }
 
   // Desktop PC Monitor with glowing scatter plot & step-tree curve
@@ -2139,30 +2197,33 @@ function getValleyBackdrop(artW, artH, lateSummer) {
   return cv;
 }
 
-// ================================================================== 7. MAIN PERSPECTIVE FARMSTEAD SCENE
-export function fieldUVToNorm(W, H, fieldIdx, u, v) {
+// ================================================================== 7. MAIN PERSPECTIVE FARMSTEAD SCENE (2-FIELD LAYOUT)
+export function fieldRect(W, H, fieldIdx) {
   const artH = Math.ceil(H / 2);
   const horY = Math.round(artH * 0.27) * 2;
-  const topY = horY + 14;
-  const availH = H - topY - 8;
-  const rowGap = 22;
-  const r0H = Math.round((availH - rowGap) * 0.45);
-  const r1H = availH - rowGap - r0H;
+  const meadowH = Math.max(80, H - horY);
+  const fy = horY + Math.max(20, Math.round(meadowH * 0.12));
+  const fh = Math.max(64, Math.min(H - fy - 34, Math.round(meadowH * 0.56)));
+  const col = fieldIdx % 2 === 0 ? 0 : 1;
 
-  const row = fieldIdx < 2 ? 0 : 1;
-  const col = fieldIdx % 2;
-  const fy = row === 0 ? topY : topY + r0H + rowGap;
-  const fh = row === 0 ? r0H : r1H;
-  const topInset = row === 0 ? 22 : 12;
-  const botInset = row === 0 ? 13 : 5;
-  const midGap = 14;
-  const halfTop = (W - topInset * 2 - midGap) / 2;
-  const halfBot = (W - botInset * 2 - midGap) / 2;
+  const topInset = Math.max(18, Math.round(W * 0.062));
+  const botInset = Math.max(8, Math.round(W * 0.026));
+  const midGapTop = Math.max(18, Math.round(W * 0.052));
+  const midGapBot = Math.max(24, Math.round(W * 0.070));
 
-  const xTL = Math.round(col === 0 ? topInset : topInset + halfTop + midGap);
-  const xTR = Math.round(xTL + halfTop);
-  const xBL = Math.round(col === 0 ? botInset : botInset + halfBot + midGap);
-  const xBR = Math.round(xBL + halfBot);
+  const cx = W * 0.5;
+  const xTL = col === 0 ? topInset : Math.round(cx + midGapTop * 0.5);
+  const xTR = col === 0 ? Math.round(cx - midGapTop * 0.5) : (W - topInset);
+  const xBL = col === 0 ? botInset : Math.round(cx + midGapBot * 0.5);
+  const xBR = col === 0 ? Math.round(cx - midGapBot * 0.5) : (W - botInset);
+  const halfTop = xTR - xTL;
+  const bx = Math.min(xTL, xBL);
+  const bw = Math.max(xTR, xBR) - bx;
+  return { col, fy, fh, xTL, xTR, xBL, xBR, halfTop, bx, bw, x: bx, y: fy, w: bw, h: fh };
+}
+
+export function fieldUVToNorm(W, H, fieldIdx, u, v) {
+  const { fy, fh, xTL, xTR, xBL, xBR } = fieldRect(W, H, fieldIdx);
   const lx = xTL + (xBL - xTL) * v;
   const rx = xTR + (xBR - xTR) * v;
   return {
@@ -2183,16 +2244,13 @@ export function farmhouseDoorNorm(W, H) {
   };
 }
 
-// Exact normalized coordinates of the Central Field Computer Desk at the crossroads of the 4 fields!
+// Exact normalized coordinates of the Central Field Computer Desk on the central lane below Field #1 & Field #2!
 export function getComputerDeskNorm(W, H) {
-  const artH = Math.ceil(H / 2);
-  const horY = Math.round(artH * 0.27) * 2;
-  const topY = horY + 14;
-  const availH = H - topY - 8;
-  const rowGap = 22;
-  const r0H = Math.round((availH - rowGap) * 0.45);
+  const { fy, fh } = fieldRect(W, H, 0);
+  const fieldBotY = fy + fh;
+  const remH = Math.max(20, H - fieldBotY);
   const deskX = Math.round(W * 0.50);
-  const deskY = Math.round(topY + r0H + rowGap * 0.5);
+  const deskY = Math.min(H - 14, Math.round(fieldBotY + Math.max(17, remH * 0.44)));
   return {
     nx: deskX / Math.max(1, W),
     ny: (deskY + 5) / Math.max(1, H),
@@ -2291,7 +2349,6 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     ctx.drawImage(bg, 0, 0, artW * 2, artH * 2);
   }
 
-  const horY = Math.round(artH * 0.27) * 2;
   const houseX = (Math.round(artW * 0.5) - 18) * 2;
   const houseY = (Math.round(artH * 0.27) - 11) * 2;
 
@@ -2336,31 +2393,13 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
     hits.push({ x: houseX - 6, y: Math.max(0, ey - 10), w: 108, h: 52, kind: 'email' });
   }
 
-  // ---- 4 Perspective Trapezoid Field Plots (2 x 2 grid in front of farmhouse)
-  const topY = horY + 14;
-  const availH = H - topY - 8;
-  const rowGap = 22;
-  const r0H = Math.round((availH - rowGap) * 0.45);
-  const r1H = availH - rowGap - r0H;
-  const nextBuyIdx = sim.fields.findIndex((f) => !f.owned);
+  // ---- 2 Spacious Perspective Trapezoid Field Plots (Field #1 left, Field #2 right of central lane)
+  const fieldCount = Math.min(MAX_FIELDS, Array.isArray(sim.fields) ? sim.fields.length : MAX_FIELDS);
+  const nextBuyIdx = sim.fields.findIndex((f, i) => i < MAX_FIELDS && !f.owned);
   const secondUnlocked = canUnlockAdditionalFields({ totalHarvests: sim.totalHarvests || 0 });
 
-  for (let idx = 0; idx < 4; idx++) {
-    const row = idx < 2 ? 0 : 1;
-    const col = idx % 2;
-    const fy = row === 0 ? topY : topY + r0H + rowGap;
-    const fh = row === 0 ? r0H : r1H;
-
-    const topInset = row === 0 ? 22 : 12;
-    const botInset = row === 0 ? 13 : 5;
-    const midGap = 14;
-    const halfTop = (W - topInset * 2 - midGap) / 2;
-    const halfBot = (W - botInset * 2 - midGap) / 2;
-
-    const xTL = Math.round(col === 0 ? topInset : topInset + halfTop + midGap);
-    const xTR = Math.round(xTL + halfTop);
-    const xBL = Math.round(col === 0 ? botInset : botInset + halfBot + midGap);
-    const xBR = Math.round(xBL + halfBot);
+  for (let idx = 0; idx < fieldCount; idx++) {
+    const { col, fy, fh, xTL, xTR, xBL, xBR, halfTop, bx, bw } = fieldRect(W, H, idx);
 
     const field = sim.fields[idx];
     const rt = sim.runtime ? sim.runtime[idx] : null;
@@ -2371,10 +2410,9 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       const rx = xTR + (xBR - xTR) * v;
       return [lx + (rx - lx) * u, fy + fh * v];
     };
-    const bx = Math.min(xTL, xBL), bw = Math.max(xTR, xBR) - bx;
 
     if (!field || !field.owned) {
-      // Unowned meadow plot enclosed by low weathered boundary stones
+      // Unowned Field #2 meadow plot enclosed by low weathered boundary stones
       ctx.save();
       ctx.strokeStyle = 'rgba(46, 58, 60, 0.45)';
       ctx.lineWidth = 2;
@@ -2391,7 +2429,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         // Timber signpost with iron nails & wood grain
         px(ctx, cx - 3, cy - 2, 6, 19, OL);
         px(ctx, cx - 2, cy - 1, 4, 17, '#80583e');
-        const sw = 104, sh = 30;
+        const sw = 108, sh = 30;
         px(ctx, cx - sw / 2 - 2, cy - 19, sw + 4, sh + 4, OL);
         px(ctx, cx - sw / 2, cy - 17, sw, sh, secondUnlocked ? '#f5deb3' : '#dfd9ce');
         px(ctx, cx - sw / 2, cy - 17, sw, 3, secondUnlocked ? '#fff1d0' : '#f0ece4');
@@ -2407,7 +2445,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         ctx.font = '700 9.5px "Chakra Petch", system-ui, sans-serif';
         ctx.fillText(
           secondUnlocked
-            ? `${FIELD_COSTS[idx]} ${tr('monete', 'coins')}`
+            ? `${fmtCoins(FIELD_COSTS[idx])} ${tr('monete', 'coins')}`
             : tr('Dopo 1 stagione', 'Finish 1 season'),
           cx,
           cy + 7,
@@ -2965,11 +3003,20 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
             px(ctx, bx0 + 13, flyY - 4, 2, 2, '#c99b38');
           }
           if (!b.beingShooed) {
+            const isUnrecognized = Boolean(up.birdDefense >= 2 && b.aiMissed);
+            const bCol = isUnrecognized ? '#00e5ff' : '#ffbe0b';
+            // Urgent pulsing alert ring & attention halo around attacking/unrecognized bird
+            if (ctx.beginPath && ctx.arc) {
+              const pulseR = 12 + ((t * 18 + (b.id || 0) * 3) % 10);
+              ctx.strokeStyle = isUnrecognized ? 'rgba(0, 229, 255, 0.85)' : 'rgba(255, 190, 11, 0.88)';
+              ctx.lineWidth = 1.7;
+              ctx.beginPath();
+              ctx.arc(bx0, flyY - 2, pulseR, 0, Math.PI * 2);
+              ctx.stroke();
+            }
             const pulse = Math.round(Math.sin(t * 8 + b.id) * 1.5);
             const rx0 = Math.round(bx0 - 15 - pulse), ry0 = Math.round(flyY - 13 - pulse);
             const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
-            const isUnrecognized = Boolean(up.birdDefense >= 2 && b.aiMissed);
-            const bCol = isUnrecognized ? '#00e5ff' : '#ffbe0b';
             px(ctx, rx0, ry0, 5, 2, bCol); px(ctx, rx0, ry0, 2, 5, bCol);
             px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
             px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
@@ -2996,53 +3043,14 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
       }
     }
 
-    // 8B. Harmless Farm Visitors (Blowing Leaves / Pollinating Bee / Friendly Hedgehog) & Clickable FALSE ALARM! Alert
+    // 8B. Harmless Farm Visitors (Blowing Leaves / Pollinating Bee / Friendly Hedgehog) & Urgent Bird-Style FALSE ALARM! Alert
     if (!isPrep && rt && Array.isArray(rt.visitors)) {
       for (const v of rt.visitors) {
         const [vx0, vy0] = mapPt(v.u, v.v);
-        const vyDraw = v.bg === 'sky' ? vy0 - 11 + Math.round(Math.sin(t * 7 + v.id) * 2.5) : vy0;
-        if (v.visitor === 'bee') {
-          px(ctx, vx0 - 3, vyDraw - 5, 3, 3, '#ffffff');
-          px(ctx, vx0 + 1, vyDraw - 6, 3, 4, '#e0f7ff');
-          px(ctx, vx0 - 5, vyDraw - 2, 10, 6, OL);
-          px(ctx, vx0 - 4, vyDraw - 1, 8, 4, '#ffd43b');
-          px(ctx, vx0 - 2, vyDraw - 1, 2, 4, OL);
-          px(ctx, vx0 + 1, vyDraw - 1, 2, 4, OL);
-        } else if (v.visitor === 'leaves') {
-          px(ctx, vx0 - 6, vyDraw - 3, 7, 5, OL);
-          px(ctx, vx0 - 5, vyDraw - 2, 5, 3, '#e37830');
-          px(ctx, vx0 + 1, vyDraw, 6, 5, OL);
-          px(ctx, vx0 + 2, vyDraw + 1, 4, 3, '#c95328');
-        } else {
-          // Friendly farm hedgehog trotting across the earth
-          shadowEllipse(ctx, vx0, vyDraw + 4, 6, 2, 0.22);
-          px(ctx, vx0 - 6, vyDraw - 3, 11, 6, OL);
-          px(ctx, vx0 - 5, vyDraw - 4, 9, 5, '#5c3c24');
-          px(ctx, vx0 - 4, vyDraw, 9, 3, '#cfa57e');
-          px(ctx, vx0 + 5, vyDraw, 2, 2, '#1a1f24');
-        }
-
-        if (v.falseAlarm) {
-          // Orange misfire shock ring + clickable "FALSO ALLARME! / FALSE ALARM!" pill!
-          const pulseR = 9 + ((t * 18) % 9);
-          ctx.strokeStyle = 'rgba(255, 123, 41, 0.9)';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.arc(vx0, vyDraw - 1, pulseR, 0, Math.PI * 2);
-          ctx.stroke();
-
-          const faTxt = tr('FALSO ALLARME!', 'FALSE ALARM!');
-          ctx.font = '800 8.5px "Chakra Petch", system-ui, sans-serif';
-          const tw = Math.ceil(ctx.measureText(faTxt).width) + 10;
-          const bxF = Math.round(vx0 - tw / 2);
-          const byF = Math.round(vyDraw - 22);
-          px(ctx, bxF - 1, byF - 1, tw + 2, 13, OL);
-          px(ctx, bxF, byF, tw, 11, '#eb5e28');
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'center';
-          ctx.fillText(faTxt, vx0, byF + 8.5);
-
-          hits.push({ x: bxF - 6, y: byF - 4, w: tw + 12, h: 34, kind: 'visitor', fieldIdx: idx, visitorId: v.id });
+        const vyDraw = v.bg === 'sky' ? vy0 - 11 + Math.round(Math.sin(t * 7 + (v.id || 0)) * 2.5) : vy0;
+        const vHit = drawFieldVisitorPx(ctx, vx0, vyDraw, v, t);
+        if (vHit) {
+          hits.unshift({ ...vHit, kind: 'visitor', fieldIdx: idx, visitorId: v.id });
         }
       }
     }
@@ -3116,7 +3124,7 @@ export function drawFarmsteadScene(canvas, sim, t = 0) {
         const gap = 5;
         const totalW = warnings.length * signW + (warnings.length - 1) * gap;
         const startX = clampNum(Math.round(topCx - totalW / 2), 4, W - totalW - 4) + Math.round(signW / 2);
-        const baseWy = row === 0 ? (fy - 35) : (fy - 32);
+        const baseWy = fy - 35;
         warnings.forEach((w, wi) => {
           const bob = Math.round(Math.sin(t * 6.5 + wi * 1.4) * 2);
           const wx = startX + wi * (signW + gap);
@@ -3480,6 +3488,209 @@ function drawFieldPlantPx(ctx, cropId, x, y, growth, sway, mood = 'ok') {
   }
 }
 
+// Draws a harmless field visitor ('bee' | 'leaves' | 'hedgehog') and, when misfiring (v.falseAlarm / v.misfire),
+// renders the exact same urgent pulsing alert rings, attention halo, 4-corner targeting brackets, and floating
+// bird-alert icon badge ('!' / '?' + bird/siren pixel badge) as an attacking/unrecognized bird, plus the clickable FALSE ALARM! pill!
+export function drawFieldVisitorPx(ctx, vx0, vyDraw, v, t = 0) {
+  const isMisfire = Boolean(v?.falseAlarm || v?.misfire);
+
+  if (isMisfire && ctx.beginPath && ctx.arc) {
+    // Urgent attention halo & dual pulsing bird-style alert rings
+    if (ctx.save) ctx.save();
+    ctx.fillStyle = 'rgba(255, 190, 11, 0.20)';
+    ctx.beginPath();
+    ctx.arc(vx0, vyDraw - 1, 16 + Math.sin(t * 14) * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    for (let ring = 0; ring < 2; ring++) {
+      const pulseR = 10 + ((t * 20 + ring * 6) % 13);
+      ctx.strokeStyle = ring === 0 ? 'rgba(255, 190, 11, 0.94)' : 'rgba(230, 50, 41, 0.90)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.arc(vx0, vyDraw - 1, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (ctx.restore) ctx.restore();
+  }
+
+  // Harmless visitor sprite
+  if (v?.visitor === 'bee') {
+    px(ctx, vx0 - 3, vyDraw - 5, 3, 3, '#ffffff');
+    px(ctx, vx0 + 1, vyDraw - 6, 3, 4, '#e0f7ff');
+    px(ctx, vx0 - 5, vyDraw - 2, 10, 6, OL);
+    px(ctx, vx0 - 4, vyDraw - 1, 8, 4, '#ffd43b');
+    px(ctx, vx0 - 2, vyDraw - 1, 2, 4, OL);
+    px(ctx, vx0 + 1, vyDraw - 1, 2, 4, OL);
+  } else if (v?.visitor === 'leaves') {
+    px(ctx, vx0 - 6, vyDraw - 3, 7, 5, OL);
+    px(ctx, vx0 - 5, vyDraw - 2, 5, 3, '#e37830');
+    px(ctx, vx0 + 1, vyDraw, 6, 5, OL);
+    px(ctx, vx0 + 2, vyDraw + 1, 4, 3, '#c95328');
+  } else {
+    // Friendly farm hedgehog trotting across the earth
+    shadowEllipse(ctx, vx0, vyDraw + 4, 6, 2, 0.22);
+    px(ctx, vx0 - 6, vyDraw - 3, 11, 6, OL);
+    px(ctx, vx0 - 5, vyDraw - 4, 9, 5, '#5c3c24');
+    px(ctx, vx0 - 4, vyDraw, 9, 3, '#cfa57e');
+    px(ctx, vx0 + 5, vyDraw, 2, 2, '#1a1f24');
+  }
+
+  if (!isMisfire) return null;
+
+  // Exact same pulsing 4-corner bird-alert targeting brackets around the visitor!
+  const pulse = Math.round(Math.sin(t * 10 + (v.id || 0)) * 1.6);
+  const rx0 = Math.round(vx0 - 15 - pulse), ry0 = Math.round(vyDraw - 13 - pulse);
+  const rw0 = 30 + pulse * 2, rh0 = 23 + pulse * 2;
+  const flashCyan = Math.sin(t * 16 + (v.id || 0)) > 0.25;
+  const bCol = flashCyan ? '#00e5ff' : '#ffbe0b';
+  px(ctx, rx0, ry0, 5, 2, bCol); px(ctx, rx0, ry0, 2, 5, bCol);
+  px(ctx, rx0 + rw0 - 5, ry0, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0, 2, 5, bCol);
+  px(ctx, rx0, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0, ry0 + rh0 - 5, 2, 5, bCol);
+  px(ctx, rx0 + rw0 - 5, ry0 + rh0 - 2, 5, 2, bCol); px(ctx, rx0 + rw0 - 2, ry0 + rh0 - 5, 2, 5, bCol);
+
+  // Floating bird-alert icon badge cluster ('!' + bird/siren pixel badge + '?') right above targeting brackets!
+  const byBadge = ry0 - 12;
+  // Red '!' bird-alert badge (left)
+  px(ctx, vx0 - 17, byBadge, 10, 10, OL);
+  px(ctx, vx0 - 16, byBadge + 1, 8, 8, '#e63229');
+  px(ctx, vx0 - 13, byBadge + 2, 2, 4, '#ffffff');
+  px(ctx, vx0 - 13, byBadge + 7, 2, 1, '#ffffff');
+  // Center mini bird + flashing siren badge
+  const sirenOn = Math.sin(t * 18) > 0;
+  px(ctx, vx0 - 6, byBadge - 1, 12, 11, OL);
+  px(ctx, vx0 - 5, byBadge, 10, 9, sirenOn ? '#ffbe0b' : '#fff3c4');
+  px(ctx, vx0 - 4, byBadge + 4, 6, 3, '#222c36'); // mini bird body
+  px(ctx, vx0 + 1, byBadge + 2, 3, 3, '#222c36'); // mini bird head
+  px(ctx, vx0 + 3, byBadge + 3, 2, 1, '#eb5e28'); // mini beak
+  px(ctx, vx0 - 2, byBadge + 1, 3, 2, sirenOn ? '#e63229' : '#0077b6'); // flashing siren strobe
+  // Cyan '?' AI-camera badge (right)
+  px(ctx, vx0 + 7, byBadge, 11, 10, OL);
+  px(ctx, vx0 + 8, byBadge + 1, 9, 8, '#0077b6');
+  px(ctx, vx0 + 10, byBadge + 2, 5, 1, '#ffffff');
+  px(ctx, vx0 + 13, byBadge + 3, 2, 2, '#ffffff');
+  px(ctx, vx0 + 11, byBadge + 5, 2, 1, '#ffffff');
+  px(ctx, vx0 + 11, byBadge + 7, 2, 1, '#ffe066');
+
+  // Clickable "FALSO ALLARME! / FALSE ALARM!" pill banner right above the bird-alert badge
+  const faTxt = tr('FALSO ALLARME!', 'FALSE ALARM!');
+  ctx.font = '800 8.5px "Chakra Petch", system-ui, sans-serif';
+  const tw = Math.ceil((ctx.measureText ? ctx.measureText(faTxt).width : faTxt.length * 5.5)) + 10;
+  const bxF = Math.round(vx0 - tw / 2);
+  const byF = Math.max(4, Math.round(byBadge - 14));
+  px(ctx, bxF - 1, byF - 1, tw + 2, 13, OL);
+  px(ctx, bxF, byF, tw, 11, sirenOn ? '#e63229' : '#eb5e28');
+  px(ctx, bxF, byF, tw, 2, 'rgba(255,255,255,0.32)');
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.fillText(faTxt, vx0, byF + 8.5);
+
+  const hitW = Math.max(tw + 14, 48);
+  const hitTop = Math.min(byF - 4, byBadge - 4);
+  const hitBot = Math.max(vyDraw + 14, ry0 + rh0 + 4);
+  return { x: Math.round(vx0 - hitW / 2), y: hitTop, w: hitW, h: hitBot - hitTop };
+}
+
+function drawFollowerDogPx(ctx, x, y, dir, moving, gadgetId, t) {
+  const dogDist = gadgetId === 'plasma_hound' ? 11 : 10;
+  const dx = x - dir * dogDist;
+  const trotBob = moving ? Math.abs(Math.round(Math.sin(t * 22 + 0.7) * 1.6)) : 0;
+  const legA = moving ? Math.round(Math.sin(t * 22) * 2) : 0;
+  const legB = -legA;
+  const wag = Math.round(Math.sin(t * (moving ? 24 : 12)) * 1.5);
+  const dy = y - trotBob;
+
+  shadowEllipse(ctx, dx, y + 5, 5.5, 1.8, 0.25);
+
+  if (gadgetId === 'farm_dog') {
+    // Loyal Shepherd Farm Dog: brown (#9c6644) & cream-white (#fff3e0) puppy with dark floppy ears & wagging tail!
+    // Wagging tail behind
+    px(ctx, dx - dir * 5 - 1, dy - 5 + wag, 3, 2, OL);
+    px(ctx, dx - dir * 5, dy - 5 + wag, 2, 2, '#9c6644');
+    px(ctx, dx - dir * 6, dy - 6 + wag, 2, 1, '#fff3e0');
+    // Animated 4-leg trotting cycle
+    px(ctx, dx - 3 + legA, dy + 2, 2, 3, OL);
+    px(ctx, dx - 1 + legB, dy + 2, 2, 3, '#7f4f24');
+    px(ctx, dx + 1 + legA, dy + 2, 2, 3, OL);
+    px(ctx, dx + 3 + legB, dy + 2, 2, 3, '#7f4f24');
+    px(ctx, dx - 3 + legA, dy + 4, 2, 1, '#fff3e0');
+    px(ctx, dx + 3 + legB, dy + 4, 2, 1, '#fff3e0');
+    // Plump outlined shepherd body
+    px(ctx, dx - 4, dy - 3, 9, 6, OL);
+    px(ctx, dx - 3, dy - 2, 7, 4, '#9c6644');
+    px(ctx, dx - 2, dy - 2, 4, 1, '#b87d56');
+    // Cream-white chest & belly patch
+    px(ctx, dir > 0 ? dx + 1 : dx - 3, dy - 1, 3, 3, '#fff3e0');
+    // Puppy head facing `dir` + cream muzzle + dark floppy shepherd ears
+    const hx = dx + dir * 3;
+    px(ctx, hx - 3, dy - 7, 6, 5, OL);
+    px(ctx, hx - 2, dy - 6, 4, 3, '#9c6644');
+    px(ctx, dir > 0 ? hx + 1 : hx - 3, dy - 5, 3, 2, '#fff3e0'); // cream snout
+    px(ctx, dir > 0 ? hx + 3 : hx - 3, dy - 5, 1, 1, '#1b2631'); // wet nose
+    px(ctx, dir > 0 ? hx : hx - 1, dy - 6, 1, 1, INK); // bright eye
+    // Dark floppy ear
+    const earFlop = moving ? Math.round(Math.sin(t * 22) * 0.7) : 0;
+    px(ctx, hx - dir * 2 - 1, dy - 6 + earFlop, 2, 4, '#4a2c18');
+  } else if (gadgetId === 'robo_dog') {
+    // AI Robot Dog (Cyber-Hound): metallic silver (#cbd5e1 / #475569), articulated legs, glowing cyan (#00f5d4) visor & radar antenna!
+    // 4 articulated metallic legs
+    px(ctx, dx - 3 + legA, dy + 1, 2, 4, '#475569');
+    px(ctx, dx - 1 + legB, dy + 2, 2, 3, '#cbd5e1');
+    px(ctx, dx + 1 + legA, dy + 1, 2, 4, '#475569');
+    px(ctx, dx + 3 + legB, dy + 2, 2, 3, '#cbd5e1');
+    // Tiny rear radar whip antenna + pulsing cyan tip
+    px(ctx, dx - dir * 3, dy - 7, 1, 4, '#475569');
+    px(ctx, dx - dir * 3, dy - 8, 2, 2, '#00f5d4');
+    // Metallic silver-slate quadruped chassis
+    px(ctx, dx - 4, dy - 3, 9, 5, OL);
+    px(ctx, dx - 3, dy - 2, 7, 3, '#cbd5e1');
+    px(ctx, dx - 3, dy, 7, 1, '#475569');
+    px(ctx, dx - 1, dy - 1, 3, 1, '#00f5d4'); // cyan telemetry core stripe
+    // Sleek cyber sensor head + glowing cyan optical visor
+    const hx = dx + dir * 4;
+    px(ctx, hx - 3, dy - 6, 6, 4, OL);
+    px(ctx, hx - 2, dy - 5, 4, 2, '#cbd5e1');
+    px(ctx, dir > 0 ? hx : hx - 2, dy - 5, 3, 2, '#00f5d4');
+    px(ctx, dir > 0 ? hx + 1 : hx - 1, dy - 5, 1, 1, '#ffffff');
+  } else if (gadgetId === 'plasma_hound') {
+    // Golden Plasma Mecha-Hound: obsidian (#1e1b2e) & gold (#f59e0b) cyber-wolf with cyan/magenta core & photonic trail sparks!
+    if (moving) {
+      for (let s = 0; s < 3; s++) {
+        const sp = Math.round(((t * 18 + s * 1.7) % 6));
+        const sc = s === 0 ? '#00f5d4' : s === 1 ? '#f59e0b' : '#ec4899';
+        px(ctx, dx - dir * (5 + sp), dy - 1 - (s % 2) * 2, 2, 2, sc);
+      }
+    }
+    // Plasma tail blade
+    px(ctx, dx - dir * 5 - 1, dy - 5 + wag, 3, 2, '#f59e0b');
+    px(ctx, dx - dir * 6, dy - 6 + wag, 2, 2, '#00f5d4');
+    // 4 obsidian-gold articulated wolf legs
+    px(ctx, dx - 3 + legA, dy + 1, 2, 4, '#1e1b2e');
+    px(ctx, dx - 3 + legA, dy + 4, 2, 1, '#f59e0b');
+    px(ctx, dx - 1 + legB, dy + 2, 2, 3, '#f59e0b');
+    px(ctx, dx + 1 + legA, dy + 1, 2, 4, '#1e1b2e');
+    px(ctx, dx + 3 + legB, dy + 2, 2, 3, '#f59e0b');
+    // Obsidian & gold armored chassis + cyan/magenta plasma core
+    px(ctx, dx - 5, dy - 4, 10, 6, '#1e1b2e');
+    px(ctx, dx - 4, dy - 3, 8, 2, '#f59e0b');
+    px(ctx, dx - 1, dy - 2, 2, 2, '#00f5d4');
+    px(ctx, dx + 1, dy - 2, 1, 2, '#ec4899');
+    // Cyber-wolf head with golden pointed ears & cyan visor
+    const hx = dx + dir * 4;
+    px(ctx, hx - 3, dy - 7, 6, 5, '#1e1b2e');
+    px(ctx, hx - 2, dy - 9, 2, 2, '#f59e0b');
+    px(ctx, hx + 1, dy - 9, 2, 2, '#fde047');
+    px(ctx, hx - 2, dy - 6, 4, 2, '#f59e0b');
+    px(ctx, dir > 0 ? hx : hx - 2, dy - 5, 3, 2, '#00f5d4');
+  }
+}
+
+function drawQuantumSpherePx(ctx, sx, sy) {
+  px(ctx, sx - 2, sy - 2, 5, 5, '#1e1b2e');
+  px(ctx, sx - 2, sy - 1, 5, 3, '#f59e0b');
+  px(ctx, sx - 1, sy - 2, 3, 5, '#f59e0b');
+  px(ctx, sx - 1, sy - 1, 3, 3, '#00f5d4');
+  px(ctx, sx, sy, 1, 1, '#ffffff');
+}
+
 // Animated Pixel Farmer sprinting around the field — reflects player's customized hair, clothes, hat & futuristic gadgets!
 // Supports perspective scaling (farmer.perspScale), stacked carried harvest crates (farmer.carriedCrates),
 // and pulsating red OCCUPATO! / BUSY! banner (farmer.busyFlash & farmer.busyPulse).
@@ -3500,9 +3711,29 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
   const runBob = farmer.moving ? Math.abs(Math.round(Math.sin(t * 20) * 2)) : 0;
   const stride = farmer.moving ? Math.round(Math.sin(t * 20) * 3) : 0;
   const by = y - runBob;
-  const app = resolveFarmerAppearance(profile);
+  const effProf = (profile && typeof profile === 'object' && profile.quizDone === undefined)
+    ? { ...profile, quizDone: true }
+    : profile;
+  const app = resolveFarmerAppearance(effProf);
   const shirtCol = app.outfit.shirt;
   const overCol = app.outfit.overalls;
+
+  // Follower Dogs ('farm_dog', 'robo_dog', 'plasma_hound') trotting right behind/beside the farmer!
+  if (app.gadgetId === 'farm_dog' || app.gadgetId === 'robo_dog' || app.gadgetId === 'plasma_hound') {
+    drawFollowerDogPx(ctx, x, y, dir, !!farmer.moving, app.gadgetId, t);
+  }
+
+  // Rear Orbital Quantum Sphere ('singularity_pack') when behind farmer (sin < 0)
+  if (app.gadgetId === 'singularity_pack') {
+    for (const ph of [0, Math.PI]) {
+      const sOrb = Math.sin(t * 4 + ph);
+      if (sOrb < 0) {
+        const ox = Math.round(Math.cos(t * 4 + ph) * 10);
+        const oy = Math.round(sOrb * 3.5);
+        drawQuantumSpherePx(ctx, x + ox, by - 9 + oy);
+      }
+    }
+  }
 
   shadowEllipse(ctx, x, y + 5, 7, 2.5, 0.3);
 
@@ -3564,8 +3795,8 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, x + (dir > 0 ? 1 : -2), by - 12, 1, 2, INK);
   }
 
-  // Customized Hat (8 styles — tapered natural hair crown when 'none' / 'holo_crown'!)
-  if (app.hatId === 'none' || app.hatId === 'holo_crown') {
+  // Customized Hat (12 styles incl. 'cyber_helm', 'plasma_crown', 'singularity_halo', 'cosmic_sovereign'!)
+  if (app.hatId === 'none' || app.hatId === 'holo_crown' || app.hatId === 'plasma_crown' || app.hatId === 'singularity_halo') {
     px(ctx, x - 3, by - 16, 6, 1, OL);
     px(ctx, x - 4, by - 15, 8, 2, OL);
     px(ctx, x - 3, by - 15, 6, 2, hp.main);
@@ -3573,7 +3804,35 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     if (app.hatId === 'holo_crown') {
       px(ctx, x - 5, by - 19, 10, 2, '#00e5ff');
       px(ctx, x - 3, by - 19, 6, 1, '#ffd43b');
+    } else if (app.hatId === 'plasma_crown') {
+      const fl = Math.round(Math.sin(t * 6) * 0.7);
+      for (const [ox, hgt] of [[-4, 3], [-1, 4], [3, 3]]) {
+        px(ctx, x + ox, by - 17 - hgt + fl, 2, hgt, '#f59e0b');
+        px(ctx, x + ox, by - 18 - hgt + fl, 2, 2, '#00f5d4');
+      }
+    } else if (app.hatId === 'singularity_halo') {
+      px(ctx, x - 6, by - 19, 12, 2, '#f59e0b');
+      px(ctx, x - 5, by - 21, 10, 2, '#00f5d4');
+      px(ctx, x - 3, by - 20, 6, 1, '#fde047');
+      px(ctx, x - 1, by - 22, 2, 2, '#ffffff');
     }
+  } else if (app.hatId === 'cyber_helm') {
+    // White titanium helmet + glowing emerald holographic visor crest
+    px(ctx, x - 5, by - 19, 10, 6, OL);
+    px(ctx, x - 4, by - 18, 8, 4, '#f8fafc');
+    px(ctx, x - 4, by - 15, 8, 1, '#cbd5e1');
+    px(ctx, dir > 0 ? x - 2 : x - 4, by - 16, 6, 2, '#10b981');
+    px(ctx, dir > 0 ? x : x - 2, by - 16, 2, 1, '#a7f3d0');
+  } else if (app.hatId === 'cosmic_sovereign') {
+    // Winged gold-cyan sovereign crest
+    px(ctx, x - 5, by - 19, 10, 5, '#1e1b2e');
+    px(ctx, x - 4, by - 18, 8, 3, '#f59e0b');
+    px(ctx, x - 2, by - 18, 4, 2, '#fde047');
+    px(ctx, x - 8, by - 20, 3, 3, '#00f5d4');
+    px(ctx, x - 7, by - 21, 2, 2, '#ffd43b');
+    px(ctx, x + 5, by - 20, 3, 3, '#00f5d4');
+    px(ctx, x + 5, by - 21, 2, 2, '#ffd43b');
+    px(ctx, x - 1, by - 21, 2, 3, '#00f5d4');
   } else if (app.hatId === 'ethics_emerald') {
     px(ctx, x - 7, by - 16, 14, 3, OL);
     px(ctx, x - 6, by - 15, 12, 2, '#1f8a5b');
@@ -3606,7 +3865,7 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, x - 3, by - 18, 6, 3, '#f5d47e');
   }
 
-  // Head/Companion Gadgets ('sprout_link', 'holo_wrist', 'bee_drone')
+  // Head/Companion Gadgets ('sprout_link', 'holo_wrist', 'bee_drone', front 'singularity_pack' sphere)
   if (app.gadgetId === 'sprout_link') {
     px(ctx, x, by - 22, 1, 3, '#2d6a4f');
     px(ctx, x - 2, by - 23, 2, 2, '#52b788');
@@ -3623,6 +3882,15 @@ export function drawFieldFarmerPx(ctx, fx, fy, farmer, t, profile = null) {
     px(ctx, bxB - 1, byB + 1, 3, 1, '#ffd43b');
     px(ctx, bxB - 1, byB - 1, 2, 1, '#caf0f8');
     px(ctx, bxB + 1, byB - 1, 2, 1, '#caf0f8');
+  } else if (app.gadgetId === 'singularity_pack') {
+    for (const ph of [0, Math.PI]) {
+      const sOrb = Math.sin(t * 4 + ph);
+      if (sOrb >= 0) {
+        const ox = Math.round(Math.cos(t * 4 + ph) * 10);
+        const oy = Math.round(sOrb * 3.5);
+        drawQuantumSpherePx(ctx, x + ox, by - 9 + oy);
+      }
+    }
   }
 
   // Stacked teetering tower of wooden harvest crates carried to the distant farmhouse!
@@ -3762,6 +4030,12 @@ export function drawTinyFarmerPreviewCanvas(canvas, profile, t = 0) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, W, H);
 
+  const effProf = (profile && typeof profile === 'object' && profile.quizDone === undefined)
+    ? { ...profile, quizDone: true }
+    : profile;
+  const app = resolveFarmerAppearance(effProf);
+  const hasDog = app.gadgetId === 'farm_dog' || app.gadgetId === 'robo_dog' || app.gadgetId === 'plasma_hound';
+
   ctx.save();
   ctx.scale(2, 2);
   // Sunny valley meadow tile background (32x32 logical px)
@@ -3769,7 +4043,7 @@ export function drawTinyFarmerPreviewCanvas(canvas, profile, t = 0) {
   px(ctx, 2, 2, 28, 12, '#95c6de');
   px(ctx, 2, 14, 28, 16, '#74a85f');
   px(ctx, 2, 22, 28, 8, '#76553a'); // furrow strip
-  drawFieldFarmerPx(ctx, 16, 24, { dir: 1, moving: true, task: 'run' }, t, profile);
+  drawFieldFarmerPx(ctx, hasDog ? 20 : 16, 24, { dir: 1, moving: true, task: 'run' }, t, profile);
   ctx.restore();
 }
 

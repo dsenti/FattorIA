@@ -882,6 +882,58 @@ export const FARMER_OUTFITS = [
     overalls: '#0ca678',
     badge: '#5ce6f5',
   },
+  {
+    id: 'exo_rig',
+    cost: 620,
+    shirt: '#2b3a4a',
+    shirtHi: '#425870',
+    overalls: '#5c7cfa',
+    strap: '#74c0fc',
+    badge: '#63e6be',
+    name: 'Esoscheletro da Campo',
+    nameEn: 'Field Exoskeleton Rig',
+    desc: 'Servomotori potenziati con nucleo energetico azzurro.',
+    descEn: 'Powered titanium servo-frame with a glowing cyan core.',
+  },
+  {
+    id: 'star_armor',
+    cost: 2100,
+    shirt: '#3b1f5e',
+    shirtHi: '#5a328a',
+    overalls: '#eab308',
+    strap: '#fef08a',
+    badge: '#38bdf8',
+    name: 'Armatura Dorata NeurIPS',
+    nameEn: 'Golden NeurIPS Star-Armor',
+    desc: 'Corazza cerimoniale oro e ametista ad altissimo prestigio.',
+    descEn: 'High-prestige gold and amethyst ceremonial star-armor.',
+  },
+  {
+    id: 'quantum_mantle',
+    cost: 125000,
+    shirt: '#0b2545',
+    shirtHi: '#134074',
+    overalls: '#00b4d8',
+    strap: '#90e0ef',
+    badge: '#ffd166',
+    name: 'Mantello Quantistico Olografico',
+    nameEn: 'Quantum Holo-Mantle',
+    desc: 'Tessuto fotonico cangiante intessuto di pura luce.',
+    descEn: 'Shimmering photonic weave spun from pure light.',
+  },
+  {
+    id: 'omega_suit',
+    cost: 750000,
+    shirt: '#1a1423',
+    shirtHi: '#322645',
+    overalls: '#f59e0b',
+    strap: '#38bdf8',
+    badge: '#a855f7',
+    name: 'Tuta Omega Singolarità',
+    nameEn: 'Omega Singularity Suit',
+    desc: 'L\'armatura definitiva: quasi impossibile da permettersi!',
+    descEn: 'The ultimate prestige suit — nearly impossible to afford!',
+  },
 ];
 
 export const FARMER_HATS = [
@@ -952,6 +1004,38 @@ export const FARMER_HATS = [
     desc: 'Anello fotonico fluttuante ad altissima tecnologia.',
     descEn: 'Floating golden-cyan photonic neural ring.',
   },
+  {
+    id: 'cyber_helm',
+    cost: 680,
+    name: 'Casco Cyber-Agronomo',
+    nameEn: 'Cyber-Agronomist Helm',
+    desc: 'Casco in titanio bianco con visiera olografica verde smeraldo.',
+    descEn: 'White titanium helm with an emerald holographic visor crest.',
+  },
+  {
+    id: 'plasma_crown',
+    cost: 2400,
+    name: 'Corona al Plasma Quantistico',
+    nameEn: 'Quantum Plasma Crown',
+    desc: 'Cristalli fotonici fluttuanti ad energia solare pura.',
+    descEn: 'Floating photonic crystals powered by pure solar plasma.',
+  },
+  {
+    id: 'singularity_halo',
+    cost: 140000,
+    name: 'Diadema della Singolarità IA',
+    nameEn: 'AI Singularity Halo',
+    desc: 'Triplo anello neurale dorato riservato ai maestri dell\'automazione.',
+    descEn: 'Triple golden neural ring reserved for masters of farm automation.',
+  },
+  {
+    id: 'cosmic_sovereign',
+    cost: 650000,
+    name: 'Elmo Sovrano Galattico',
+    nameEn: 'Galactic Sovereign Helm',
+    desc: 'Reliquia cosmica leggendaria con ali fotoniche d\'oro e ciano.',
+    descEn: 'Legendary cosmic crest with golden-cyan photonic wings.',
+  },
 ];
 
 export const FARMER_GADGETS = [
@@ -1011,6 +1095,38 @@ export const FARMER_GADGETS = [
     nameEn: 'Solar Hover-Pack',
     desc: 'Ali solari argentate con scia fotonica mentre corri nei campi!',
     descEn: 'Silver-cyan solar wingpack leaving photonic sparks as you sprint!',
+  },
+  {
+    id: 'farm_dog',
+    cost: 160,
+    name: 'Cagnolino Pastore Fedele',
+    nameEn: 'Loyal Shepherd Farm Dog',
+    desc: 'Un simpatico cucciolo da pastore che ti segue trotterellando per tutta la fattoria!',
+    descEn: 'A cute shepherd pup that trots faithfully beside you all across the farm!',
+  },
+  {
+    id: 'robo_dog',
+    cost: 460,
+    name: 'Cane Robot IA (Cyber-Hound)',
+    nameEn: 'AI Robot Dog (Cyber-Hound)',
+    desc: 'Quadrupede robotico con sensori ottici ciano che pattuglia i campi al tuo fianco!',
+    descEn: 'Quadruped AI robot dog with cyan optical sensors patrolling right beside you!',
+  },
+  {
+    id: 'plasma_hound',
+    cost: 2200,
+    name: 'Segugio Mecha al Plasma Dorato',
+    nameEn: 'Golden Plasma Mecha-Hound',
+    desc: 'Segugio cibernetico d\'élite in oro e ossidiana con scia fotonica!',
+    descEn: 'Elite gold-and-obsidian cybernetic hound with a photonic energy trail!',
+  },
+  {
+    id: 'singularity_pack',
+    cost: 180000,
+    name: 'Guardiani Quantici Orbitali',
+    nameEn: 'Orbital Quantum Drone Pack',
+    desc: 'Coppia di sfere IA dorate che orbitano attorno a te nei campi!',
+    descEn: 'Twin golden-cyan quantum AI spheres orbiting around you in the fields!',
   },
 ];
 
@@ -1198,11 +1314,14 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
   // Shoulders / Shirt & Overalls
   p(6, 20, 16, 6, OL);
   p(7, 21, 14, 5, out.shirt);
-  p(8, 21, 12, 1, out.shirtHi);
+  p(8, 21, 12, 1, out.shirtHi || out.shirt);
   p(9, 22, 10, 4, out.overalls);
-  p(9, 20, 2, 3, out.overalls);
-  p(17, 20, 2, 3, out.overalls);
-  if (out.badge) {
+  p(9, 20, 2, 3, out.strap || out.overalls);
+  p(17, 20, 2, 3, out.strap || out.overalls);
+  if (out.strap) {
+    p(10, 22, 8, 1, out.strap);
+    p(13, 23, 2, 2, out.badge || '#ffffff');
+  } else if (out.badge) {
     p(15, 23, 2, 2, out.badge);
   } else {
     p(9, 22, 1, 1, '#f5ca63');
@@ -1264,8 +1383,13 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(11, 13, 3, 1, '#c4fff0');
   }
 
-  // Hat (or tapered natural hair crown when 'none' / 'holo_crown' — never boxy/wide at top!)
-  if (app.hatId === 'none' || app.hatId === 'holo_crown') {
+  // Hat (or tapered natural hair crown when floating crown/halo or 'none' — never boxy/wide at top!)
+  if (
+    app.hatId === 'none'
+    || app.hatId === 'holo_crown'
+    || app.hatId === 'plasma_crown'
+    || app.hatId === 'singularity_halo'
+  ) {
     p(10, 7, 8, 1, OL);
     p(9, 8, 10, 3, OL);
     p(10, 8, 8, 3, hp.main);
@@ -1281,6 +1405,36 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
       p(7, 4 + bob, 14, 2, '#00e5ff');
       p(9, 3 + bob, 10, 2, '#ffd43b');
       p(13, 2 + bob, 2, 2, '#ffffff');
+    } else if (app.hatId === 'plasma_crown') {
+      const bob = Math.sin(t * 5.5) > 0 ? 0 : 1;
+      p(8, 6 + bob, 12, 1, '#eab308');
+      p(10, 6 + bob, 8, 1, '#fef08a');
+      p(7, 4 + bob, 2, 2, '#06b6d4');
+      p(7, 4 + bob, 1, 1, '#a5f3fc');
+      p(19, 4 + bob, 2, 2, '#06b6d4');
+      p(20, 4 + bob, 1, 1, '#a5f3fc');
+      p(10, 3 + bob, 2, 3, '#d946ef');
+      p(10, 3 + bob, 1, 1, '#fae8ff');
+      p(16, 3 + bob, 2, 3, '#d946ef');
+      p(17, 3 + bob, 1, 1, '#fae8ff');
+      p(13, 2 + bob, 2, 4, '#f59e0b');
+      p(13, 2 + bob, 2, 2, '#22d3ee');
+      p(13, 2 + bob, 1, 1, '#ffffff');
+    } else if (app.hatId === 'singularity_halo') {
+      const bob = Math.sin(t * 5) > 0 ? 0 : 1;
+      const pulse = Math.sin(t * 8) > 0;
+      p(6, 5 + bob, 16, 1, '#d97706');
+      p(5, 4 + bob, 2, 2, '#fbbf24');
+      p(21, 4 + bob, 2, 2, '#fbbf24');
+      p(7, 3 + bob, 14, 1, '#fbbf24');
+      p(7, 4 + bob, 14, 1, '#22d3ee');
+      p(9, 5 + bob, 10, 1, pulse ? '#67e8f9' : '#22d3ee');
+      p(9, 2 + bob, 10, 1, '#fde68a');
+      p(12, 2 + bob, 4, 3, '#f59e0b');
+      p(13, 2 + bob, 2, 3, pulse ? '#ffffff' : '#67e8f9');
+      p(13, 3 + bob, 2, 1, '#ffffff');
+      p(4, 4 + bob, 1, 1, '#fef08a');
+      p(23, 4 + bob, 1, 1, '#fef08a');
     }
   } else if (app.hatId === 'straw') {
     p(4, 9, 20, 3, OL);
@@ -1319,9 +1473,52 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(8, 6, 12, 4, '#264673');
     p(9, 7, 4, 2, '#4cc9f0');
     p(15, 7, 4, 2, '#4cc9f0');
+  } else if (app.hatId === 'cyber_helm') {
+    p(10, 4, 8, 2, OL);
+    p(8, 5, 12, 6, OL);
+    p(7, 8, 14, 3, OL);
+    p(10, 5, 8, 1, '#f1f5f9');
+    p(12, 4, 4, 1, '#34d399');
+    p(9, 6, 10, 4, '#f1f5f9');
+    p(9, 6, 2, 2, '#cbd5e1');
+    p(17, 6, 2, 2, '#94a3b8');
+    p(11, 6, 4, 1, '#ffffff');
+    p(8, 9, 1, 2, '#94a3b8');
+    p(19, 9, 1, 2, '#94a3b8');
+    p(9, 8, 10, 2, '#10b981');
+    p(10, 8, 6, 1, '#6ee7b7');
+    p(11, 8, 2, 1, '#ecfdf5');
+  } else if (app.hatId === 'cosmic_sovereign') {
+    p(4, 3, 2, 4, OL);
+    p(5, 4, 3, 5, OL);
+    p(6, 6, 3, 4, OL);
+    p(22, 3, 2, 4, OL);
+    p(20, 4, 3, 5, OL);
+    p(19, 6, 3, 4, OL);
+    p(4, 4, 2, 2, '#22d3ee');
+    p(5, 3, 1, 2, '#fef08a');
+    p(5, 5, 2, 3, '#fbbf24');
+    p(6, 7, 2, 2, '#d97706');
+    p(6, 6, 1, 2, '#67e8f9');
+    p(22, 4, 2, 2, '#22d3ee');
+    p(22, 3, 1, 2, '#fef08a');
+    p(21, 5, 2, 3, '#fbbf24');
+    p(20, 7, 2, 2, '#d97706');
+    p(21, 6, 1, 2, '#67e8f9');
+    p(8, 5, 12, 6, OL);
+    p(11, 3, 6, 3, OL);
+    p(12, 2, 4, 2, OL);
+    p(9, 6, 10, 4, '#b45309');
+    p(10, 6, 8, 3, '#f59e0b');
+    p(9, 9, 10, 1, '#fef08a');
+    p(12, 3, 4, 3, '#fbbf24');
+    p(13, 2, 2, 2, '#fef08a');
+    p(12, 7, 4, 1, '#06b6d4');
+    p(13, 6, 2, 3, '#22d3ee');
+    p(13, 7, 2, 1, '#ffffff');
   }
 
-  // Upper/Side Futuristic Gadgets (Bio-Sprout Antenna, Holo-Cube, Companion Robo-Bee)
+  // Upper/Side Futuristic Gadgets & Follower Companions (Dogs, Robo-Dogs & Orbital Spheres)
   if (app.gadgetId === 'sprout_link') {
     p(13, 1, 2, 4, '#2d6a4f');
     p(10, 1, 3, 2, '#52b788');
@@ -1336,6 +1533,75 @@ export function drawFarmerAvatarCanvas(canvas, profile, { forceRevealed = false,
     p(23, 14 + by, 1, 2, OL);
     p(21, 12 + by, 2, 2, '#caf0f8');
     p(24, 12 + by, 2, 2, '#caf0f8');
+  } else if (app.gadgetId === 'farm_dog') {
+    const dy = Math.sin(t * 6) > 0.15 ? -1 : 0;
+    p(19, 18 + dy, 6, 2, OL);
+    p(18, 19 + dy, 8, 7 - dy, OL);
+    p(19, 19 + dy, 6, 6 - dy, '#9c6644');
+    p(18, 19 + dy, 2, 4, '#4a2810');
+    p(24, 19 + dy, 2, 4, '#4a2810');
+    p(21, 19 + dy, 2, 3, '#fff3e0');
+    p(20, 22 + dy, 4, 3 - dy, '#fff3e0');
+    p(20, 21 + dy, 1, 1, '#11161c');
+    p(23, 21 + dy, 1, 1, '#11161c');
+    p(21, 22 + dy, 2, 1, '#11161c');
+    p(21, 23 + dy, 2, 1, '#fb7185');
+    p(19, 24, 6, 1, '#e11d48');
+    p(21, 24, 2, 1, '#fbbf24');
+  } else if (app.gadgetId === 'robo_dog') {
+    const dy = Math.sin(t * 6) > 0.15 ? -1 : 0;
+    p(18, 18 + dy, 2, 2, OL);
+    p(19, 18 + dy, 1, 2, '#94a3b8');
+    p(24, 17 + dy, 1, 3, '#475569');
+    p(24, 17 + dy, 1, 1, '#00f5d4');
+    p(18, 19 + dy, 8, 7 - dy, OL);
+    p(19, 20 + dy, 6, 5 - dy, '#cbd5e1');
+    p(19, 20 + dy, 6, 1, '#f8fafc');
+    p(19, 23 + dy, 6, 2 - dy, '#64748b');
+    p(19, 21 + dy, 6, 2, '#0f172a');
+    p(20, 21 + dy, 4, 2, '#00f5d4');
+    p(20, 21 + dy, 2, 1, '#ffffff');
+    p(21, 23 + dy, 2, 1, '#1e293b');
+    p(19, 24, 6, 1, '#475569');
+    p(21, 24, 2, 1, '#00f5d4');
+  } else if (app.gadgetId === 'plasma_hound') {
+    const dy = Math.sin(t * 6) > 0.15 ? -1 : 0;
+    p(18, 17 + dy, 2, 3, OL);
+    p(24, 17 + dy, 2, 3, OL);
+    p(18, 18 + dy, 2, 2, '#f59e0b');
+    p(24, 18 + dy, 2, 2, '#f59e0b');
+    p(18, 17 + dy, 1, 1, '#fef08a');
+    p(25, 17 + dy, 1, 1, '#fef08a');
+    p(21, 18 + dy, 2, 2, '#fbbf24');
+    p(21, 17 + dy, 2, 1, '#e879f9');
+    p(18, 19 + dy, 8, 7 - dy, OL);
+    p(19, 20 + dy, 6, 5 - dy, '#1e1b2e');
+    p(19, 20 + dy, 2, 1, '#f59e0b');
+    p(23, 20 + dy, 2, 1, '#f59e0b');
+    p(19, 21 + dy, 6, 2, '#38bdf8');
+    p(21, 21 + dy, 2, 1, '#e879f9');
+    p(20, 21 + dy, 1, 1, '#ffffff');
+    p(23, 21 + dy, 1, 1, '#ffffff');
+    p(20, 23 + dy, 4, 1, '#f59e0b');
+    p(21, 23 + dy, 2, 1, '#1e1b2e');
+    p(19, 24, 6, 1, '#d97706');
+    p(20, 24, 4, 1, '#38bdf8');
+    p(19, 25, 6, 1, '#1e1b2e');
+  } else if (app.gadgetId === 'singularity_pack') {
+    const oyL = 13 + Math.round(Math.sin(t * 6) * 1.2);
+    const oyR = 13 + Math.round(-Math.sin(t * 6) * 1.2);
+    p(3, oyL, 4, 4, OL);
+    p(3, oyL + 1, 4, 2, '#f59e0b');
+    p(4, oyL, 2, 4, '#fbbf24');
+    p(4, oyL + 1, 2, 2, '#22d3ee');
+    p(4, oyL + 1, 1, 1, '#ffffff');
+    p(4, oyL + 5, 2, 1, '#67e8f9');
+    p(21, oyR, 4, 4, OL);
+    p(21, oyR + 1, 4, 2, '#f59e0b');
+    p(22, oyR, 2, 4, '#fbbf24');
+    p(22, oyR + 1, 2, 2, '#22d3ee');
+    p(22, oyR + 1, 1, 1, '#ffffff');
+    p(22, oyR + 5, 2, 1, '#67e8f9');
   }
 
   // Border outline
@@ -1762,6 +2028,8 @@ export function openProfileSheet({
             '</div>';
         } else {
           // LOOK & FUTURISTIC GADGETS WARDROBE TAB
+          const coinLocale = isEn() ? 'en-US' : 'it-IT';
+          const fmtCoins = (n) => Number(n || 0).toLocaleString(coinLocale);
           const coinBadge = svg40(ICON.coin, 14, 'coin-ic');
           const catDefs = [
             { id: 'hats', lbl: tr('Cappelli', 'Hats'), items: FARMER_HATS, owned: prof.ownedHats, cur: prof.hat, slot: 'hat' },
@@ -1786,7 +2054,7 @@ export function openProfileSheet({
             } else if (isOwned) {
               actionBtn = `<button type="button" class="btn olive" data-equip-slot="${activeCat.slot}" data-equip-id="${it.id}">${tr('Indossa', 'Equip')}</button>`;
             } else {
-              actionBtn = `<button type="button" class="btn primary" data-buy-slot="${activeCat.slot}" data-buy-id="${it.id}" ${canAfford ? '' : 'disabled'}>${it.cost} ${coinBadge}</button>`;
+              actionBtn = `<button type="button" class="btn primary" data-buy-slot="${activeCat.slot}" data-buy-id="${it.id}" ${canAfford ? '' : 'disabled'}>${fmtCoins(it.cost)} ${coinBadge}</button>`;
             }
 
             return `<div class="pf-item-card${isEquipped ? ' eq' : ''}">` +
@@ -1805,7 +2073,7 @@ export function openProfileSheet({
           mainHTML =
             '<div class="pf-wardrobe">' +
               '<div class="pf-wallet-bar">' +
-                `<span>${tr('Il tuo portafoglio:', 'Your wallet:')} <b>${st.coins}</b> ${coinBadge}</span>` +
+                `<span>${tr('Il tuo portafoglio:', 'Your wallet:')} <b>${fmtCoins(st.coins)}</b> ${coinBadge}</span>` +
                 `<span class="pf-wallet-hint">${tr('Spendere monete non riduce il punteggio in classifica!', 'Spending coins never lowers your leaderboard rank!')}</span>` +
               '</div>' +
               catTabs +
