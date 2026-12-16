@@ -10,7 +10,6 @@
 //   - Single physical Farmstead Farmer who runs via the central lane between fields, is occupied during manual tasks,
 //     and occasionally shares clickable upgrade tips in a speech bubble!
 // Zero raw emoji; 100% bilingual IT / EN.
-import { applyCoinAdjustment } from '../cloud.js';
 import { spriteImgHTML } from '../weighing/sprites.js';
 import { tr, isEn } from '../i18n.js';
 import {
@@ -32,6 +31,15 @@ import {
 
 const PLANT_SPOTS = 16; // 4 x 4 plant-by-plant grid per field
 const FARMER_SPEED = 0.40; // Brisk cross-field run speed (~1.3-1.8s via central dirt lane)
+
+// Progressive debt-dampened consulting penalty:
+// Full basePenalty when currentCoins >= 0 (allowing wallet money to go negative),
+// then substantially & smoothly lowered once currentCoins < 0 so players don't spiral deep into debt.
+export function computeConsultingPenalty(currentCoins, basePenalty = CONSULTING_PENALTY) {
+  const c = Number(currentCoins) || 0;
+  if (c >= 0) return Math.round(basePenalty);
+  return Math.max(15, Math.round((basePenalty * 0.4) / (1 + Math.abs(c) / 200)));
+}
 
 function spotCoords(spotIdx) {
   const r = Math.floor(spotIdx / 4);
@@ -340,6 +348,21 @@ export class FarmGame {
   get farm() { return this.app.getState().farm; }
   get coins() { return this.app.getState().coins; }
 
+  syncDebtBadge() {
+    if (typeof document === 'undefined') return;
+    const inDebt = (Number(this.app.getState()?.coins) || 0) < 0;
+    document.querySelectorAll('.coins').forEach((el) => el.classList.toggle('debt', inDebt));
+  }
+
+  syncWalletUI(animate = false) {
+    if (typeof this.app.syncCoins === 'function') {
+      this.app.syncCoins(animate);
+    } else if (typeof this.app.renderCoins === 'function') {
+      this.app.renderCoins(animate);
+    }
+    this.syncDebtBadge();
+  }
+
   helpHTML() { return farmHelpHTML(); }
 
   canvasSize() {
@@ -530,7 +553,12 @@ export class FarmGame {
       getProfile: () => this.app.getState()?.profile || null,
       initialState: resume,
       onProgress: (st) => { this.winterResumeState = st; },
-      onEarn: (c) => { if (c > 0) this.app.earn({ coins: c }); },
+      onEarn: (c) => {
+        if (c > 0) {
+          this.app.earn({ coins: c });
+          this.syncDebtBadge();
+        }
+      },
       onDone: ({ speedBonus }) => {
         this.stopSubModal = null;
         this.overlayKind = null;
@@ -630,8 +658,8 @@ export class FarmGame {
       const c = CROP_BY_ID[f.cropId] || CROP_BY_ID.wheat;
       seedBill += c.seedCost;
     }
-    if (seedBill > 0 && this.coins >= seedBill) {
-      this.spendCoins(seedBill);
+    if (seedBill > 0) {
+      this.spendCoins(seedBill, true);
     }
 
     this.phase = 'growing';
@@ -1419,13 +1447,15 @@ export class FarmGame {
 
             const faTool = up.birdDefense >= 4 ? 'sky_interceptor' : up.birdDefense >= 3 ? 'laser' : 'sound';
             rt.activeFx = { type: faTool, ttl: 1.25, maxTtl: 1.25, targetU: v.u, targetV: v.v, falseAlarm: true };
-            const lostCoins = Math.min(this.coins, FALSE_ALARM_PENALTY);
-            if (lostCoins > 0) this.spendCoins(lostCoins);
+            const effFalsePen = this.coins < 0
+              ? Math.max(8, Math.round(FALSE_ALARM_PENALTY * 0.35))
+              : FALSE_ALARM_PENALTY;
+            this.spendCoins(effFalsePen, true);
             rt.stress += 0.05;
             rt.lossByCause.birds += 0.05;
             rt.diag = tr(
-              `FALSO ALLARME! La torretta si è inceppata per 15s su un visitatore innocuo (-${FALSE_ALARM_PENALTY} monete): clicca "FALSO ALLARME!" per aggiungere −NON UCCELLO!`,
-              `FALSE ALARM! Turret jammed for 15s on a harmless visitor (-${FALSE_ALARM_PENALTY} coins) — click "FALSE ALARM!" to add a −NOT A BIRD negative example!`,
+              `FALSO ALLARME! La torretta si è inceppata per 15s su un visitatore innocuo (-${effFalsePen} monete): clicca "FALSO ALLARME!" per aggiungere −NON UCCELLO!`,
+              `FALSE ALARM! Turret jammed for 15s on a harmless visitor (-${effFalsePen} coins) — click "FALSE ALARM!" to add a −NOT A BIRD negative example!`,
             );
             this.renderDock();
           }
@@ -2308,7 +2338,7 @@ export class FarmGame {
         onSprayed: (killRate) => {
           const curRt = this.runtime?.[fieldIdx];
           if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
-          if (this.coins >= FUNGUS_SPRAY_COST) this.spendCoins(FUNGUS_SPRAY_COST);
+          this.spendCoins(FUNGUS_SPRAY_COST, true);
 
           const applyFungicideResult = () => {
             if (this.seasonEnded || curRt.ruined || curRt.harvested || !curRt.fungus) return;
@@ -2419,7 +2449,7 @@ export class FarmGame {
         onApplied: (ev) => {
           const curRt = this.runtime?.[fieldIdx];
           if (!curRt || this.seasonEnded || curRt.ruined || curRt.harvested) return;
-          if (this.coins >= ev.cost) this.spendCoins(ev.cost);
+          if (ev.cost > 0) this.spendCoins(ev.cost, true);
 
           const finishSoilWork = () => {
             if (this.seasonEnded || curRt.ruined || curRt.harvested) return;
@@ -2579,8 +2609,9 @@ export class FarmGame {
     let closedHandled = false;
     this.renderStatusBar();
 
+    const st0 = this.app.getState();
     const rewardCoins = CONSULTING_REWARD;
-    const penaltyCoins = CONSULTING_PENALTY;
+    const effPenalty = computeConsultingPenalty(st0?.coins, CONSULTING_PENALTY);
 
     const handleFinishOrDismiss = (answered) => {
       if (closedHandled) return;
@@ -2621,19 +2652,19 @@ export class FarmGame {
     this.stopSubModal = openConsultingModal(this.el.overlay, {
       email,
       rewardCoins,
-      penaltyCoins,
+      penaltyCoins: effPenalty,
       onAnswer: (ok) => {
         wasAnswered = true;
         if (ok) {
           this.farm.consultingRight += 1;
           this.app.earn({ coins: rewardCoins });
+          this.syncDebtBadge();
         } else {
           const st = this.app.getState();
-          const adj = applyCoinAdjustment(st.coins, st.totalEarned, -penaltyCoins);
-          st.coins = adj.coins;
-          st.totalEarned = adj.totalEarned;
+          st.coins = Math.round((st.coins || 0) - effPenalty);
+          st.totalEarned = Math.max(0, Math.round((st.totalEarned || 0) - effPenalty));
           this.app.save();
-          this.app.renderCoins(false);
+          this.syncWalletUI(false);
         }
       },
       onClose: () => {
@@ -2728,7 +2759,10 @@ export class FarmGame {
 
   applyHarvestResult(fieldIdx, rt, yInfo, payout) {
     rt.harvestingNow = false;
-    if (payout > 0) this.app.earn({ coins: payout });
+    if (payout > 0) {
+      this.app.earn({ coins: payout });
+      this.syncDebtBadge();
+    }
     const crates = yInfo.yieldPct >= 75 ? 3 : yInfo.yieldPct >= 40 ? 2 : 1;
     rt.fieldCrates = yInfo.yieldPct > 0 ? crates : 0;
     rt.harvested = true;
@@ -3067,12 +3101,15 @@ export class FarmGame {
   }
 
   // ------------------------------------------------------------------ Buying Fields, Crops & Smart Upgrade Shop
-  spendCoins(cost) {
+  spendCoins(cost, allowDebt = false) {
+    const amt = Math.round(Number(cost) || 0);
+    if (amt <= 0) return true;
     const st = this.app.getState();
-    if (st.coins < cost) return false;
-    st.coins -= cost;
+    const cur = Number(st.coins) || 0;
+    if (!allowDebt && cur < amt) return false;
+    st.coins = Math.round(cur - amt);
     this.app.save();
-    this.app.renderCoins(false);
+    this.syncWalletUI(false);
     return true;
   }
 
@@ -3491,6 +3528,7 @@ export class FarmGame {
 
   // ------------------------------------------------------------------ UI Rendering
   renderUI() {
+    this.syncDebtBadge();
     const f = this.farm.fields[this.selectedField] || this.farm.fields[0];
     const rt = this.runtime?.[this.selectedField];
     const shouldBlink = this.active && (this.hasAffordableRec(f, rt) || (this.seasonElapsed < 8 && fieldAutomationScore(f) === 0));

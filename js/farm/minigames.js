@@ -1973,9 +1973,27 @@ export function openConsultingModal(overlay, {
   onAnswer,
   onClose,
 }) {
-  let answered = null; // { ok }
+  let selectedAns = null;
+  let answered = null; // { ok, picked }
   let raf = 0;
   const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+
+  const initSender = isEn() ? email.senderEn : email.sender;
+  const initAsk = isEn() ? email.askEn : email.ask;
+  const initRewTxt = fmtCoins(rewardCoins);
+  const initPenTxt = fmtCoins(penaltyCoins);
+
+  overlay.innerHTML =
+    '<div class="fm-card">' +
+      '<div class="fm-card-head">' +
+        `<b>${tr('Email di consulenza', 'Consulting Email')} · ${initSender}</b>` +
+        `<span class="fm-fee-badge" id="cm-fee-badge">+${initRewTxt} / -${initPenTxt} ${spriteImgHTML('u_coin', 13, 13)}</span>` +
+      '</div>' +
+      '<canvas class="fm-neighbor-can" id="cm-can" width="304" height="112"></canvas>' +
+      `<div class="fm-email-quote">${initAsk}</div>` +
+      '<div class="fm-consult-body" id="cm-body"></div>' +
+    '</div>';
+  overlay.hidden = false;
 
   const render = () => {
     const sender = isEn() ? email.senderEn : email.sender;
@@ -1984,8 +2002,21 @@ export function openConsultingModal(overlay, {
     const rewTxt = fmtCoins(rewardCoins);
     const penTxt = fmtCoins(penaltyCoins);
 
-    let choicesHTML = '';
+    const headTitle = overlay.querySelector('.fm-card-head > b');
+    if (headTitle) headTitle.textContent = `${tr('Email di consulenza', 'Consulting Email')} · ${sender}`;
+    const feeBadge = overlay.querySelector('#cm-fee-badge');
+    if (feeBadge) {
+      feeBadge.hidden = Boolean(answered);
+      if (!answered) feeBadge.innerHTML = `+${rewTxt} / -${penTxt} ${spriteImgHTML('u_coin', 13, 13)}`;
+    }
+    const quoteEl = overlay.querySelector('.fm-email-quote');
+    if (quoteEl) quoteEl.textContent = ask;
+
+    const bodyEl = overlay.querySelector('#cm-body');
+    if (!bodyEl) return;
+
     if (!answered) {
+      let choicesHTML = '';
       if (email.kind === 'piazza') {
         const opts = [
           ['noai', tr('Raccoglie dati', 'Collects data'), tr('(no IA)', '(no AI)')],
@@ -1994,52 +2025,76 @@ export function openConsultingModal(overlay, {
           ['gen', tr('Crea', 'Creates'), tr('(generativa)', '(generative)')],
         ];
         choicesHTML = '<div class="fm-piazza-grid">' +
-          opts.map(([k, top, sub]) => `<button class="btn fm-consult-btn" data-ans="${k}"><b>${top}</b><small>${sub}</small></button>`).join('') +
+          opts.map(([k, top, sub]) => (
+            `<button type="button" class="btn fm-consult-btn${selectedAns === k ? ' sel' : ''}" data-pick="${k}" aria-pressed="${selectedAns === k}">` +
+              `<b>${top}</b><small>${sub}</small>` +
+            '</button>'
+          )).join('') +
         '</div>';
       } else {
-        choicesHTML = '<div class="fm-loss-list">' +
-          `<button class="btn fm-loss-btn" data-ans="a"><span class="fm-pen-tag">-10</span><span>${isEn() ? email.optAEn : email.optA}</span></button>` +
-          `<button class="btn fm-loss-btn" data-ans="b"><span class="fm-pen-tag">-10</span><span>${isEn() ? email.optBEn : email.optB}</span></button>` +
-        '</div>';
+        const renderLossBtn = (k, optTxt) => {
+          const isHeavy = selectedAns === k;
+          const isLight = selectedAns !== null && selectedAns !== k;
+          const btnCls = isHeavy ? 'btn fm-loss-btn sel-heavy' : isLight ? 'btn fm-loss-btn sel-light' : 'btn fm-loss-btn';
+          const tagCls = isHeavy ? 'fm-pen-tag heavy' : isLight ? 'fm-pen-tag light' : 'fm-pen-tag neutral';
+          const tagTxt = isHeavy ? '−10' : isLight ? '−1' : '?';
+          const subHTML = isHeavy
+            ? `<small class="fm-loss-sub heavy">${tr('Peso maggiore (−10 nella loss)', 'Major weight (−10 in loss)')}</small>`
+            : isLight
+              ? `<small class="fm-loss-sub light">${tr('Peso minore (−1, resta nella loss)', 'Minor weight (−1, still in loss)')}</small>`
+              : '';
+          return (
+            `<button type="button" class="${btnCls}" data-pick="${k}" aria-pressed="${isHeavy}">` +
+              `<span class="${tagCls}">${tagTxt}</span>` +
+              `<span class="fm-loss-copy"><span>${optTxt}</span>${subHTML}</span>` +
+            '</button>'
+          );
+        };
+        choicesHTML =
+          `<div class="fm-loss-hint">${tr('Entrambi gli errori restano nella funzione di perdita (loss): tocca l\'errore più grave per dargli peso <b>−10</b> (l\'altro riceverà peso minore <b>−1</b>), poi conferma!', 'Both errors remain in the loss function: tap the worse error to assign weight <b>−10</b> (the other gets minor weight <b>−1</b>), then confirm!')}</div>` +
+          '<div class="fm-loss-list">' +
+            renderLossBtn('a', isEn() ? email.optAEn : email.optA) +
+            renderLossBtn('b', isEn() ? email.optBEn : email.optB) +
+          '</div>';
       }
-    }
 
-    overlay.innerHTML =
-      '<div class="fm-card">' +
-        '<div class="fm-card-head">' +
-          `<b>${tr('Email di consulenza', 'Consulting Email')} · ${sender}</b>` +
-          (!answered ? `<span class="fm-fee-badge">+${rewTxt} / -${penTxt} ${spriteImgHTML('u_coin', 13, 13)}</span>` : '') +
-        '</div>' +
-        '<canvas class="fm-neighbor-can" id="cm-can" width="304" height="112"></canvas>' +
-        `<div class="fm-email-quote">${ask}</div>` +
+      bodyEl.innerHTML =
         choicesHTML +
-        (answered
-          ? `<div class="fm-note ${answered.ok ? 'ok' : 'warn'}">` +
-              `<b>${answered.ok ? tr(`Risposta esatta! +${rewTxt} monete!`, `Spot on! +${rewTxt} coins!`) : tr(`Oh no, vicino infuriato! -${penTxt} monete!`, `Uh oh, furious neighbor! -${penTxt} coins!`)}</b><br>${explain}` +
-            '</div>' +
-            `<div class="fm-actions"><button class="btn primary" id="cm-done">${tr('Torna alla fattoria', 'Back to farm')}</button></div>`
-          : '') +
-      '</div>';
-    overlay.hidden = false;
-    drawNeighborReaction(
-      overlay.querySelector('#cm-can'),
-      !answered ? 'ask' : answered.ok ? 'love' : 'angry',
-      performance.now() / 1000,
-      email.id,
-    );
+        `<div class="fm-actions"><button type="button" class="btn primary" id="cm-confirm" ${selectedAns ? '' : 'disabled'}>${tr('Conferma risposta', 'Confirm answer')}</button></div>`;
 
-    overlay.querySelectorAll('[data-ans]').forEach((b) => b.addEventListener('click', () => {
-      const ok = b.dataset.ans === email.answer;
-      answered = { ok };
-      onAnswer(ok);
-      render();
-    }));
-    overlay.querySelector('#cm-done')?.addEventListener('click', () => {
-      stop(); overlay.hidden = true; onClose();
-    });
+      bodyEl.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+        selectedAns = b.dataset.pick;
+        render();
+      }));
+      bodyEl.querySelector('#cm-confirm')?.addEventListener('click', () => {
+        if (!selectedAns || answered) return;
+        const ok = selectedAns === email.answer;
+        answered = { ok, picked: selectedAns };
+        onAnswer(ok);
+        render();
+      });
+    } else {
+      bodyEl.innerHTML =
+        `<div class="fm-note ${answered.ok ? 'ok' : 'warn'}">` +
+          `<b>${answered.ok ? tr(`Risposta esatta! +${rewTxt} monete!`, `Spot on! +${rewTxt} coins!`) : tr(`Oh no, vicino infuriato! -${penTxt} monete!`, `Uh oh, furious neighbor! -${penTxt} coins!`)}</b><br>${explain}` +
+        '</div>' +
+        `<div class="fm-actions"><button type="button" class="btn primary" id="cm-done">${tr('Torna alla fattoria', 'Back to farm')}</button></div>`;
+
+      bodyEl.querySelector('#cm-done')?.addEventListener('click', () => {
+        stop();
+        overlay.hidden = true;
+        onClose();
+      });
+    }
   };
 
   render();
+  drawNeighborReaction(
+    overlay.querySelector('#cm-can'),
+    'ask',
+    performance.now() / 1000,
+    email.id,
+  );
   const loop = (now) => {
     const cv = overlay.querySelector('#cm-can');
     if (cv && !overlay.hidden) {

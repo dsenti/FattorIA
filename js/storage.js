@@ -275,25 +275,26 @@ function clampLevel(v) {
 export function sanitize(raw) {
   const d = defaultState();
   if (!raw || typeof raw !== 'object') return d;
-  const num = (v, def) => (Number.isFinite(v) && v >= 0 ? v : def);
+  const signedInt = (v, def) => (Number.isFinite(v) ? Math.round(v) : def);
+  const posInt = (v, def) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : def);
   let refund = 0;
   const sort = sanitizeSort(raw.sort, (c) => { refund += c; });
   return {
     version: 1,
     playerId: typeof raw.playerId === 'string' && raw.playerId.length >= 32 ? raw.playerId : d.playerId,
     name: isValidName(raw.name) ? { ...raw.name, e: raw.name.n } : null,
-    coins: num(raw.coins, 0) + refund,
-    totalEarned: num(raw.totalEarned, 0),
-    farmersServed: num(raw.farmersServed, 0),
+    coins: signedInt(raw.coins, 0) + Math.round(refund),
+    totalEarned: posInt(raw.totalEarned, 0),
+    farmersServed: posInt(raw.farmersServed, 0),
     levels: {
       scanner: raw.levels?.scanner === CONFIG.SECRET_SCANNER_LEVEL || raw.levels?.fitter === 1 || raw.levels?.fitter === true
         ? CONFIG.SECRET_SCANNER_LEVEL : clampLevel(raw.levels?.scanner),
       belt: clampLevel(raw.levels?.belt),
       truck: clampLevel(raw.levels?.truck),
     },
-    day: Math.max(1, num(raw.day, 1)),
-    dayFarmers: num(raw.dayFarmers, 0),
-    dayCoins: num(raw.dayCoins, 0),
+    day: Math.max(1, posInt(raw.day, 1)),
+    dayFarmers: posInt(raw.dayFarmers, 0),
+    dayCoins: signedInt(raw.dayCoins, 0),
     fits: Array.isArray(raw.fits) ? raw.fits.slice(-MAX_HISTORY) : [],
     seenHelp: raw.seenHelp === true,
     seenFlip: raw.seenFlip === true,
@@ -301,11 +302,11 @@ export function sanitize(raw) {
     lineModeSet: false,
     farmTips: raw.farmTips !== false,
     testMode: raw.testMode === true,
-    weighUnlocked: raw.weighUnlocked === true || num(raw.farmersServed, 0) > 0,
+    weighUnlocked: raw.weighUnlocked === true || posInt(raw.farmersServed, 0) > 0,
     keys: Array.isArray(raw.keys) ? [...new Set(raw.keys.filter((k) => VALID_KEYS.has(k)))] : [],
     valley: Array.isArray(raw.valley) ? [...new Set(raw.valley.filter((id) => VALLEY_IDS.has(id)))] : [],
     accountSynced: raw.accountSynced === true,
-    adminRev: Math.floor(num(raw.adminRev, 0)),
+    adminRev: posInt(raw.adminRev, 0),
     sort,
     lab: sanitizeLab(raw.lab),
     herd: sanitizeHerd(raw.herd),

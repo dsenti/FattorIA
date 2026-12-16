@@ -2011,7 +2011,20 @@ canvas.admin-vcan {
 .fm-photo-card canvas { width: 100%; height: auto; display: block; }
 .fm-photo-card span { font-size: 10px; font-weight: 700; line-height: 1.15; text-align: center; }
 
+/* Topbar Negative Money (Debt) Indicator */
+.coins.debt,
+#screen-map.night .coins.debt {
+  background: #fff5f5;
+  color: #9e1c1c;
+  box-shadow: 0 0 0 var(--u, 2px) #c92a2a, inset 0 0 0 1px #f8c2c2;
+}
+
 /* Neighbor Consulting Buttons */
+.fm-consult-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .fm-email-quote {
   font-size: 12.5px;
   line-height: 1.35;
@@ -2029,28 +2042,89 @@ canvas.admin-vcan {
   min-height: 46px;
   padding: 4px 6px;
   line-height: 1.15;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 .fm-consult-btn b { font-size: 12.5px; }
 .fm-consult-btn small { font-size: 10.5px; opacity: 0.82; font-weight: 600; }
+.fm-consult-btn.sel {
+  background: #fff3c4;
+  color: var(--ink);
+  box-shadow: 0 0 0 2.5px #d97706, var(--frame);
+}
+.fm-loss-hint {
+  font-size: 11.5px;
+  line-height: 1.32;
+  padding: 5px 8px;
+  background: #f5efe0;
+  color: #3a4850;
+  box-shadow: var(--frame);
+  border-left: 3px solid #c92a2a;
+}
+.fm-loss-hint b {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  color: var(--ink);
+}
 .fm-loss-list { display: flex; flex-direction: column; gap: 6px; }
 .fm-loss-btn {
   display: flex;
   align-items: center;
   gap: 8px;
   text-align: left;
-  min-height: 44px;
-  padding: 5px 8px;
+  min-height: 46px;
+  padding: 6px 8px;
   font-size: 12px;
   line-height: 1.25;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+.fm-loss-btn.sel-heavy {
+  background: #fff1ed;
+  color: #5c1414;
+  box-shadow: 0 0 0 2.5px #c92a2a, var(--frame);
+}
+.fm-loss-btn.sel-light {
+  background: #eef2f3;
+  color: #3a4952;
+  box-shadow: 0 0 0 2px #5c6d75, var(--frame);
 }
 .fm-pen-tag {
-  flex: none;
-  background: #c93f32;
+  flex: 0 0 40px;
+  min-width: 40px;
+  text-align: center;
+  background: #c92a2a;
   color: #ffffff;
-  padding: 2px 6px;
+  padding: 3px 6px;
   font-family: 'Chakra Petch', system-ui, sans-serif;
   font-weight: 700;
+  font-size: 12.5px;
+  box-shadow: inset 0 0 0 1.5px rgba(18, 28, 36, 0.22);
 }
+.fm-pen-tag.heavy {
+  background: #c92a2a;
+  color: #ffffff;
+}
+.fm-pen-tag.light {
+  background: #5c6d75;
+  color: #ffffff;
+}
+.fm-pen-tag.neutral {
+  background: #dfd7c6;
+  color: #4f5b62;
+}
+.fm-loss-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fm-loss-sub {
+  display: block;
+  font-size: 10.2px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.fm-loss-sub.heavy { color: #b02020; }
+.fm-loss-sub.light { color: #4c5e67; }
 
 /* Harvest Per-Field Decision Tree Sorter */
 .fm-out-chips { display: flex; flex-wrap: wrap; gap: 4px; }

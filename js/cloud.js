@@ -87,6 +87,23 @@ export function resolveNameKey(raw) {
   return norm;
 }
 
+// Reconstructs { e, n, a, num } deterministically from any canonical or localized name string
+// so legacy accounts whose state_json lacked a valid name object can always recover their name!
+export function parseNameFromKey(raw) {
+  const key = resolveNameKey(raw);
+  const parts = key.split(' ');
+  if (parts.length !== 3 || !/^\d+$/.test(parts[2])) return null;
+  const num = Number(parts[2]);
+  if (!Number.isInteger(num) || num < 10 || num > 99) return null;
+  const n = NOUNS.findIndex((x) => x.w.toLowerCase() === parts[0]);
+  if (n < 0) return null;
+  const gIdx = NOUNS[n].g === 'f' ? 1 : 0;
+  let a = ADJECTIVES.findIndex((x) => x[gIdx].toLowerCase() === parts[1]);
+  if (a < 0) a = ADJECTIVES.findIndex((x) => x[0].toLowerCase() === parts[1] || x[1].toLowerCase() === parts[1]);
+  if (a < 0) return null;
+  return { e: n, n, a, num };
+}
+
 // Admin coin adjustment rule:
 // - Adding (+X): adds X to BOTH current wallet and totalEarned.
 // - Subtracting (-X): subtracts from current wallet down to 0 AND subtracts X from totalEarned down to 0
@@ -140,7 +157,7 @@ function normalizeAvatarProfile(profile) {
   };
 }
 
-export function encodeAvatarTag(profile) {
+export function encodeAvatarTag(profile, coins) {
   const p = normalizeAvatarProfile(profile) || {
     quizDone: false,
     hair: 'short',
@@ -149,14 +166,18 @@ export function encodeAvatarTag(profile) {
     outfit: 'classic',
     gadget: 'none',
   };
-  return AVATAR_TAG_PREFIX + [
+  const fields = [
     p.quizDone ? '1' : '0',
     p.hair || 'short',
     p.hairColor || 'brown',
     p.hat || 'straw',
     p.outfit || 'classic',
     p.gadget || 'none',
-  ].join('|');
+  ];
+  if (Number.isFinite(coins) && Math.round(coins) < 0) {
+    fields.push(String(Math.round(coins)));
+  }
+  return AVATAR_TAG_PREFIX + fields.join('|');
 }
 
 export function decodeAvatarTag(rawValley) {
@@ -176,6 +197,26 @@ export function decodeAvatarTag(rawValley) {
     outfit: parts[4],
     gadget: parts[5],
   });
+}
+
+// Recovers negative wallet balances across Supabase views/RPCs where the SQL `coins` column clamps >= 0.
+export function decodeSignedCoins(rawValley, fallbackCoins = 0) {
+  const base = Math.round(Number(fallbackCoins) || 0);
+  if (base < 0) return base;
+  if (base === 0 && Array.isArray(rawValley)) {
+    let tag = null;
+    for (const item of rawValley) {
+      if (typeof item === 'string' && item.startsWith(AVATAR_TAG_PREFIX)) tag = item;
+    }
+    if (tag) {
+      const parts = tag.slice(AVATAR_TAG_PREFIX.length).split('|');
+      if (parts.length >= 7) {
+        const neg = Number(parts[6]);
+        if (Number.isFinite(neg) && Math.round(neg) < 0) return Math.round(neg);
+      }
+    }
+  }
+  return base;
 }
 
 export function encodeEthicsTag(profileOrRecord) {
@@ -216,15 +257,22 @@ function enrichProfileForCloud(profile) {
   return { ...profile, ethicsData: null };
 }
 
-function packStateForCloud(state) {
+export function packStateForCloud(state) {
+  const signedCoins = Math.round(Number(state.coins) || 0);
+  const cleanTotal = Math.max(0, Math.round(Number(state.totalEarned) || 0));
+  const cleanFarmers = Math.max(0, Math.round(Number(state.farmersServed) || 0));
   const enrichedProfile = state.profile ? enrichProfileForCloud(state.profile) : state.profile;
   const ethTag = enrichedProfile ? encodeEthicsTag(enrichedProfile) : null;
+  const needAvTag = Boolean(enrichedProfile || signedCoins < 0);
   return {
     ...state,
+    coins: signedCoins,
+    totalEarned: cleanTotal,
+    farmersServed: cleanFarmers,
     ...(enrichedProfile ? { profile: enrichedProfile } : {}),
     valley: [
       ...cleanValley(state.valley),
-      ...(enrichedProfile ? [encodeAvatarTag(enrichedProfile)] : []),
+      ...(needAvTag ? [encodeAvatarTag(enrichedProfile, signedCoins)] : []),
       ...(ethTag ? [ethTag] : []),
     ],
   };
@@ -232,6 +280,9 @@ function packStateForCloud(state) {
 
 function cloneEnrichedLocalState(state) {
   const copy = JSON.parse(JSON.stringify(state));
+  copy.coins = Math.round(Number(state.coins) || 0);
+  copy.totalEarned = Math.max(0, Math.round(Number(state.totalEarned) || 0));
+  copy.farmersServed = Math.max(0, Math.round(Number(state.farmersServed) || 0));
   copy.valley = cleanValley(state.valley);
   if (copy.profile) copy.profile = enrichProfileForCloud(copy.profile);
   return copy;
@@ -357,15 +408,16 @@ export async function registerAccount(state, pin, { storage } = {}) {
   if (clash) return { ok: false, error: tr('Questo nome è già stato scelto: provane un altro!', 'That name is already taken: try another one!') };
 
   const localState = cloneEnrichedLocalState(state);
+  const signedCoins = Math.round(Number(state.coins) || 0);
   store.players[state.playerId] = {
     playerId: state.playerId,
     name: { ...state.name },
     nameLabel: label,
     nameKey: key,
     pin: cleanPin,
-    coins: Math.max(0, state.coins || 0),
-    totalEarned: Math.max(0, state.totalEarned || 0),
-    farmers: Math.max(0, state.farmersServed || 0),
+    coins: signedCoins,
+    totalEarned: Math.max(0, Math.round(Number(state.totalEarned) || 0)),
+    farmers: Math.max(0, Math.round(Number(state.farmersServed) || 0)),
     valley: cleanValley(state.valley),
     ethics: localState.profile?.ethicsData || null,
     state: localState,
@@ -385,6 +437,31 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
   if (isOnline() && !storage) {
     const res = await sbRpc('login_player', { p_name_key: key, p_pin: cleanPin });
     if (res && res.ok) {
+      const rawValley = Array.isArray(res.valley)
+        ? res.valley
+        : (Array.isArray(res.state?.valley) ? res.state.valley : []);
+      const ethFromV = decodeEthicsTag(rawValley);
+      const avFromV = decodeAvatarTag(rawValley);
+      if (ethFromV && !res.state?.profile?.quizDone) {
+        res.state = {
+          ...(res.state || {}),
+          profile: {
+            ...(res.state?.profile || {}),
+            ...(avFromV || {}),
+            quizDone: true,
+            answers: ethFromV.answers,
+            ethicsData: ethFromV,
+          },
+        };
+      } else if (avFromV && !res.state?.profile) {
+        res.state = { ...(res.state || {}), profile: { ...avFromV } };
+      }
+      const stCoins = Number(res.state?.coins);
+      if (Number.isFinite(stCoins) && Math.round(stCoins) < 0 && (res.coins || 0) === 0) {
+        res.coins = Math.round(stCoins);
+      } else {
+        res.coins = decodeSignedCoins(rawValley, res.coins);
+      }
       if (Array.isArray(res.valley)) res.valley = cleanValley(res.valley);
       if (res.state && typeof res.state === 'object' && Array.isArray(res.state.valley)) {
         res.state = { ...res.state, valley: cleanValley(res.state.valley) };
@@ -397,14 +474,31 @@ export async function loginAccount(rawName, pin, { storage } = {}) {
   const found = Object.values(store.players).find((p) => p.nameKey === key);
   if (!found) return { ok: false, error: tr('Nome non trovato. Controlla di aver scelto il nome giusto.', 'Name not found. Check you picked the right one.') };
   if (found.pin !== cleanPin) return { ok: false, error: tr('Codice di 4 cifre errato!', 'Wrong 4-digit PIN!') };
+  const stCoins = Number(found.state?.coins);
+  const signedCoins = Number.isFinite(stCoins) && Math.round(stCoins) < 0 && (found.coins || 0) === 0
+    ? Math.round(stCoins)
+    : decodeSignedCoins(found.valley, found.coins);
+  let restoredState = found.state;
+  if (found.ethics && Array.isArray(found.ethics.answers) && !restoredState?.profile?.quizDone) {
+    restoredState = {
+      ...(restoredState || {}),
+      profile: {
+        ...(restoredState?.profile || {}),
+        ...(found.avatar || {}),
+        quizDone: true,
+        answers: found.ethics.answers,
+        ethicsData: found.ethics,
+      },
+    };
+  }
   return {
     ok: true,
     playerId: found.playerId,
-    coins: found.coins,
+    coins: signedCoins,
     totalEarned: found.totalEarned,
     valley: cleanValley(found.valley),
     adminRev: found.adminRev || 0,
-    state: found.state,
+    state: restoredState,
     local: true,
   };
 }
@@ -418,8 +512,13 @@ export async function syncAccount(state, { storage } = {}) {
       p_state: packStateForCloud(state),
       p_admin_rev: state.adminRev || 0,
     });
-    if (res && res.ok && Array.isArray(res.valley)) {
-      res.valley = cleanValley(res.valley);
+    if (res && res.ok) {
+      if (res.adminUpdated && Array.isArray(res.valley)) {
+        res.coins = decodeSignedCoins(res.valley, res.coins);
+      }
+      if (Array.isArray(res.valley)) {
+        res.valley = cleanValley(res.valley);
+      }
     }
     return res;
   }
@@ -437,7 +536,7 @@ export async function syncAccount(state, { storage } = {}) {
       valley: cleanValley(rec.valley),
       adminRev: rec.adminRev,
     };
-    rec.farmers = Math.max(0, state.farmersServed || 0);
+    rec.farmers = Math.max(0, Math.round(Number(state.farmersServed) || 0));
     rec.ethics = localState.profile?.ethicsData || rec.ethics || null;
     rec.state = merged;
     rec.updatedAt = new Date().toISOString();
@@ -453,9 +552,9 @@ export async function syncAccount(state, { storage } = {}) {
     };
   }
 
-  rec.coins = Math.max(0, state.coins || 0);
-  rec.totalEarned = Math.max(0, state.totalEarned || 0);
-  rec.farmers = Math.max(0, state.farmersServed || 0);
+  rec.coins = Math.round(Number(state.coins) || 0);
+  rec.totalEarned = Math.max(0, Math.round(Number(state.totalEarned) || 0));
+  rec.farmers = Math.max(0, Math.round(Number(state.farmersServed) || 0));
   rec.valley = cleanValley(state.valley);
   rec.ethics = localState.profile?.ethicsData || null;
   rec.state = localState;
@@ -477,7 +576,7 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
         name: nm,
         nameLabel: isValidName(nm) ? formatName(nm) : (r.name_label || ''),
         nameKey: r.name_key,
-        coins: r.coins || 0,
+        coins: decodeSignedCoins(r.valley, r.coins || 0),
         totalEarned: r.total_coins || 0,
         valley: cleanValley(r.valley),
         avatar: decodeAvatarTag(r.valley),
@@ -492,7 +591,7 @@ export async function fetchRanking(myNameKey = '', { storage } = {}) {
     name: p.name,
     nameLabel: isValidName(p.name) ? formatName(p.name) : (p.nameLabel || ''),
     nameKey: p.nameKey,
-    coins: p.coins || 0,
+    coins: decodeSignedCoins(p.valley, p.coins ?? p.state?.coins ?? 0),
     totalEarned: p.totalEarned || 0,
     valley: cleanValley(p.valley),
     avatar: p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : (decodeAvatarTag(p.valley) || p.avatar || null),
@@ -519,13 +618,20 @@ export async function adminListPlayers(pass, { storage } = {}) {
   if (isOnline() && !storage) {
     const res = await sbRpc('admin_list_players', { p_pass: String(pass ?? '') });
     if (res.ok && Array.isArray(res.players)) {
-      res.players = res.players.map((p) => ({
-        ...p,
-        nameLabel: isValidName(p.name) ? formatName(p.name) : p.nameLabel,
-        avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : null),
-        ethics: resolvePlayerEthics(p),
-        valley: cleanValley(p.valley),
-      }));
+      res.players = res.players.map((p) => {
+        const stCoins = Number(p.state?.coins);
+        const fallbackC = Number.isFinite(stCoins) && Math.round(stCoins) < 0 && (p.coins || 0) === 0
+          ? Math.round(stCoins)
+          : (p.coins || 0);
+        return {
+          ...p,
+          coins: decodeSignedCoins(p.valley, fallbackC),
+          nameLabel: isValidName(p.name) ? formatName(p.name) : p.nameLabel,
+          avatar: decodeAvatarTag(p.valley) || (p.state?.profile ? decodeAvatarTag([encodeAvatarTag(p.state.profile)]) : null),
+          ethics: resolvePlayerEthics(p),
+          valley: cleanValley(p.valley),
+        };
+      });
     }
     return res;
   }
@@ -538,7 +644,7 @@ export async function adminListPlayers(pass, { storage } = {}) {
     name: p.name,
     nameLabel: isValidName(p.name) ? formatName(p.name) : (p.nameLabel || ''),
     nameKey: p.nameKey,
-    coins: p.coins || 0,
+    coins: decodeSignedCoins(p.valley, p.coins ?? p.state?.coins ?? 0),
     totalEarned: p.totalEarned || 0,
     farmers: p.farmers || 0,
     valley: cleanValley(p.valley),
@@ -551,15 +657,17 @@ export async function adminListPlayers(pass, { storage } = {}) {
 }
 
 export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, valley, avatar, ethics } = {}, { storage } = {}) {
-  const cleanC = Math.max(0, Math.round(Number(coins) || 0));
+  const signedC = Math.round(Number(coins) || 0);
+  const cleanC = Math.max(0, signedC);
   const cleanT = Math.max(0, Math.round(Number(totalEarned) || 0));
   const inheritedAvatar = avatar || decodeAvatarTag(valley);
   const inheritedEthics = ethics !== undefined ? ethics : decodeEthicsTag(valley);
   const ethTag = inheritedEthics ? encodeEthicsTag(inheritedEthics) : null;
   const cleanV = cleanValley(valley);
+  const needAvTag = Boolean(inheritedAvatar || signedC < 0);
   const packedV = [
     ...cleanV,
-    ...(inheritedAvatar ? [encodeAvatarTag(inheritedAvatar)] : []),
+    ...(needAvTag ? [encodeAvatarTag(inheritedAvatar, signedC)] : []),
     ...(ethTag ? [ethTag] : []),
   ];
 
@@ -579,7 +687,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
   const store = readLocalStore(storage);
   const rec = store.players[playerId];
   if (!rec) return { ok: false, error: tr('Giocatore non trovato.', 'Player not found.') };
-  rec.coins = cleanC;
+  rec.coins = signedC;
   rec.totalEarned = cleanT;
   rec.valley = cleanV;
   if (inheritedAvatar) rec.avatar = normalizeAvatarProfile(inheritedAvatar);
@@ -588,7 +696,7 @@ export async function adminUpdatePlayer(pass, playerId, { coins, totalEarned, va
     : (ethics === undefined ? resolvePlayerEthics(rec) : null);
   rec.ethics = preservedLocalEthics;
   rec.adminRev = (rec.adminRev || 0) + 1;
-  rec.state = { ...(rec.state || {}), coins: cleanC, totalEarned: cleanT, valley: cleanV, adminRev: rec.adminRev };
+  rec.state = { ...(rec.state || {}), coins: signedC, totalEarned: cleanT, valley: cleanV, adminRev: rec.adminRev };
   rec.updatedAt = new Date().toISOString();
   writeLocalStore(store, storage);
   return { ok: true, adminRev: rec.adminRev, local: true };

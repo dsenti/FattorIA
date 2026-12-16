@@ -16,6 +16,9 @@ export const CONFIG = {
   // Always active in normal play; kept inactive in debug/test mode until ready to activate.
   ENFORCE_LOCK_IN_DEBUG: false,
 
+  // Temporary classroom toggle: unlocks all Stations 1-7 and their levels, while My Farm remains strictly gated behind Spider + password.
+  UNLOCK_ALL_PREVIOUS_LEVELS: true,
+
   // Bump when the saved-state format changes in an incompatible way.
   STORAGE_KEY: 'fateai-valle-v1',
 

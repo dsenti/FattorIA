@@ -33,8 +33,9 @@ jobs:
           V=${GITHUB_SHA::7}
           find js -name '*.js' -exec sed -i -E "s#(from '\.{1,2}/[^']+\.js)'#\1?v=$V'#g" {} +
           sed -i -E "s#(href=\"css/style\.css)\"#\1?v=$V\"#; s#(src=\"js/main\.js)\"#\1?v=$V\"#" index.html
+          sed -i -E "s#(href=\"css/style\.css)\"#\1?v=$V\"#; s#(src=\"js/admin\.js)\"#\1?v=$V\"#" admin.html
           sed -i "s/^export const VERSION = 'dev';/export const VERSION = '$V';/" js/version.js
-          grep -n "main.js\|style.css" index.html && grep -rn "?v=" js/main.js | head -3
+          grep -n "main.js\|style.css" index.html && grep -n "admin.js\|style.css" admin.html && grep -rn "?v=" js/main.js | head -3
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site

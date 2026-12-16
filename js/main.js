@@ -4,7 +4,7 @@ import { loadState, saveState, clearState, defaultState, sanitize, averageCoins 
 import { nameChoices, formatName } from './names.js';
 import {
   registerAccount, loginAccount, syncAccount, fetchRanking, fetchRegisteredNames,
-  nameKeyFromName, normalizeNameKey, isValidPin,
+  nameKeyFromName, normalizeNameKey, resolveNameKey, parseNameFromKey, isValidPin,
 } from './cloud.js';
 import { WeighingGame } from './weighing/game.js';
 import { drawPreview } from './weighing/previews.js';
@@ -33,7 +33,7 @@ import { ForestGame, FOREST_LEVELS, helpHTML as forestHelpHTML } from './forest/
 import { FarmGame } from './farm/game.js';
 import { farmHelpHTML } from './farm/data.js';
 import { drawTinyFarmerPreviewCanvas } from './farm/art.js';
-import { openProfileSheet, renderTopbarProfileIcons, drawFarmerAvatarCanvas } from './profile.js';
+import { openProfileSheet, renderTopbarProfileIcons, drawFarmerAvatarCanvas, sanitizeProfile } from './profile.js';
 import { VALLEY_ITEMS, STATION_MONUMENTS, drawValleyPreview, drawValleyOverlay } from './valley.js';
 import {
   tr, isEn, getLang, setLang, hasSavedLang, onLangChange, applyStaticDOM,
@@ -59,11 +59,16 @@ const fmt1 = (v) => (isEn() ? v.toFixed(1) : v.toFixed(1).replace('.', ','));
 // ------------------------------------------------------------ coins
 let shownCoins = state.coins;
 function renderCoins(animate) {
-  const to = state.coins;
+  const to = Math.round(Number(state.coins) || 0);
+  state.coins = to;
   const els = document.querySelectorAll('.coin-value');
-  if (!animate || to <= shownCoins) {
+  els.forEach((e) => { e.parentElement?.classList.toggle('debt', to < 0); });
+  if (!animate || to <= shownCoins || to < 0) {
     shownCoins = to;
-    els.forEach((e) => { e.textContent = String(to); });
+    els.forEach((e) => {
+      e.textContent = String(to);
+      e.parentElement?.classList.toggle('debt', to < 0);
+    });
     return;
   }
   const step = () => {
@@ -71,7 +76,10 @@ function renderCoins(animate) {
     els.forEach((e) => {
       e.textContent = String(shownCoins);
       const pill = e.parentElement;
-      pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump');
+      if (pill) {
+        pill.classList.toggle('debt', shownCoins < 0);
+        pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump');
+      }
     });
     if (shownCoins < to) setTimeout(step, delay);
   };
@@ -107,23 +115,33 @@ function scheduleSync() {
 }
 
 async function pushScore(immediate = false) {
-  if (guestMode || !state.name || !state.accountSynced) return;
-  if (!immediate) { scheduleSync(); return; }
+  if (guestMode) return { ok: false, error: 'guest' };
+  if (!state.name || !state.accountSynced) return { ok: false, error: 'unsynced' };
+  if (!immediate) { scheduleSync(); return { ok: true, scheduled: true }; }
   clearTimeout(syncTimer);
   try {
-    const res = await syncAccount(state);
+    let res = await syncAccount(state);
     if (res && res.ok && res.adminUpdated) {
-      state.coins = res.coins;
-      state.totalEarned = res.totalEarned;
+      state.coins = Math.round(Number(res.coins) || 0);
+      state.totalEarned = Math.max(0, Math.round(Number(res.totalEarned) || 0));
       state.valley = Array.isArray(res.valley) ? res.valley : state.valley;
       state.adminRev = res.adminRev;
       saveState(state);
       renderCoins(false);
       if (!$('#screen-map').hidden) renderMap();
       toast(tr('Il prof ha aggiornato le tue monete o la tua valle!', 'Your teacher updated your coins or valley!'), 3200);
-      scheduleSync();
+      // Immediately complete step 2 of two-step sync so __av: and __eth: are committed right now!
+      res = await syncAccount(state);
     }
-  } catch (e) { /* offline: retry on next save */ }
+    if (res && !res.ok && res.error === 'not_found') {
+      state.accountSynced = false;
+      saveState(state);
+      triggerMissingAccountRecovery();
+    }
+    return res || { ok: false };
+  } catch (e) {
+    return { ok: false, error: 'offline' };
+  }
 }
 
 // ------------------------------------------------------------ modal
@@ -208,16 +226,144 @@ function openLanguagePicker() {
   });
 }
 
-function openAccountModal(canCancel, startTab = 'new') {
+function openRelinkPinModal(canCancel = true) {
+  return new Promise((resolve) => {
+    if (!state.name) { resolve(false); return; }
+    const m = $('#modal');
+    const body = $('#modal-body');
+    const acts = $('#modal-actions');
+    const nmLabel = formatName(state.name);
+    let pinDraft = '';
+
+    const render = () => {
+      acts.innerHTML = '';
+      body.innerHTML =
+        `<h2>${tr('Ricollega il tuo account', 'Re-link your account')}</h2>` +
+        `<p class="acc-note">${tr(
+          `L'account <b>${nmLabel}</b> non risulta ancora salvato sul server. Inserisci un codice di <b>4 cifre</b> per salvare subito tutti i tuoi progressi e il tuo <b>Ragno Etica IA</b> senza perdere nulla!`,
+          `Account <b>${nmLabel}</b> is not saved on the server yet. Enter a <b>4-digit</b> passcode to save all your progress and your <b>AI Ethics Spider</b> right away without losing anything!`,
+        )}</p>` +
+        '<div class="acc-field">' +
+          `<label for="relink-pin">${tr('Password di 4 cifre', '4-digit passcode')}</label>` +
+          '<input class="code-input acc-pin" id="relink-pin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">' +
+        '</div>' +
+        '<div class="code-err" id="relink-err" role="alert"></div>';
+
+      const pinEl = $('#relink-pin');
+      if (pinEl) {
+        pinEl.value = pinDraft;
+        pinEl.addEventListener('input', () => { pinDraft = pinEl.value; });
+      }
+
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'btn primary';
+      saveBtn.textContent = tr('Salva sul server', 'Save to server');
+      const doRelink = async () => {
+        const pin = ($('#relink-pin')?.value || '').trim();
+        const err = $('#relink-err');
+        if (!isValidPin(pin)) {
+          err.textContent = tr('Inserisci esattamente 4 cifre (es. 1234).', 'Enter exactly 4 digits (e.g. 1234).');
+          $('#relink-pin')?.focus();
+          return;
+        }
+        saveBtn.disabled = true;
+        err.textContent = '';
+        const candidate = { ...state, accountSynced: true, adminRev: 0 };
+        const reg = await registerAccount(candidate, pin);
+        saveBtn.disabled = false;
+        if (!reg.ok) {
+          err.textContent = reg.error || tr('Impossibile collegare l\'account, riprova.', 'Could not link account, please try again.');
+          return;
+        }
+        guestMode = false;
+        state.accountSynced = true;
+        state.adminRev = reg.adminRev || 0;
+        saveState(state);
+        await pushScore(true);
+        m.hidden = true;
+        toast(tr(`Account ${formatName(state.name)} salvato sul server!`, `Account ${formatName(state.name)} saved to server!`), 2800);
+        resolve(true);
+      };
+      saveBtn.addEventListener('click', doRelink);
+      pinEl?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doRelink(); } });
+      acts.appendChild(saveBtn);
+
+      const switchBtn = document.createElement('button');
+      switchBtn.className = 'btn';
+      switchBtn.textContent = tr('Ho già un account', 'I have an account');
+      switchBtn.addEventListener('click', async () => {
+        m.hidden = true;
+        const ok = await openAccountModal(canCancel, 'login', { prefillLoginName: nmLabel });
+        resolve(ok);
+      });
+      acts.appendChild(switchBtn);
+
+      if (canCancel) {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'btn';
+        cancelBtn.textContent = tr('Non ora', 'Not now');
+        cancelBtn.addEventListener('click', () => { m.hidden = true; resolve(false); });
+        acts.appendChild(cancelBtn);
+      }
+      setTimeout(() => pinEl?.focus({ preventScroll: true }), 40);
+    };
+
+    render();
+    m.hidden = false;
+  });
+}
+
+let recoveryTimer = 0;
+let recoveryRunning = false;
+function triggerMissingAccountRecovery() {
+  if (recoveryRunning || guestMode || !state.name || state.accountSynced) return;
+  clearTimeout(recoveryTimer);
+  const poll = async () => {
+    recoveryTimer = 0;
+    if (recoveryRunning || guestMode || !state.name || state.accountSynced) return;
+    if (!$('#modal').hidden || !$('#sheet').hidden) {
+      recoveryTimer = setTimeout(poll, 350);
+      return;
+    }
+    recoveryRunning = true;
+    try {
+      const list = await fetchRegisteredNames().catch(() => []);
+      if (guestMode || !state.name || state.accountSynced) return;
+      if (!$('#modal').hidden || !$('#sheet').hidden) {
+        recoveryRunning = false;
+        recoveryTimer = setTimeout(poll, 350);
+        return;
+      }
+      const myKey = nameKeyFromName(state.name);
+      const taken = Boolean(myKey && list.some((x) => x.nameKey === myKey));
+      if (taken) {
+        await openAccountModal(false, 'login', { prefillLoginName: formatName(state.name) });
+      } else {
+        await openRelinkPinModal(true);
+      }
+      renderCoins(false);
+      renderTopbarProfileIcons(state.profile);
+      if (!$('#screen-map').hidden) renderMap();
+    } finally {
+      recoveryRunning = false;
+    }
+  };
+  recoveryTimer = setTimeout(poll, 250);
+}
+
+function openAccountModal(canCancel, startTab = 'new', opts = {}) {
+  const normalizedOpts = typeof opts === 'string' ? { prefillLoginName: opts } : (opts || {});
+  const prefillLoginName = String(normalizedOpts.prefillLoginName || '');
+  const preserveProgress = Boolean(normalizedOpts.preserveProgress);
   return new Promise((resolve) => {
     const m = $('#modal');
     let tab = startTab;
     // Keep existing pre-cloud name as first choice if upgrading a local save
-    let choices = (!canCancel && state.name) ? [state.name, ...nameChoices(2)] : nameChoices(3);
+    let choices = ((!canCancel || preserveProgress) && state.name) ? [state.name, ...nameChoices(2)] : nameChoices(3);
     let selectedIdx = 0;
     let knownNames = [];
     let pinDraft = '';
-    let loginNameDraft = '';
+    let loginNameDraft = prefillLoginName;
     let loginPinDraft = '';
     fetchRegisteredNames().then((list) => {
       knownNames = list;
@@ -325,7 +471,11 @@ function openAccountModal(canCancel, startTab = 'new') {
           }
           createBtn.disabled = true;
           err.textContent = '';
-          const fresh = canCancel ? { ...defaultState(), testMode: IS_DEBUG } : { ...state };
+          const localProf = state.profile?.quizDone ? JSON.parse(JSON.stringify(state.profile)) : null;
+          const fresh = (canCancel && !preserveProgress) ? { ...defaultState(), testMode: IS_DEBUG } : { ...state };
+          if (preserveProgress && localProf?.quizDone && !fresh.profile?.quizDone) {
+            fresh.profile = sanitizeProfile(localProf);
+          }
           fresh.name = choices[selectedIdx];
           fresh.accountSynced = true;
           fresh.adminRev = 0;
@@ -339,7 +489,8 @@ function openAccountModal(canCancel, startTab = 'new') {
           state = fresh;
           state.adminRev = res.adminRev || 0;
           saveState(state);
-          if (canCancel) resetAllGames();
+          if (canCancel && !preserveProgress) resetAllGames();
+          if (state.profile?.quizDone) await pushScore(true);
           m.hidden = true;
           resolve(true);
         };
@@ -397,6 +548,7 @@ function openAccountModal(canCancel, startTab = 'new') {
           }
           loginBtn.disabled = true;
           err.textContent = '';
+          const localProf = state.profile?.quizDone ? JSON.parse(JSON.stringify(state.profile)) : null;
           const res = await loginAccount(nameVal, pin);
           loginBtn.disabled = false;
           if (!res.ok) {
@@ -405,9 +557,28 @@ function openAccountModal(canCancel, startTab = 'new') {
           }
           const restored = sanitize(res.state || {});
           restored.playerId = res.playerId || restored.playerId;
+          if (!restored.name) {
+            const targetKey = resolveNameKey(nameVal);
+            let knownMatch = knownNames.find((x) => x.nameKey === targetKey)?.name || null;
+            if (!knownMatch) {
+              const freshList = await fetchRegisteredNames().catch(() => []);
+              knownNames = freshList;
+              knownMatch = freshList.find((x) => x.nameKey === targetKey)?.name || null;
+            }
+            const recoveredName = knownMatch || parseNameFromKey(nameVal);
+            if (recoveredName) restored.name = { ...recoveredName, e: recoveredName.n };
+          }
           restored.coins = res.coins ?? restored.coins;
+          if (Number.isFinite(res.state?.coins) && res.state.coins < 0 && (res.coins || 0) === 0) {
+            restored.coins = Math.round(res.state.coins);
+          }
           restored.totalEarned = res.totalEarned ?? restored.totalEarned;
           restored.valley = Array.isArray(res.valley) ? res.valley : restored.valley;
+          let needImmediatePush = Boolean(restored.profile?.quizDone);
+          if (localProf?.quizDone && !restored.profile?.quizDone) {
+            restored.profile = sanitizeProfile(localProf);
+            needImmediatePush = true;
+          }
           restored.accountSynced = true;
           restored.adminRev = res.adminRev || 0;
           restored.testMode = IS_DEBUG;
@@ -415,6 +586,9 @@ function openAccountModal(canCancel, startTab = 'new') {
           state = restored;
           saveState(state);
           resetAllGames();
+          renderCoins(false);
+          renderTopbarProfileIcons(state.profile);
+          if (needImmediatePush) await pushScore(true);
           m.hidden = true;
           toast(tr(`Bentornato, ${formatName(state.name)}!`, `Welcome back, ${formatName(state.name)}!`), 2600);
           resolve(true);
@@ -463,6 +637,9 @@ function openAccountModal(canCancel, startTab = 'new') {
   });
 }
 
+const unlockAllPreviousLevels = () =>
+  (Boolean(CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS) || !!state.testMode) && !CONFIG.ENFORCE_LOCK_IN_DEBUG;
+
 // ------------------------------------------------------------ screens
 const game = new WeighingGame($('#screen-weigh'), {
   getState: () => state,
@@ -503,6 +680,7 @@ const game = new WeighingGame($('#screen-weigh'), {
 // Minigame 2: Lo smistamento
 const sortGame = new SortingGame($('#screen-sort'), {
   getState: () => state,
+  unlockAllLevels: unlockAllPreviousLevels,
   save,
   coinsChanged: () => renderCoins(false),
   onDeliver: ({ levelIdx, coins, first }) => {
@@ -536,7 +714,7 @@ function earn({ coins }) {
 }
 const sheetApp = {
   getState: () => state,
-  unlockAllLevels: () => !!state.testMode && !CONFIG.ENFORCE_LOCK_IN_DEBUG,
+  unlockAllLevels: unlockAllPreviousLevels,
   save,
   earn,
   renderCoins,
@@ -711,7 +889,8 @@ function allStationsCompleted() {
 }
 
 function isFarmOpen() {
-  return Boolean(state.farm?.unlocked) || IS_DEBUG;
+  if (IS_DEBUG) return true;
+  return Boolean(state.farm?.unlocked && state.profile?.quizDone);
 }
 
 // Celebratory Congrats modal when unlocking a FREE map reward (Sensor Stations / Flock of Sheep)
@@ -898,6 +1077,13 @@ function redeemAnyLectureCode(rawCode) {
   const entered = String(rawCode || '').trim().toUpperCase();
   if (!entered) return null;
   const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
+  const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
+  if ((farmExpected && entered === farmExpected) || (farm2Expected && entered === farm2Expected)) {
+    if (!IS_DEBUG && !state.profile?.quizDone) {
+      toast(tr('Completa prima il questionario Ragno Etica IA nel tuo Profilo!', 'Complete the AI Ethics Spider questionnaire in your Profile first!'), 3200);
+      return null;
+    }
+  }
   if (farmExpected && entered === farmExpected) {
     state.farm.unlocked = true;
     save();
@@ -905,7 +1091,6 @@ function redeemAnyLectureCode(rawCode) {
     farmGame.refresh();
     return 'farm';
   }
-  const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
   if (farm2Expected && entered === farm2Expected) {
     state.farm.unlocked = true;
     state.farm.part2Unlocked = true;
@@ -970,6 +1155,14 @@ function askPasscode(id) {
         err.textContent = tr('Scrivi il codice della lezione!', 'Type the lecture code!');
         input.focus();
         return;
+      }
+      if ((farmExpected && entered === farmExpected) || (farm2Expected && entered === farm2Expected)) {
+        if (!IS_DEBUG && !state.profile?.quizDone) {
+          m.hidden = true;
+          resolve(false);
+          openFarm();
+          return;
+        }
       }
       if (farmExpected && entered === farmExpected) {
         state.farm.unlocked = true;
@@ -1068,6 +1261,10 @@ function askFarmPasscode(mode = 'farm') {
       if (!entered) {
         err.textContent = tr('Scrivi la password della lezione!', 'Type the lecture password!');
         input.focus();
+        return;
+      }
+      if (!IS_DEBUG && !state.profile?.quizDone) {
+        err.textContent = tr('Completa prima il questionario Ragno Etica IA nel tuo Profilo!', 'Complete the AI Ethics Spider questionnaire in your Profile first!');
         return;
       }
       if (isPart2) {
@@ -1230,7 +1427,9 @@ function renderMap() {
       'aria-label',
       farmOpen
         ? tr('La mia fattoria', 'My Farm')
-        : tr('La mia fattoria (bloccata: inserisci la password del prof)', 'My Farm (locked: enter teacher password)'),
+        : (!state.profile?.quizDone
+          ? tr('La mia fattoria (bloccata: completa prima il Ragno Etica IA nel Profilo)', 'My Farm (locked: complete the AI Ethics Spider in Profile first)')
+          : tr('La mia fattoria (bloccata: inserisci la password del prof)', 'My Farm (locked: enter teacher password)')),
     );
   }
 
@@ -1274,7 +1473,25 @@ async function openStation(id) {
 }
 
 async function openFarm() {
-  if (!isFarmOpen()) {
+  if (!IS_DEBUG && !state.profile?.quizDone) {
+    const choice = await modal(
+      '<div class="key-celebrate">' +
+        `<div class="key-stage" aria-hidden="true"><div class="key-glow"></div>${BIG_LOCK_SVG}</div>` +
+        `<h2>${tr('Prima completa il Ragno Etica IA!', 'Complete the AI Ethics Spider First!')}</h2>` +
+        `<p>${tr(
+          'Per sbloccare e giocare a <b>La mia fattoria</b> devi prima completare il questionario <b>Ragno Etica IA</b> (19 domande) e personalizzare il tuo contadino nel <b>Profilo</b>!',
+          'To unlock and play <b>My Farm</b>, you must first complete the <b>AI Ethics Spider</b> questionnaire (19 questions) and customize your farmer in your <b>Profile</b>!',
+        )}</p>` +
+      '</div>',
+      [
+        { label: tr('Apri Profilo & Ragno IA ➜', 'Open Profile & AI Spider ➜'), value: 'profile', cls: 'primary' },
+        { label: tr('Non ora', 'Not now'), value: 'cancel' },
+      ],
+    );
+    if (choice === 'profile') openProfile();
+    return;
+  }
+  if (!state.farm?.unlocked && !IS_DEBUG) {
     const unlocked = await askFarmPasscode('farm');
     if (!unlocked) return;
   }
@@ -1627,6 +1844,37 @@ function openBoard() {
   });
 }
 
+async function relinkAccountFromProfile() {
+  closeSheet();
+  if (!guestMode && state.name && !state.accountSynced) {
+    const list = await fetchRegisteredNames().catch(() => []);
+    const myKey = nameKeyFromName(state.name);
+    const taken = Boolean(myKey && list.some((x) => x.nameKey === myKey));
+    const ok = taken
+      ? await openAccountModal(true, 'login', { prefillLoginName: formatName(state.name), preserveProgress: true })
+      : await openRelinkPinModal(true);
+    if (ok) {
+      await pushScore(true);
+      renderCoins(false);
+      renderTopbarProfileIcons(state.profile);
+      if (!$('#screen-map').hidden) renderMap();
+      openProfile();
+    }
+    return;
+  }
+  const ok = await openAccountModal(true, state.name ? 'login' : 'new', {
+    prefillLoginName: state.name ? formatName(state.name) : '',
+    preserveProgress: true,
+  });
+  if (ok) {
+    await pushScore(true);
+    renderCoins(false);
+    renderTopbarProfileIcons(state.profile);
+    if (!$('#screen-map').hidden) renderMap();
+    openProfile();
+  }
+}
+
 function openProfile() {
   openProfileSheet({
     openSheet,
@@ -1635,9 +1883,13 @@ function openProfile() {
     renderCoins,
     toast,
     drawTinyFarmerPreview: drawTinyFarmerPreviewCanvas,
-    onAppearanceChanged: () => {
+    isGuest: () => guestMode,
+    formatAccountName: (nm) => (nm ? formatName(nm) : ''),
+    syncNow: () => pushScore(true),
+    onRelinkAccount: () => relinkAccountFromProfile(),
+    onAppearanceChanged: ({ skipPush = false } = {}) => {
       farmGame.refresh();
-      pushScore(true);
+      if (!skipPush) pushScore(true);
     },
   });
 }
@@ -1727,9 +1979,18 @@ function openSettings() {
       const submitSetCode = () => {
         const inp = body.querySelector('#set-code-in');
         const errEl = body.querySelector('#set-code-err');
-        const unlockedId = redeemAnyLectureCode(inp?.value);
+        const rawVal = inp?.value;
+        const unlockedId = redeemAnyLectureCode(rawVal);
         if (!unlockedId) {
-          if (errEl) errEl.textContent = tr('Codice non valido!', 'Invalid code!');
+          if (errEl) {
+            const entered = String(rawVal || '').trim().toUpperCase();
+            const farmExp = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
+            const farm2Exp = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
+            const isFarmCode = entered && (entered === farmExp || entered === farm2Exp);
+            errEl.textContent = (isFarmCode && !IS_DEBUG && !state.profile?.quizDone)
+              ? tr('Completa prima il questionario Ragno Etica IA nel tuo Profilo!', 'Complete the AI Ethics Spider questionnaire in your Profile first!')
+              : tr('Codice non valido!', 'Invalid code!');
+          }
           return;
         }
         closeSheet();
@@ -1865,6 +2126,12 @@ $('#w-back').addEventListener('click', () => showScreen('screen-map'));
 $('#w-shop').addEventListener('click', () => openShop(null, 'weigh', 'weigh'));
 $('#w-help').addEventListener('click', showHelp);
 
+// Flush any pending cloud sync immediately when the student backgrounds the tab or locks their phone.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') pushScore(true);
+});
+window.addEventListener('pagehide', () => { pushScore(true); });
+
 // Refresh active game screens whenever language changes in Settings.
 onLangChange(() => {
   renderMap();
@@ -1919,12 +2186,35 @@ async function boot() {
     if (!hasSavedLang()) {
       await openLanguagePicker();
     }
-    await openAccountModal(false, 'new');
+    if (state.name && !state.accountSynced) {
+      const list = await fetchRegisteredNames().catch(() => []);
+      const myKey = nameKeyFromName(state.name);
+      const taken = Boolean(myKey && list.some((x) => x.nameKey === myKey));
+      const hasLocalProgress = Boolean(
+        state.profile?.quizDone
+        || state.farmersServed > 0
+        || state.totalEarned > 0
+        || (state.quiz?.passed?.length || 0) > 0,
+      );
+      if (taken) {
+        await openAccountModal(false, 'login', { prefillLoginName: formatName(state.name), preserveProgress: true });
+      } else if (hasLocalProgress) {
+        await openRelinkPinModal(false);
+      } else {
+        await openAccountModal(false, 'new');
+      }
+    } else {
+      await openAccountModal(false, 'new');
+    }
     renderMap();
   }
   if (!guestMode && state.name && state.accountSynced) {
-    if (state.profile?.quizDone) saveState(state);
-    scheduleSync();
+    if (state.profile?.quizDone) {
+      saveState(state);
+      pushScore(true);
+    } else {
+      scheduleSync();
+    }
   }
 }
 boot();

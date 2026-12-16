@@ -106,11 +106,16 @@ export class SortingGame {
   get sort() { return this.app.getState().sort; }
   get level() { return LEVELS[this.li]; }
 
+  statusOf(i) {
+    const st = levelStatus(this.sort, i);
+    return this.app.unlockAllLevels?.() ? { ...st, open: true, missing: [], playable: true } : st;
+  }
+
   // ------------------------------------------------------------ lifecycle
   show() {
     this.active = true;
     const want = startLevel(this.sort);
-    if (this.li < 0 || !levelStatus(this.sort, this.li).open) this.load(want);
+    if (this.li < 0 || !this.statusOf(this.li).open) this.load(want);
     else if (this.phase !== 'run') this.render();
     this.updateUI();
     this.startRoofAnim();
@@ -217,7 +222,7 @@ export class SortingGame {
   // (no replay of the animation), the coins are paid, and "Avanti" sends the trucks off.
   updateUI() {
     if (this.li < 0) return;
-    const st = levelStatus(this.sort, this.li);
+    const st = this.statusOf(this.li);
     const full = this.board.every((q) => q);
     const busy = this.phase === 'run' || this.phase === 'leaving';
     const T = this.el.tryBtn, D = this.el.deliver, R = this.el.result;
@@ -701,7 +706,7 @@ export class SortingGame {
     if (this.phase === 'leaving') return;
     if (gateEl) {
       if (this.phase === 'run') return;
-      if (!levelStatus(this.sort, this.li).playable) { this.app.toast(tr('Per questo livello serve un sensore del negozio.', 'This level needs a sensor from the shop.')); return; }
+      if (!this.statusOf(this.li).playable) { this.app.toast(tr('Per questo livello serve un sensore del negozio.', 'This level needs a sensor from the shop.')); return; }
       this.openPalette(Number(gateEl.dataset.g));
       return;
     }
@@ -717,9 +722,10 @@ export class SortingGame {
     const it = this.batch[i];
     const res = this.run && this.phase !== 'run' ? this.run.results[i] : null;
     const sensors = this.sort.sensors;
+    const allOpen = Boolean(this.app.unlockAllLevels?.());
     let feats = '';
     for (const q of QUESTIONS) {
-      const known = questionUnlocked(q.id, sensors);
+      const known = questionUnlocked(q.id, sensors) || allOpen;
       const ans = q.f(it);
       if (known && q.group === 'colore' && !ans) continue;   // only the item's own colour
       if (known && q.group === 'tipo' && !ans && it.t !== 'lumaca' && it.t !== 'coccinella') continue;
@@ -811,6 +817,7 @@ export class SortingGame {
   openPalette(gi) {
     const s = this.sort;
     const cur = this.board[gi];
+    const allOpen = Boolean(this.app.unlockAllLevels?.());
     this.app.openSheet(tr('Che cosa chiede il cancello?', 'What should this gate ask?'), (body) => {
       const st = this.app.getState();
       let html = `<p class="sheet-note">${tr(
@@ -819,7 +826,7 @@ export class SortingGame {
       )}</p><div class="s-palette">`;
       const locked = [];
       for (const q of QUESTIONS) {
-        if (!questionUnlocked(q.id, s.sensors)) { locked.push(q); continue; }
+        if (!questionUnlocked(q.id, s.sensors) && !allOpen) { locked.push(q); continue; }
         const qt = qText(q.id);
         html += `<button class="btn s-q${cur === q.id ? ' on' : ''}" data-q="${q.id}" title="${esc(qt)}" aria-label="${esc(qt)}">${svg40(questionArt(q.id), 50)}</button>`;
       }
@@ -863,7 +870,7 @@ export class SortingGame {
         'Levels unlock one by one. Some levels require a sensor from the shop.',
       )}</p><div class="s-levels-grid">`;
       LEVELS.forEach((lv, i) => {
-        const st = levelStatus(this.sort, i);
+        const st = this.statusOf(i);
         const gates = COMPILED[i].gates.length;
         const badge = st.solved ? svg40(ICON.yes, 20) : !st.open ? svg40(ICON.lock, 20)
           : st.missing.length ? st.missing.map((id) => svg40(questionArt(SENSOR_BY_ID[id].q), 18, 'dim')).join('') + svg40(ICON.lock, 16) : '';
@@ -874,7 +881,7 @@ export class SortingGame {
       body.innerHTML = html + '</div>';
       body.querySelectorAll('[data-lv]').forEach((b) => b.addEventListener('click', () => {
         const i = Number(b.dataset.lv);
-        const st = levelStatus(this.sort, i);
+        const st = this.statusOf(i);
         if (!st.open) { this.app.toast(tr(`Prima risolvi il livello ${i}.`, `Solve level ${i} first.`)); return; }
         this.app.closeSheet();
         if (this.phase === 'run') this.finishRunNow();

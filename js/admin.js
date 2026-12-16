@@ -71,6 +71,46 @@ const revealedCodes = new Set();
 let inspectedEthicsPlayerId = null;
 let lastClassMeanDims = null;
 let lastStudentModalSpider = null;
+let lastLoadedAt = 0;
+let isLoadingPlayers = false;
+let inflightLoadPromise = null;
+
+function isAdminAuthed() {
+  const dash = $('#admin-dash-view');
+  return Boolean(adminPass && dash && !dash.hidden);
+}
+
+function formatSyncTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString(isEn() ? 'en-GB' : 'it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch (e) {
+    return '';
+  }
+}
+
+function renderEthicsSyncStatus() {
+  const pill = $('#admin-ethics-sync-status');
+  const txt = $('#admin-ethics-sync-text');
+  const btn = $('#admin-ethics-refresh');
+  if (btn) btn.disabled = isLoadingPlayers;
+  if (!pill || !txt) return;
+  pill.classList.toggle('is-syncing', isLoadingPlayers);
+  const hhmmss = formatSyncTime(lastLoadedAt);
+  if (isLoadingPlayers && !hhmmss) {
+    txt.textContent = tr('Live · Caricamento…', 'Live · Syncing…');
+  } else if (isLoadingPlayers && hhmmss) {
+    txt.textContent = tr(`Live · Aggiornamento… (${hhmmss})`, `Live · Syncing… (${hhmmss})`);
+  } else if (hhmmss) {
+    txt.textContent = tr(`Live · Aggiornato ${hhmmss}`, `Live · Synced ${hhmmss}`);
+  } else {
+    txt.textContent = 'Live';
+  }
+}
 
 function esc(val) {
   return String(val ?? '')
@@ -169,8 +209,15 @@ function switchAdminTab(tab) {
     b.setAttribute('aria-selected', String(on));
     b.setAttribute('aria-pressed', String(on));
   });
-  if (activeTab === 'codes') renderLectureCodes();
-  if (activeTab === 'ethics') renderEthicsTab();
+  if (activeTab === 'ranking' && isAdminAuthed()) {
+    renderDashboard();
+    maybeRefreshPlayers(1500);
+  } else if (activeTab === 'codes') {
+    renderLectureCodes();
+  } else if (activeTab === 'ethics') {
+    renderEthicsTab();
+    if (isAdminAuthed()) maybeRefreshPlayers(1500);
+  }
 }
 
 function setAuthed(ok) {
@@ -189,25 +236,57 @@ function setAuthed(ok) {
     renderLectureCodes();
     if (activeTab === 'ethics') renderEthicsTab();
   }
+  renderEthicsSyncStatus();
   showModeBanner($('#admin-mode-banner'));
   showModeBanner($('#admin-dash-banner'));
 }
 
 async function loadPlayers(silent = false) {
-  const res = await adminListPlayers(adminPass);
-  if (!res.ok) {
-    if (!silent) toast(res.error || tr('Errore nel caricamento.', 'Error loading data.'));
+  if (isLoadingPlayers && inflightLoadPromise) {
+    const res = await inflightLoadPromise;
+    if (!silent && res && !res.ok) {
+      toast(res.error || tr('Errore nel caricamento.', 'Error loading data.'));
+    }
     return res;
   }
-  allPlayers = res.players || [];
-  renderDashboard();
-  renderEthicsTab();
-  if (inspectedEthicsPlayerId && !$('#admin-ethics-modal').hidden) {
-    const stillThere = allPlayers.find((p) => p.playerId === inspectedEthicsPlayerId && resolvePlayerEthics(p));
-    if (stillThere) openStudentEthicsModal(stillThere.playerId);
-    else closeEthicsModal();
-  }
-  return res;
+  isLoadingPlayers = true;
+  renderEthicsSyncStatus();
+  inflightLoadPromise = (async () => {
+    try {
+      const passSnapshot = adminPass;
+      const res = await adminListPlayers(passSnapshot);
+      if (passSnapshot !== adminPass) return res;
+      if (!res.ok) {
+        if (!silent) toast(res.error || tr('Errore nel caricamento.', 'Error loading data.'));
+        return res;
+      }
+      allPlayers = res.players || [];
+      lastLoadedAt = Date.now();
+      renderDashboard();
+      renderEthicsTab();
+      if (inspectedEthicsPlayerId && !$('#admin-ethics-modal').hidden) {
+        const stillThere = allPlayers.find((p) => p.playerId === inspectedEthicsPlayerId && resolvePlayerEthics(p));
+        if (stillThere) openStudentEthicsModal(stillThere.playerId, true);
+        else closeEthicsModal();
+      }
+      return res;
+    } catch (err) {
+      if (!silent) toast(tr('Errore di rete nel caricamento.', 'Network error loading data.'));
+      return { ok: false, error: String(err?.message || err || '') };
+    } finally {
+      isLoadingPlayers = false;
+      inflightLoadPromise = null;
+      renderEthicsSyncStatus();
+    }
+  })();
+  return inflightLoadPromise;
+}
+
+async function maybeRefreshPlayers(minAgeMs = 2500) {
+  if (!isAdminAuthed()) return null;
+  if (isLoadingPlayers) return null;
+  if (Date.now() - lastLoadedAt < minAgeMs) return null;
+  return loadPlayers(true);
 }
 
 // ================================================================== TAB 1: RANKING & PLAYER EDITOR
@@ -241,6 +320,8 @@ function renderDashboard() {
 
   box.innerHTML = '<ol class="board admin-board">' + shown.map((p, idx) => {
     const rCls = p.rank === 1 ? ' r1' : p.rank === 2 ? ' r2' : p.rank === 3 ? ' r3' : '';
+    const coinsVal = Math.round(Number(p.coins) || 0);
+    const totalVal = Math.max(0, Math.round(Number(p.totalEarned) || 0));
     const vIcons = p.valley.length
       ? '<div class="board-vlist">' + p.valley.map((vid) => {
         const lbl = esc(valleyName(vid));
@@ -254,8 +335,8 @@ function renderDashboard() {
         '<div class="admin-who-col">' +
           `<div class="who">${esc(p.nameLabel)}</div>` +
           '<div class="admin-metrics">' +
-            `<span class="admin-metric total">${tr('Totale:', 'Total:')} <b>${p.totalEarned.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
-            `<span class="admin-metric wallet">${tr('Portafoglio:', 'Wallet:')} <b>${p.coins.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
+            `<span class="admin-metric total">${tr('Totale:', 'Total:')} <b>${totalVal.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
+            `<span class="admin-metric wallet${coinsVal < 0 ? ' is-debt' : ''}">${tr('Portafoglio:', 'Wallet:')} <b>${coinsVal.toLocaleString(loc)}</b> ${COIN_SVG}</span>` +
             `<span class="admin-metric">${tr('Valle:', 'Valley:')} <b>${p.valley.length}/${VALLEY_ITEMS.length}</b></span>` +
           '</div>' +
         '</div>' +
@@ -285,17 +366,18 @@ function openEditModal(player) {
   const body = $('#admin-modal-body');
   const acts = $('#admin-modal-actions');
 
-  let draftCoins = player.coins;
-  let draftTotal = player.totalEarned;
+  let draftCoins = Math.round(Number(player.coins) || 0);
+  let draftTotal = Math.max(0, Math.round(Number(player.totalEarned) || 0));
   const draftValley = new Set(player.valley || []);
 
   const drawModal = () => {
     const loc = isEn() ? 'en-US' : 'it-IT';
+    const isDebt = draftCoins < 0;
     body.innerHTML =
       `<h2><canvas class="adm-face" id="ed-face" width="28" height="28" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated;vertical-align:middle;margin-right:6px;flex:0 0 28px" aria-hidden="true"></canvas>${tr('Modifica', 'Edit')} · ${esc(player.nameLabel)}</h2>` +
       '<div class="admin-edit-summary">' +
         `<div class="stat"><b>${draftTotal.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Guadagnate in tutto (classifica)', 'Total earned (ranking)')}</span></div>` +
-        `<div class="stat"><b>${draftCoins.toLocaleString(loc)} ${COIN_SVG}</b><span>${tr('Nel portafoglio (attuali)', 'In wallet (current)')}</span></div>` +
+        `<div class="stat${isDebt ? ' is-debt' : ''}"><b>${draftCoins.toLocaleString(loc)} ${COIN_SVG}</b><span>${isDebt ? tr('Nel portafoglio (in debito)', 'In wallet (in debt)') : tr('Nel portafoglio (attuali)', 'In wallet (current)')}</span></div>` +
       '</div>' +
       '<div class="admin-edit-sec">' +
         `<h3>${tr('Aggiungi o togli monete', 'Add or remove coins')}</h3>` +
@@ -335,9 +417,18 @@ function openEditModal(player) {
     }
 
     const applyDelta = (delta) => {
-      const next = applyCoinAdjustment(draftCoins, draftTotal, delta);
-      draftCoins = next.coins;
-      draftTotal = next.totalEarned;
+      const d = Math.round(Number(delta) || 0);
+      if (!d) return;
+      const next = applyCoinAdjustment(draftCoins, draftTotal, d);
+      if (draftCoins < 0) {
+        draftCoins = d > 0
+          ? draftCoins + d
+          : (next.coins < 0 ? next.coins : draftCoins);
+        draftTotal = next.totalEarned;
+      } else {
+        draftCoins = next.coins;
+        draftTotal = next.totalEarned;
+      }
       drawModal();
     };
     body.querySelectorAll('[data-delta]').forEach((b) => {
@@ -744,7 +835,11 @@ function renderEthicsArchFilter(ds) {
     const cName = en ? arch.canonicalNameEn : arch.canonicalName;
     opts.push(`<option value="${esc(arch.id)}">${esc(pName)} · ${esc(cName)} (${count})</option>`);
   }
-  sel.innerHTML = opts.join('');
+  const nextHTML = opts.join('');
+  if (sel.dataset.lastHtml !== nextHTML) {
+    sel.innerHTML = nextHTML;
+    sel.dataset.lastHtml = nextHTML;
+  }
   if (prev && [...sel.options].some((o) => o.value === prev)) {
     sel.value = prev;
   } else {
@@ -756,6 +851,7 @@ function renderEthicsOverview(ds) {
   const box = $('#admin-ethics-overview');
   if (!box) return;
   const en = isEn();
+  const prevZeroOpen = Boolean(box.querySelector('details.adm-zero-archs')?.open);
 
   if (ds.completedCount === 0) {
     lastClassMeanDims = null;
@@ -821,7 +917,7 @@ function renderEthicsOverview(ds) {
   }).join('');
 
   const zeroArchsHTML = zeroArchs.length
-    ? '<details class="adm-zero-archs">' +
+    ? `<details class="adm-zero-archs"${prevZeroOpen ? ' open' : ''}>` +
         `<summary>${tr(`Archetipi con 0 studenti (${zeroArchs.length})`, `Archetypes with 0 students (${zeroArchs.length})`)}</summary>` +
         '<div class="adm-zero-chips">' +
           zeroArchs.map(({ arch }) =>
@@ -924,6 +1020,9 @@ function renderEthicsStudentsList(ds) {
   const countEl = $('#admin-ethics-count');
   if (!listEl || !countEl) return;
 
+  const prevPendingEl = listEl.querySelector('details.adm-pending-box');
+  const pendingOpen = prevPendingEl ? prevPendingEl.open : (ds.completedCount === 0);
+
   const en = isEn();
   const q = ($('#admin-ethics-search')?.value || '').trim().toLowerCase();
   const archFilter = $('#admin-ethics-arch-filter')?.value || '';
@@ -1005,7 +1104,7 @@ function renderEthicsStudentsList(ds) {
     : ds.pendingEntries;
 
   const pendingHTML = filteredPending.length
-    ? `<details class="adm-pending-box"${ds.completedCount === 0 ? ' open' : ''}>` +
+    ? `<details class="adm-pending-box"${pendingOpen ? ' open' : ''}>` +
         `<summary>${tr(
           `Account che non hanno ancora completato il test (${filteredPending.length})`,
           `Accounts that haven't completed the test yet (${filteredPending.length})`,
@@ -1039,6 +1138,7 @@ function renderEthicsStudentsList(ds) {
 
 function renderEthicsTab() {
   if (!$('#admin-tab-ethics')) return;
+  renderEthicsSyncStatus();
   const ds = buildClassEthicsDataset();
   renderEthicsArchFilter(ds);
   renderEthicsOverview(ds);
@@ -1052,7 +1152,7 @@ function closeEthicsModal() {
   lastStudentModalSpider = null;
 }
 
-function openStudentEthicsModal(playerId) {
+function openStudentEthicsModal(playerId, preserveScroll = false) {
   const ds = buildClassEthicsDataset();
   const idx = ds.completedEntries.findIndex((e) => e.player.playerId === playerId);
   if (idx < 0) return;
@@ -1064,6 +1164,7 @@ function openStudentEthicsModal(playerId) {
   const body = $('#admin-ethics-modal-body');
   const acts = $('#admin-ethics-modal-actions');
   if (!m || !body || !acts) return;
+  const prevScrollTop = (preserveScroll && !m.hidden) ? body.scrollTop : 0;
 
   const en = isEn();
   const pArch = resolved.primaryArch;
@@ -1218,6 +1319,7 @@ function openStudentEthicsModal(playerId) {
   acts.append(closeBtn);
 
   m.hidden = false;
+  if (preserveScroll) body.scrollTop = prevScrollTop;
 
   drawFarmerAvatarCanvas(body.querySelector('#adm-em-face'), player.avatar);
   lastStudentModalSpider = { dims: resolved.dims.slice(), accent: pArch.accent };
@@ -1264,13 +1366,22 @@ $('#admin-login-form').addEventListener('submit', async (e) => {
 });
 
 $('#admin-refresh').addEventListener('click', async () => {
-  await loadPlayers(false);
-  toast(tr('Dati aggiornati!', 'Data refreshed!'));
+  const res = await loadPlayers(false);
+  if (res && res.ok) toast(tr('Dati aggiornati!', 'Data refreshed!'));
 });
+
+const ethicsRefreshBtn = $('#admin-ethics-refresh');
+if (ethicsRefreshBtn) {
+  ethicsRefreshBtn.addEventListener('click', async () => {
+    const res = await loadPlayers(false);
+    if (res && res.ok) toast(tr('Ragni aggiornati!', 'Spiders refreshed!'));
+  });
+}
 
 $('#admin-logout').addEventListener('click', () => {
   adminPass = '';
   allPlayers = [];
+  lastLoadedAt = 0;
   try { sessionStorage.removeItem(SESSION_KEY); } catch (ex) { /* ignore */ }
   setAuthed(false);
 });
@@ -1297,6 +1408,20 @@ $('#admin-hide-codes').addEventListener('click', () => {
   revealedCodes.clear();
   renderLectureCodes();
 });
+
+// Live auto-refresh when tab/window regains focus, on local preview storage sync, and hands-free on beamer
+window.addEventListener('focus', () => {
+  maybeRefreshPlayers(2000);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) maybeRefreshPlayers(2000);
+});
+window.addEventListener('storage', (e) => {
+  if (e.key === 'fattoria.localCloud.v1') maybeRefreshPlayers(400);
+});
+setInterval(() => {
+  if (!document.hidden) maybeRefreshPlayers(10000);
+}, 12000);
 
 // Backdrop click & Escape key support for modals
 ['#admin-modal', '#admin-ethics-modal'].forEach((sel) => {
@@ -1350,6 +1475,7 @@ onLangChange(() => {
   applyStaticDOM();
   applyAdminLocalStaticDOM();
   renderLangToggle();
+  renderEthicsSyncStatus();
   const authed = !$('#admin-dash-view').hidden;
   $('#admin-sub').textContent = authed
     ? (isOnline() ? tr('Classifica online attiva', 'Online ranking active') : tr('Anteprima locale', 'Local preview'))
@@ -1361,7 +1487,7 @@ onLangChange(() => {
     renderLectureCodes();
     renderEthicsTab();
     if (inspectedEthicsPlayerId && !$('#admin-ethics-modal').hidden) {
-      openStudentEthicsModal(inspectedEthicsPlayerId);
+      openStudentEthicsModal(inspectedEthicsPlayerId, true);
     }
   }
 });
@@ -1385,3 +1511,22 @@ async function bootAdmin() {
   }
 }
 bootAdmin();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // When a newly deployed service worker takes over, reload once so admin.html runs the latest code.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  const registerAdminSW = () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update())
+      .catch(() => {});
+  };
+  if (document.readyState === 'complete') registerAdminSW();
+  else window.addEventListener('load', registerAdminSW);
+}
+

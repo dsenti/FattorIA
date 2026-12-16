@@ -65,10 +65,46 @@
       flex: 1 1 260px;
       min-width: 0;
     }
+    .adm-export-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
     .adm-export-info h2 {
-      margin: 0 0 3px;
+      margin: 0;
       font-family: 'Chakra Petch', system-ui, sans-serif;
       font-size: 17.5px;
+    }
+    .adm-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: #e3f4ea;
+      color: #165c3e;
+      box-shadow: inset 0 0 0 1.5px rgba(22, 92, 62, 0.28);
+      font-family: 'Chakra Petch', system-ui, sans-serif;
+      font-size: 11.5px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .adm-live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #1f8a5c;
+      flex: none;
+    }
+    @keyframes admLivePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.82); }
+    }
+    .adm-live-pill.is-syncing .adm-live-dot {
+      animation: admLivePulse 0.9s ease-in-out infinite;
     }
     .adm-export-info p {
       margin: 0;
@@ -94,6 +130,26 @@
     @media (max-width: 620px) {
       .adm-export-btns { width: 100%; }
       .adm-export-btns .btn { flex: 1 1 100%; }
+    }
+
+    /* Negative wallet (debt) tint in ranking list & edit modal */
+    .admin-metric.wallet.is-debt {
+      color: #b42318;
+      background: #fef3f2;
+      padding: 1px 7px;
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1px rgba(180, 35, 24, 0.28);
+    }
+    .admin-metric.wallet.is-debt b {
+      color: #912018;
+    }
+    .admin-edit-summary .stat.is-debt {
+      background: #fef3f2;
+      box-shadow: var(--frame), inset 0 0 0 1.5px rgba(180, 35, 24, 0.35);
+    }
+    .admin-edit-summary .stat.is-debt b,
+    .admin-edit-summary .stat.is-debt span {
+      color: #b42318;
     }
 
     .adm-ethics-stats {
@@ -810,10 +866,20 @@
       <div id="admin-tab-ethics" hidden>
         <div class="adm-export-bar">
           <div class="adm-export-info">
-            <h2 data-i18n-it="Dataset Ragni Etica IA &amp; Risposte Profilo" data-i18n-en="AI Ethics Spiders &amp; Profile Answers Dataset">Dataset Ragni Etica IA &amp; Risposte Profilo</h2>
+            <div class="adm-export-title-row">
+              <h2 data-i18n-it="Dataset Ragni Etica IA &amp; Risposte Profilo" data-i18n-en="AI Ethics Spiders &amp; Profile Answers Dataset">Dataset Ragni Etica IA &amp; Risposte Profilo</h2>
+              <span class="adm-live-pill" id="admin-ethics-sync-status" aria-live="polite">
+                <span class="adm-live-dot" aria-hidden="true"></span>
+                <span id="admin-ethics-sync-text">Live</span>
+              </span>
+            </div>
             <p data-i18n-it="Dati collegati ad ogni account studente per l'ultima lezione: proietta la panoramica della classe o scarica tutte le 8 dimensioni e le 19 risposte." data-i18n-en="Account-linked data ready for the final lecture: project the live class overview on the beamer or export all 8 spider dimensions and 19 answers.">Dati collegati ad ogni account studente per l'ultima lezione: proietta la panoramica della classe o scarica tutte le 8 dimensioni e le 19 risposte.</p>
           </div>
           <div class="adm-export-btns">
+            <button class="btn" type="button" id="admin-ethics-refresh">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span data-i18n-it="Aggiorna" data-i18n-en="Refresh">Aggiorna</span>
+            </button>
             <button class="btn olive" type="button" id="admin-export-csv">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span data-i18n-it="Scarica CSV (Account + Ragni + 19 Risposte)" data-i18n-en="Download CSV (Accounts + Spiders + 19 Answers)">Scarica CSV (Account + Ragni + 19 Risposte)</span>

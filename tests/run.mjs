@@ -46,7 +46,7 @@ import {
   drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
   drawNeighborReaction, NEIGHBOR_CELEBRATIONS, NEIGHBOR_ANGER_STYLES,
 } from '../js/farm/art.js';
-import { computeFieldPerimeterRoute, healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
+import { computeConsultingPenalty, computeFieldPerimeterRoute, healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
 import {
   ETHICS_DIMENSIONS, ETHICS_QUESTIONS, ETHICS_ARCHETYPES, EXAMPLE_PARTICIPANTS,
   HAIR_STYLES, HAIR_COLORS, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
@@ -56,8 +56,8 @@ import {
   buildEthicsRecord,
 } from '../js/profile.js';
 import {
-  isValidPin, nameKeyFromName, normalizeNameKey, applyCoinAdjustment,
-  encodeAvatarTag, decodeAvatarTag, encodeEthicsTag, decodeEthicsTag,
+  isValidPin, nameKeyFromName, normalizeNameKey, parseNameFromKey, applyCoinAdjustment,
+  encodeAvatarTag, decodeAvatarTag, decodeSignedCoins, encodeEthicsTag, decodeEthicsTag, packStateForCloud,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
 } from '../js/cloud.js';
@@ -1339,7 +1339,7 @@ test('my farm (capstone map): 2-field Part 1 / Part 2 split, hyper-scaled 1h eco
   const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
   assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes("id: 'farm2'"), 'admin console includes My Farm Part 1 & Part 2 passcode cards');
   const mainSrc = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*return Boolean\(state\.farm\?\.unlocked\)\s*\|\|\s*IS_DEBUG;\s*\}/, 'My Farm is live on non-debug map gated strictly by password');
+  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*if\s*\(IS_DEBUG\)\s*return true;\s*return Boolean\(state\.farm\?\.unlocked\s*&&\s*state\.profile\?\.quizDone\);\s*\}/, 'My Farm is live on non-debug map gated strictly by BOTH completed AI Ethics Spider and password');
   assert.ok(!/allStationsCompleted\(\)[\s\S]{0,120}state\.farm\.unlocked\s*=\s*true/.test(mainSrc), 'completing stations or spider never auto-unlocks My Farm without password');
 
   // 1. Escalating crops & 1 -> 2 -> 3 -> 4 gate harvest Decision Trees
@@ -2094,6 +2094,100 @@ test('farmer profile, free hair colors, & 19-question 8D AI ethics spider test (
   const profileSrc = readFileSync(new URL('../js/profile.js', import.meta.url), 'utf8');
   assert.ok(profileSrc.includes('type="range"') && profileSrc.includes('min="1" max="5" step="1"'), 'AI Ethics Quiz uses 1-5 range sliders');
   assert.ok(!profileSrc.includes('pf-stop'), 'legacy 1-5 quiz buttons removed');
+});
+
+test('old-account Spider sync, negative wallet & debt-dampened penalties, -10/-1 consulting confirm, and temporary station unlocks', async () => {
+  // 1. Legacy Dec 9-12 old account with float coins (12.5), missing profile, & teacher-bumped adminRev syncs Spider cleanly
+  const legacyRaw = sanitize({
+    playerId: '33333333-3333-4333-8333-333333333333',
+    name: { e: 0, n: NOUNS.findIndex((x) => x.w === 'Mucca'), a: 0, num: 19 },
+    coins: 12.5,
+    totalEarned: 88.5,
+    farmersServed: 5,
+    valley: ['anatre'],
+    accountSynced: true,
+    adminRev: 0,
+  });
+  assert.equal(Number.isInteger(legacyRaw.coins), true, 'legacy float coins rounded to safe integer');
+  assert.equal(Number.isInteger(legacyRaw.totalEarned), true, 'legacy float totalEarned rounded to safe integer');
+  assert.equal(legacyRaw.profile.quizDone, false, 'legacy account starts with clean defaultProfile');
+
+  const packedFloat = packStateForCloud({ ...legacyRaw, coins: 19.5, totalEarned: 101.5, farmersServed: 4.5 });
+  assert.equal(Number.isInteger(packedFloat.coins), true);
+  assert.equal(Number.isInteger(packedFloat.totalEarned), true);
+  assert.equal(Number.isInteger(packedFloat.farmersServed), true);
+
+  const recoveredName = parseNameFromKey('mucca coraggiosa 19');
+  assert.ok(recoveredName && isValidName(recoveredName), 'parseNameFromKey deterministically reconstructs name tuple from legacy name_key');
+  assert.equal(formatName(recoveredName), '🐄 Mucca Coraggiosa 19');
+
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  assert.equal((await registerAccount(legacyRaw, '4321', { storage })).ok, true, 'legacy pre-Spider account registered');
+
+  // Teacher gave +50 bonus while student's browser still had adminRev=0
+  await adminUpdatePlayer(LOCAL_PREVIEW_ADMIN_PASS, legacyRaw.playerId, {
+    coins: legacyRaw.coins + 50,
+    totalEarned: legacyRaw.totalEarned + 50,
+    valley: ['anatre', 'girasoli'],
+  }, { storage });
+
+  // Student now completes the 19-question AI Ethics Spider on their old account!
+  const leoAnswers = EXAMPLE_PARTICIPANTS[1].answers;
+  legacyRaw.profile = sanitizeProfile({
+    hair: 'short', hairColor: 'brown', quizDone: true, rewardClaimed: true,
+    answers: leoAnswers, hat: 'ethics_emerald', outfit: 'ethics_gold', gadget: 'none',
+    ethicsData: { updatedAt: '2026-12-16T07:00:00.000Z' },
+  });
+
+  // Step 1 receives adminUpdated=true; Step 2 immediately pushes Spider with updated adminRev (mirroring pushScore(true))
+  const step1 = await syncAccount(legacyRaw, { storage });
+  assert.equal(step1.ok, true);
+  assert.equal(step1.adminUpdated, true);
+  legacyRaw.adminRev = step1.adminRev;
+  legacyRaw.coins = step1.coins;
+  legacyRaw.totalEarned = step1.totalEarned;
+  legacyRaw.valley = step1.valley;
+  const step2 = await syncAccount(legacyRaw, { storage });
+  assert.equal(step2.ok, true);
+  assert.equal(step2.adminUpdated, false);
+
+  const admList = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
+  assert.equal(admList.ok, true);
+  assert.equal(admList.players.length, 1);
+  assert.deepEqual(admList.players[0].ethics?.answers, leoAnswers, 'old account Spider appears in Admin Console after two-step sync');
+  assert.deepEqual(admList.players[0].valley, ['anatre', 'girasoli'], 'teacher-added valley items preserved on old account');
+
+  // 2. Negative wallet balance (debt) & progressive lowered wrong-answer penalty below 0
+  assert.equal(sanitize({ coins: -170 }).coins, -170, 'sanitize preserves negative wallet coins');
+  assert.equal(encodeAvatarTag(legacyRaw.profile).split('|').length, 6, '1-arg encodeAvatarTag stays 6-field backward-compatible');
+  const debtTag = encodeAvatarTag(legacyRaw.profile, -170);
+  assert.equal(decodeSignedCoins(['anatre', debtTag], 0), -170, '7th avatar tag field round-trips negative debt even when DB column clamps to 0');
+
+  legacyRaw.coins = -170;
+  await syncAccount(legacyRaw, { storage });
+  const admDebt = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
+  assert.equal(admDebt.players[0].coins, -170, 'Admin Console sees exact negative debt balance');
+  const loginDebt = await loginAccount('mucca coraggiosa 19', '4321', { storage });
+  assert.equal(loginDebt.ok, true);
+  assert.equal(loginDebt.coins, -170, 'loginAccount restores exact negative debt balance');
+  assert.deepEqual(loginDebt.state?.profile?.ethicsData?.answers, leoAnswers, 'loginAccount preserves Spider on debt account');
+
+  assert.equal(computeConsultingPenalty(50, 200), 200, 'full 200 penalty when coins >= 0');
+  assert.equal(computeConsultingPenalty(0, 200), 200, 'full 200 penalty at 0 coins (allows crossing into negative)');
+  const penAtMinus10 = computeConsultingPenalty(-10, 200);
+  const penAtMinus170 = computeConsultingPenalty(-170, 200);
+  const penAtMinus600 = computeConsultingPenalty(-600, 200);
+  assert.ok(penAtMinus10 < 200 && penAtMinus170 < penAtMinus10 && penAtMinus600 <= penAtMinus170 && penAtMinus600 >= 15,
+    `debt penalty lowers smoothly below 0 (${penAtMinus10} -> ${penAtMinus170} -> ${penAtMinus600})`);
+
+  // 3. Consulting modal has -10 / -1 dual loss weights + explicit #cm-confirm lock-in button
+  const mgSrc = readFileSync(new URL('../js/farm/minigames.js', import.meta.url), 'utf8');
+  assert.ok(mgSrc.includes('id="cm-confirm"') && mgSrc.includes('sel-heavy') && mgSrc.includes('sel-light'),
+    'consulting email renders -10 (sel-heavy) and -1 (sel-light) weights with #cm-confirm lock-in button');
+
+  // 4. Temporary unlock of all previous levels (Stations 1-7) while My Farm stays strictly Spider + password gated
+  assert.equal(CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS, true, 'all previous Stations 1-7 temporarily unlocked for today');
 });
 
 await Promise.all(pending);

@@ -1804,12 +1804,20 @@ export function openProfileSheet({
   toast,
   onAppearanceChanged,
   drawTinyFarmerPreview,
+  syncNow,
+  onRelinkAccount,
+  isGuest,
+  formatAccountName,
 }) {
   let activeTab = getState().profile?.quizDone ? 'look' : 'quiz';
   let editingQuiz = false;
   let wardCat = 'hats'; // 'hats' | 'outfits' | 'gadgets'
   let justUnlockedBanner = false;
   let animRaf = 0;
+  let syncStatus = 'idle'; // 'idle' | 'syncing' | 'ok' | 'error'
+  let syncSeq = 0;
+
+  const escTxt = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const stopAnim = () => {
     if (animRaf) {
@@ -1825,10 +1833,97 @@ export function openProfileSheet({
       const initProf = sanitizeProfile(getState().profile);
       const draftAnswers = initProf.answers.slice();
 
-      const syncEverywhere = () => {
+      const updateSyncSlot = () => {
+        const slot = body.querySelector('#pf-sync-slot');
+        if (!slot) return;
+        const st = getState();
+        const guest = Boolean(isGuest?.());
+        const accLabel = escTxt(formatAccountName ? formatAccountName(st.name) : (st.name ? 'Account' : ''));
+
+        if (guest) {
+          slot.innerHTML =
+            '<div class="pf-sync-row" style="margin:0 0 10px">' +
+              `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:10px;background:#f3ede0;border:1.5px solid #c8bca4;font-size:12.5px;color:#4c4639">` +
+                `<span>${tr('Modalità ospite (non salvato sul server)', 'Guest mode (not saved to server)')}</span>` +
+                (onRelinkAccount
+                  ? `<button type="button" class="btn olive" id="pf-relink-btn" style="padding:4px 9px;font-size:11.5px">${tr('Salva su account', 'Save to account')}</button>`
+                  : '') +
+              '</div>' +
+            '</div>';
+        } else if (!st.name || !st.accountSynced || syncStatus === 'error') {
+          const needRelink = Boolean(st.name && !st.accountSynced);
+          const btnLabel = needRelink
+            ? tr('Account non sincronizzato — Tocca per salvare sul server (Ricollega account)', 'Account not synced — Tap to save to server (Re-link account)')
+            : tr('Account non sincronizzato — Tocca per salvare sul server', 'Account not synced — Tap to save to server');
+          slot.innerHTML =
+            '<div class="pf-sync-row" style="margin:0 0 10px">' +
+              `<button type="button" class="btn" id="pf-relink-btn" style="width:100%;text-align:left;padding:8px 12px;border-radius:10px;background:#fff4d6;border:1.5px solid #d99b26;color:#5c3d00;font-size:12.5px;font-weight:600">` +
+                btnLabel +
+              '</button>' +
+            '</div>';
+        } else if (syncStatus === 'ok') {
+          slot.innerHTML =
+            '<div class="pf-sync-row" style="margin:0 0 10px">' +
+              `<div style="padding:7px 11px;border-radius:10px;background:#e6f6ec;border:1.5px solid #2e8555;color:#185a37;font-size:12.5px;font-weight:600">` +
+                tr(`✓ Salvato sull'account ${accLabel}`, `✓ Saved to account ${accLabel}`) +
+              '</div>' +
+            '</div>';
+        } else {
+          slot.innerHTML =
+            '<div class="pf-sync-row" style="margin:0 0 10px">' +
+              `<div style="padding:7px 11px;border-radius:10px;background:#eef4f7;border:1.5px solid #8fb1c2;color:#2b4c5c;font-size:12.5px">` +
+                tr(`Salvataggio sull'account ${accLabel}...`, `Saving to account ${accLabel}...`) +
+              '</div>' +
+            '</div>';
+        }
+
+        slot.querySelector('#pf-relink-btn')?.addEventListener('click', async () => {
+          const cur = getState();
+          if (Boolean(isGuest?.()) || !cur.name || !cur.accountSynced) {
+            if (onRelinkAccount) onRelinkAccount();
+            return;
+          }
+          const ok = await runCloudSync();
+          if (!ok && (!getState().accountSynced || !getState().name) && onRelinkAccount) {
+            onRelinkAccount();
+          }
+        });
+      };
+
+      const runCloudSync = async () => {
+        const st = getState();
+        if (Boolean(isGuest?.())) {
+          syncStatus = 'idle';
+          updateSyncSlot();
+          return false;
+        }
+        if (!st.name || !st.accountSynced || !syncNow) {
+          syncStatus = 'error';
+          updateSyncSlot();
+          return false;
+        }
+        const mySeq = ++syncSeq;
+        syncStatus = 'syncing';
+        updateSyncSlot();
+        try {
+          const res = await syncNow();
+          if (mySeq !== syncSeq) return Boolean(res && res.ok);
+          syncStatus = res && res.ok ? 'ok' : 'error';
+          updateSyncSlot();
+          return Boolean(res && res.ok);
+        } catch (e) {
+          if (mySeq === syncSeq) {
+            syncStatus = 'error';
+            updateSyncSlot();
+          }
+          return false;
+        }
+      };
+
+      const syncEverywhere = ({ skipAppearancePush = false } = {}) => {
         const st = getState();
         renderTopbarProfileIcons(st.profile);
-        if (onAppearanceChanged) onAppearanceChanged();
+        if (onAppearanceChanged) onAppearanceChanged({ skipPush: skipAppearancePush });
       };
 
       const render = () => {
@@ -2000,6 +2095,7 @@ export function openProfileSheet({
                   `<button type="button" class="btn primary" id="pf-go-wardrobe">${tr('Personalizza ora il Contadino ➜', 'Customize Your Farmer Now ➜')}</button>` +
                 '</div>'
               : '') +
+            '<div id="pf-sync-slot"></div>' +
             `<div class="pf-arch-card" style="border-color:${prim.accent}">` +
               `<div class="pf-arch-kicker">${tr('Il tuo Archetipo Etico IA', 'Your AI-Ethics Personality Type')} · <b>${res.primary.similarity.toFixed(1)}% ${tr('affinità', 'match')}</b></div>` +
               `<h3 class="pf-arch-title" style="color:${prim.accent}">${isEn() ? prim.playfulNameEn : prim.playfulName}</h3>` +
@@ -2082,6 +2178,7 @@ export function openProfileSheet({
         }
 
         body.innerHTML = `<div class="pf-wrap">${heroHTML}${tabsHTML}${mainHTML}</div>`;
+        updateSyncSlot();
 
         // Draw Item Mini-Portraits in Wardrobe
         body.querySelectorAll('canvas[data-prev-slot]').forEach((cv) => {
@@ -2149,6 +2246,9 @@ export function openProfileSheet({
             justUnlockedBanner = false;
             render();
             scrollSheetTop();
+            if (activeTab === 'spider' && st.profile.quizDone && syncStatus !== 'ok') {
+              runCloudSync();
+            }
           });
         });
 
@@ -2273,9 +2373,10 @@ export function openProfileSheet({
           editingQuiz = false;
           activeTab = 'spider';
           save();
-          syncEverywhere();
+          syncEverywhere({ skipAppearancePush: true });
           render();
           scrollSheetTop();
+          runCloudSync();
         });
 
         // Wardrobe category tabs, Equip & Buy
@@ -2328,6 +2429,7 @@ export function openProfileSheet({
       };
 
       render();
+      if (initProf.quizDone) runCloudSync();
     },
     stopAnim,
   );
