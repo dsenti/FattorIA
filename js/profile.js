@@ -18,6 +18,11 @@ function clamp(v, lo, hi) {
 
 // ================================================================== 1. AI ETHICS PERSONALITY TEST MODEL (19 QUESTIONS · 8D SPIDER)
 
+export const ETHICS_EPOCH = 2;
+export const WINTER_ETHICS_BATCH_SIZE = 2;
+export const WINTER_ETHICS_COIN_PER_Q = 250;
+export const WINTER_ETHICS_COMPLETION_BONUS = 1500;
+
 // 8 interconnected dimensions in clockwise radar-chart order starting from top (12 o'clock):
 // 1. Daily AI Dependency, 2. Farm & Agri-AI Openness, 3. Personal Life AI Trust, 4. Future Optimism,
 // 5. Risk Awareness, 6. Personal Data Openness, 7. Human Control, 8. AI Empathy.
@@ -619,6 +624,16 @@ export function isValidEthicsAnswers(answers) {
     && answers.every((v) => Number.isInteger(v) && v >= 1 && v <= 5);
 }
 
+export function nextWinterEthicsIndices(profile, batchSize = WINTER_ETHICS_BATCH_SIZE) {
+  const ans = Array.isArray(profile?.answers) ? profile.answers : [];
+  const out = [];
+  for (let i = 0; i < ETHICS_QUESTIONS.length && out.length < batchSize; i++) {
+    const v = ans[i];
+    if (!(Number.isInteger(v) && v >= 1 && v <= 5)) out.push(i);
+  }
+  return out;
+}
+
 // Reverse scoring R(Q) = 6 - Q; full floating-point precision, guaranteed within [1, 5].
 export function computeEthicsDimensions(answers) {
   if (!isValidEthicsAnswers(answers)) {
@@ -752,6 +767,7 @@ export function buildEthicsRecord(rawAnswers, updatedAt = null) {
   if (!res) return null;
   return {
     version: 2,
+    epoch: ETHICS_EPOCH,
     updatedAt: typeof updatedAt === 'string' && updatedAt ? updatedAt : null,
     answers: answers.slice(),
     answersByQuestion: Object.fromEntries(ETHICS_QUESTIONS.map((q, i) => [q.id, answers[i]])),
@@ -1139,6 +1155,7 @@ const HAIR_COLOR_IDS = new Set(HAIR_COLORS.map((x) => x.id));
 
 export function defaultProfile() {
   return {
+    ethicsEpoch: ETHICS_EPOCH,
     hair: 'short',
     hairColor: 'brown',
     hairChosen: false,
@@ -1161,13 +1178,29 @@ export function sanitizeProfile(raw) {
 
   const hair = HAIR_IDS.has(raw.hair) ? raw.hair : 'short';
   const hairColor = HAIR_COLOR_IDS.has(raw.hairColor) ? raw.hairColor : 'brown';
-  const rawAns = migrateLegacyEthicsAnswers(Array.isArray(raw.answers) ? raw.answers : []);
-  const answers = Array.from({ length: ETHICS_QUESTIONS.length }, (_, i) => {
-    const v = rawAns[i];
-    return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
-  });
-  const allAnswered = isValidEthicsAnswers(answers);
-  const quizDone = raw.quizDone === true && allAnswered;
+  const isCurrentEpoch = (Number(raw.ethicsEpoch) || 0) >= ETHICS_EPOCH;
+
+  let answers;
+  let quizDone = false;
+  let rewardClaimed = false;
+  let ethicsData = null;
+
+  if (isCurrentEpoch) {
+    const rawAns = migrateLegacyEthicsAnswers(Array.isArray(raw.answers) ? raw.answers : []);
+    answers = Array.from({ length: ETHICS_QUESTIONS.length }, (_, i) => {
+      const v = rawAns[i];
+      return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
+    });
+    const allAnswered = isValidEthicsAnswers(answers);
+    quizDone = raw.quizDone === true && allAnswered;
+    rewardClaimed = quizDone && raw.rewardClaimed === true;
+    ethicsData = quizDone ? buildEthicsRecord(answers, raw?.ethicsData?.updatedAt || null) : null;
+  } else {
+    answers = Array(ETHICS_QUESTIONS.length).fill(null);
+    quizDone = false;
+    rewardClaimed = false;
+    ethicsData = null;
+  }
 
   const cleanOwned = (arr, map, baseId, extraFree = []) => {
     const set = new Set([baseId, ...extraFree]);
@@ -1193,18 +1226,19 @@ export function sanitizeProfile(raw) {
   );
   const ownedGadgets = cleanOwned(raw.ownedGadgets, GADGET_BY_ID, 'none');
 
-  const hat = quizDone && ownedHats.includes(raw.hat) ? raw.hat : 'straw';
-  const outfit = quizDone && ownedOutfits.includes(raw.outfit) ? raw.outfit : 'classic';
-  const gadget = quizDone && ownedGadgets.includes(raw.gadget) ? raw.gadget : 'none';
+  const hat = ownedHats.includes(raw.hat) ? raw.hat : 'straw';
+  const outfit = ownedOutfits.includes(raw.outfit) ? raw.outfit : 'classic';
+  const gadget = ownedGadgets.includes(raw.gadget) ? raw.gadget : 'none';
 
   return {
+    ethicsEpoch: ETHICS_EPOCH,
     hair,
     hairColor,
     hairChosen: raw.hairChosen === true || raw.hair === 'long' || hairColor !== 'brown',
     quizDone,
-    rewardClaimed: quizDone && raw.rewardClaimed === true,
+    rewardClaimed,
     answers,
-    ethicsData: quizDone ? buildEthicsRecord(answers, raw?.ethicsData?.updatedAt || null) : null,
+    ethicsData,
     hat,
     outfit,
     gadget,
@@ -1216,7 +1250,16 @@ export function sanitizeProfile(raw) {
 
 export function resolveFarmerAppearance(profile) {
   const p = profile && typeof profile === 'object' ? profile : defaultProfile();
-  const unlocked = !!p.quizDone;
+  const hasCustomLook = Boolean(
+    p.hairChosen
+    || (Array.isArray(p.ownedHats) && p.ownedHats.some((id) => id !== 'straw'))
+    || (Array.isArray(p.ownedOutfits) && p.ownedOutfits.some((id) => id !== 'classic'))
+    || (Array.isArray(p.ownedGadgets) && p.ownedGadgets.some((id) => id !== 'none'))
+    || (p.hat && p.hat !== 'straw')
+    || (p.outfit && p.outfit !== 'classic')
+    || (p.gadget && p.gadget !== 'none')
+  );
+  const unlocked = Boolean(p.quizDone || hasCustomLook);
   const outfitObj = (unlocked && OUTFIT_BY_ID[p.outfit]) || OUTFIT_BY_ID.classic;
   const hatId = (unlocked && HAT_BY_ID[p.hat]) ? p.hat : 'straw';
   const gadgetId = (unlocked && GADGET_BY_ID[p.gadget]) ? p.gadget : 'none';
@@ -1619,9 +1662,10 @@ export function renderTopbarProfileIcons(profile) {
   cv.height = 28;
   drawFarmerAvatarCanvas(cv, profile);
   const url = cv.toDataURL('image/png');
-  const lbl = profile?.quizDone
-    ? tr('Profilo contadino e personalità IA', 'Farmer profile & AI personality')
-    : tr('Profilo contadino (fai il test IA per personalizzare!)', 'Farmer profile (take AI quiz to customize!)');
+  const app = resolveFarmerAppearance(profile);
+  const lbl = (profile?.quizDone || app.customized)
+    ? tr('Profilo contadino, guardaroba e personalità IA', 'Farmer profile, wardrobe & AI personality')
+    : tr('Profilo contadino e guardaroba (personalizza il tuo look!)', 'Farmer profile & wardrobe (customize your look!)');
   btns.forEach((b) => {
     b.setAttribute('aria-label', lbl);
     b.setAttribute('title', lbl);
@@ -1808,8 +1852,9 @@ export function openProfileSheet({
   onRelinkAccount,
   isGuest,
   formatAccountName,
+  initialTab = null,
 }) {
-  let activeTab = getState().profile?.quizDone ? 'look' : 'quiz';
+  let activeTab = (initialTab === 'look' || initialTab === 'spider') ? initialTab : 'look';
   let editingQuiz = false;
   let wardCat = 'hats'; // 'hats' | 'outfits' | 'gadgets'
   let justUnlockedBanner = false;
@@ -1931,6 +1976,10 @@ export function openProfileSheet({
         const st = getState();
         st.profile = sanitizeProfile(st.profile);
         const prof = st.profile;
+        const app = resolveFarmerAppearance(prof);
+        const coinLocale = isEn() ? 'en-US' : 'it-IT';
+        const fmtCoins = (n) => Number(n || 0).toLocaleString(coinLocale);
+        const coinBadge = svg40(ICON.coin, 14, 'coin-ic');
 
         // Top Hair Style & Free Hair Color Switcher + Dual Live Preview (Portrait + Tiny Running Farmer!)
         const hairBtns = HAIR_STYLES.map((h) =>
@@ -1943,11 +1992,12 @@ export function openProfileSheet({
           return `<button type="button" class="btn rl-pill${on ? ' on' : ''}" data-haircolor="${hc.id}">${sw}${isEn() ? hc.nameEn : hc.name}</button>`;
         }).join('');
 
+        const showRunPreview = Boolean((app.customized || activeTab === 'look') && drawTinyFarmerPreview);
         const heroHTML =
           '<div class="pf-hero">' +
             '<div class="pf-stage">' +
               '<canvas id="pf-face-cv" width="64" height="64" class="pf-face-cv"></canvas>' +
-              (prof.quizDone && drawTinyFarmerPreview
+              (showRunPreview
                 ? '<canvas id="pf-run-cv" width="64" height="64" class="pf-run-cv"></canvas>'
                 : '') +
             '</div>' +
@@ -1955,23 +2005,79 @@ export function openProfileSheet({
               `<div class="pf-hair-lbl">${tr('1. Stile e colore capelli (gratis):', '1. Hair style & color (free):')}</div>` +
               `<div class="rl-pills">${hairBtns}</div>` +
               `<div class="rl-pills" style="margin-top:5px">${hairColorBtns}</div>` +
-              `<div class="pf-hero-sub">${prof.quizDone
+              `<div class="pf-hero-sub">${app.customized
                 ? tr('Il tuo aspetto si vede nella barra in alto e sul piccolo contadino nei campi!', 'Your look updates the top bar icon and the tiny farmer running across your fields!')
-                : tr('Ora il tuo volto è ancora nell\'ombra: completa il Test Etico IA qui sotto per sbloccare abiti, cappelli, gadget futuristici e un premio gratuito!', 'Your face is still in shadow: complete the AI Ethics Test below to unlock clothes, hats, futuristic gadgets & a free reward!')
+                : tr('Scegli capelli, cappelli, abiti o gadget qui sotto per svelare il volto del tuo contadino!', 'Choose hair, hats, clothes, or gadgets below to reveal your farmer\'s face!')
               }</div>` +
             '</div>' +
           '</div>';
 
-        const tabsHTML = prof.quizDone
-          ? '<div class="pf-tabs">' +
-              `<button type="button" class="btn pf-tab${activeTab === 'look' ? ' on' : ''}" data-pftab="look">${tr('Guardaroba & Gadget', 'Look & Gadgets')}</button>` +
-              `<button type="button" class="btn pf-tab${activeTab === 'spider' ? ' on' : ''}" data-pftab="spider">${tr('Personalità IA (Spider)', 'AI Ethics Spider')}</button>` +
-            '</div>'
-          : '';
+        const tabsHTML =
+          '<div class="pf-tabs">' +
+            `<button type="button" class="btn pf-tab${activeTab === 'look' ? ' on' : ''}" data-pftab="look">${tr('Guardaroba & Gadget', 'Look & Gadgets')}</button>` +
+            `<button type="button" class="btn pf-tab${activeTab === 'spider' ? ' on' : ''}" data-pftab="spider">${tr('Personalità IA (Spider)', 'AI Ethics Spider')}</button>` +
+          '</div>';
 
         let mainHTML = '';
 
-        if (!prof.quizDone || (activeTab === 'spider' && editingQuiz)) {
+        if (activeTab === 'spider' && !prof.quizDone) {
+          const qTotal = ETHICS_QUESTIONS.length;
+          const dTotal = ETHICS_DIMENSIONS.length;
+          const answeredEntries = [];
+          for (let idx = 0; idx < qTotal; idx++) {
+            const v = prof.answers[idx];
+            if (Number.isInteger(v) && v >= 1 && v <= 5) {
+              answeredEntries.push({ q: ETHICS_QUESTIONS[idx], idx, val: v });
+            }
+          }
+          const answeredCount = answeredEntries.length;
+          const pairReward = WINTER_ETHICS_BATCH_SIZE * WINTER_ETHICS_COIN_PER_Q;
+          const bonusReward = WINTER_ETHICS_COMPLETION_BONUS;
+
+          const segsHTML = Array.from({ length: qTotal }, (_, idx) => {
+            const done = Number.isInteger(prof.answers[idx]) && prof.answers[idx] >= 1 && prof.answers[idx] <= 5;
+            return `<span title="Q${String(idx + 1).padStart(2, '0')}" style="height:10px;border-radius:4px;background:${done ? '#1f9d6b' : '#dfd7c5'};border:1px solid ${done ? '#156d4a' : '#bcae93'}"></span>`;
+          }).join('');
+
+          const answeredListHTML = answeredCount > 0
+            ? '<div class="pf-section" style="margin-top:10px">' +
+                `<h4>${tr(`Le tue risposte finora (${answeredCount}/${qTotal})`, `Your answers so far (${answeredCount}/${qTotal})`)}</h4>` +
+                '<div class="pf-qlist">' +
+                  answeredEntries.map(({ q, val }) => {
+                    const ansLbl = isEn() ? q.labelsEn[val - 1] : q.labels[val - 1];
+                    return '<div class="pf-qcard done">' +
+                      '<div class="pf-qtop">' +
+                        `<span class="pf-qnum">${q.id}</span>` +
+                        `<span class="pf-qval on">${val}/5 · ${escTxt(ansLbl)}</span>` +
+                      '</div>' +
+                      `<div class="pf-qtext">${escTxt(isEn() ? q.qEn : q.q)}</div>` +
+                    '</div>';
+                  }).join('') +
+                '</div>' +
+              '</div>'
+            : '';
+
+          mainHTML =
+            '<div id="pf-sync-slot"></div>' +
+            '<div class="pf-quiz-box">' +
+              '<div class="pf-quiz-intro">' +
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">` +
+                  `<b>${tr('Spider Etica IA · Domande Invernali', 'AI Ethics Spider · Winter Questions')}</b>` +
+                  `<span class="pf-free-pill" style="font-size:12px;padding:3px 9px">${tr(`Risposte invernali: ${answeredCount} / ${qTotal}`, `Winter answers: ${answeredCount} / ${qTotal}`)}</span>` +
+                '</div>' +
+                `<div style="display:grid;grid-template-columns:repeat(${qTotal},minmax(0,1fr));gap:3px;margin:9px 0 10px" role="progressbar" aria-valuemin="0" aria-valuemax="${qTotal}" aria-valuenow="${answeredCount}" aria-label="${tr(`Risposte invernali: ${answeredCount} / ${qTotal}`, `Winter answers: ${answeredCount} / ${qTotal}`)}">${segsHTML}</div>` +
+                `<p>${tr(
+                  `Ogni Inverno in <b>La mia fattoria</b> (subito prima dell'analisi delle curve invernali), rispondi a <b>${WINTER_ETHICS_BATCH_SIZE} rapide domande</b> (+<b>${fmtCoins(pairReward)}</b> ${coinBadge} a coppia!) per costruire con calma il tuo Spider Etico IA a ${dTotal} assi.`,
+                  `Each Winter on <b>My Farm</b> (right before the winter curves analysis), you answer <b>${WINTER_ETHICS_BATCH_SIZE} quick questions</b> (+<b>${fmtCoins(pairReward)}</b> ${coinBadge} per pair!) to thoughtfully build your ${dTotal}-axis AI Ethics Spider.`,
+                )}</p>` +
+                `<div class="pf-reward-teaser">${tr(
+                  `Completando tutte le ${qTotal} domande sblocchi il tuo <b>Archetipo Agricoltore-IA</b> + <b>+${fmtCoins(bonusReward)}</b> ${coinBadge} bonus + <b>Cappello Smeraldo Etica-IA</b> e <b>Maglietta Oro Pioniere</b> gratis!`,
+                  `Completing all ${qTotal} questions unlocks your <b>AI-Farmer Archetype</b> + <b>+${fmtCoins(bonusReward)}</b> ${coinBadge} bonus + free <b>Agri-AI Emerald Hat</b> & <b>Pioneer Gold Tee</b>!`,
+                )}</div>` +
+              '</div>' +
+              answeredListHTML +
+            '</div>';
+        } else if (activeTab === 'spider' && prof.quizDone && editingQuiz) {
           const answeredCount = draftAnswers.filter((v) => Number.isInteger(v) && v >= 1 && v <= 5).length;
           const allReady = answeredCount === ETHICS_QUESTIONS.length;
 
@@ -2011,25 +2117,16 @@ export function openProfileSheet({
               '<div class="pf-quiz-intro">' +
                 `<b>${tr(`Test della Personalità Etica IA (${qTotal} domande)`, `AI Ethics Personality Test (${qTotal} questions)`)}</b>` +
                 `<p>${tr(
-                  `Non esistono risposte giuste o sbagliate! Muovi i cursori da 1 a 5 (3 = neutrale) — distinguendo tra vita personale e fattoria — per calcolare le tue ${dTotal} dimensioni nello Spider Diagram e scoprire quale tipo di agricoltore-IA sei.`,
-                  `There are no right or wrong answers! Move each slider from 1 to 5 (3 = midpoint) — distinguishing personal life from the farm — to calculate your ${dTotal} spider dimensions and discover your AI-farmer ethics archetype.`,
+                  `Non esistono risposte giuste o sbagliate! Muovi i cursori da 1 a 5 (3 = neutrale) — distinguendo tra vita personale e fattoria — per ricalcolare le tue ${dTotal} dimensioni nello Spider Diagram.`,
+                  `There are no right or wrong answers! Move each slider from 1 to 5 (3 = midpoint) — distinguishing personal life from the farm — to recalculate your ${dTotal} spider dimensions.`,
                 )}</p>` +
-                (!prof.quizDone
-                  ? `<div class="pf-reward-teaser">${tr('Premio immediato al completamento: <b>Cappello Smeraldo Etica-IA</b> + <b>Maglietta Oro Pioniere</b> gratis!', 'Instant completion reward: free <b>Agri-AI Emerald Hat</b> + <b>Pioneer Gold Tee</b>!')}</div>`
-                  : '') +
               '</div>' +
               `<div class="pf-qlist">${qCards}</div>` +
               '<div class="pf-quiz-foot">' +
                 `<div class="pf-prog-txt" id="pf-prog-txt">${tr(`Risposte: ${answeredCount} / ${qTotal}`, `Answered: ${answeredCount} / ${qTotal}`)}</div>` +
                 '<div class="pf-foot-btns">' +
-                  (prof.quizDone
-                    ? `<button type="button" class="btn" id="pf-cancel-edit">${tr('Annulla', 'Cancel')}</button>`
-                    : '') +
-                  `<button type="button" class="btn primary big" id="pf-submit-quiz" ${allReady ? '' : 'disabled'}>${
-                    prof.quizDone
-                      ? tr('Aggiorna il mio Spider IA', 'Update my AI Spider')
-                      : tr('Scopri il mio Spider & Sblocca Premio!', 'Reveal Spider & Unlock Reward!')
-                  }</button>` +
+                  `<button type="button" class="btn" id="pf-cancel-edit">${tr('Annulla', 'Cancel')}</button>` +
+                  `<button type="button" class="btn primary big" id="pf-submit-quiz" ${allReady ? '' : 'disabled'}>${tr('Aggiorna il mio Spider IA', 'Update my AI Spider')}</button>` +
                 '</div>' +
               '</div>' +
             '</div>';
@@ -2087,7 +2184,7 @@ export function openProfileSheet({
           mainHTML =
             (justUnlockedBanner
               ? '<div class="pf-unlock-banner">' +
-                  `<b>${tr('Guardaroba Sbloccato + Doppio Premio Gratuito!', 'Wardrobe Unlocked + Free Dual Reward!')}</b>` +
+                  `<b>${tr('Spider Completato + Doppio Premio Gratuito!', 'Spider Complete + Free Dual Reward!')}</b>` +
                   `<div>${tr(
                     'Hai ricevuto il Cappello Smeraldo Etica-IA e la Maglietta Oro Pioniere! Vai nel tab "Guardaroba & Gadget" per personalizzare il tuo contadino.',
                     'You earned the Agri-AI Emerald Hat & Pioneer Gold Tee! Open "Look & Gadgets" to customize your farmer and buy futuristic gear.',
@@ -2124,9 +2221,6 @@ export function openProfileSheet({
             '</div>';
         } else {
           // LOOK & FUTURISTIC GADGETS WARDROBE TAB
-          const coinLocale = isEn() ? 'en-US' : 'it-IT';
-          const fmtCoins = (n) => Number(n || 0).toLocaleString(coinLocale);
-          const coinBadge = svg40(ICON.coin, 14, 'coin-ic');
           const catDefs = [
             { id: 'hats', lbl: tr('Cappelli', 'Hats'), items: FARMER_HATS, owned: prof.ownedHats, cur: prof.hat, slot: 'hat' },
             { id: 'outfits', lbl: tr('Abiti', 'Clothes'), items: FARMER_OUTFITS, owned: prof.ownedOutfits, cur: prof.outfit, slot: 'outfit' },
@@ -2149,6 +2243,10 @@ export function openProfileSheet({
               actionBtn = `<span class="pf-eq-badge">${tr('Indossato ✓', 'Equipped ✓')}</span>`;
             } else if (isOwned) {
               actionBtn = `<button type="button" class="btn olive" data-equip-slot="${activeCat.slot}" data-equip-id="${it.id}">${tr('Indossa', 'Equip')}</button>`;
+            } else if (it.quizReward && !prof.quizDone) {
+              actionBtn = `<span class="pf-eq-badge" style="background:#efe8d8;color:#5c5343;border-color:#c8bca4">${tr('Premio 19/19', '19/19 Reward')}</span>`;
+            } else if (it.cost === 0) {
+              actionBtn = `<button type="button" class="btn olive" data-buy-slot="${activeCat.slot}" data-buy-id="${it.id}">${tr('Gratis', 'Free')}</button>`;
             } else {
               actionBtn = `<button type="button" class="btn primary" data-buy-slot="${activeCat.slot}" data-buy-id="${it.id}" ${canAfford ? '' : 'disabled'}>${fmtCoins(it.cost)} ${coinBadge}</button>`;
             }
@@ -2246,7 +2344,9 @@ export function openProfileSheet({
             justUnlockedBanner = false;
             render();
             scrollSheetTop();
-            if (activeTab === 'spider' && st.profile.quizDone && syncStatus !== 'ok') {
+            const hasAnyAnswers = Array.isArray(st.profile?.answers)
+              && st.profile.answers.some((v) => Number.isInteger(v) && v >= 1 && v <= 5);
+            if (activeTab === 'spider' && (st.profile.quizDone || hasAnyAnswers) && syncStatus !== 'ok') {
               runCloudSync();
             }
           });
@@ -2355,6 +2455,7 @@ export function openProfileSheet({
         body.querySelector('#pf-submit-quiz')?.addEventListener('click', () => {
           if (!isValidEthicsAnswers(draftAnswers)) return;
           const firstTime = !st.profile.quizDone;
+          st.profile.ethicsEpoch = ETHICS_EPOCH;
           st.profile.answers = draftAnswers.slice();
           st.profile.quizDone = true;
           st.profile.ethicsData = buildEthicsRecord(st.profile.answers, new Date().toISOString());
@@ -2405,7 +2506,7 @@ export function openProfileSheet({
             const slot = b.dataset.buySlot;
             const id = b.dataset.buyId;
             const item = slot === 'hat' ? HAT_BY_ID[id] : slot === 'outfit' ? OUTFIT_BY_ID[id] : GADGET_BY_ID[id];
-            if (!item || st.coins < item.cost) return;
+            if (!item || (item.quizReward && !st.profile.quizDone) || st.coins < item.cost) return;
             st.coins -= item.cost;
             if (slot === 'hat') {
               if (!st.profile.ownedHats.includes(id)) st.profile.ownedHats.push(id);
@@ -2429,7 +2530,8 @@ export function openProfileSheet({
       };
 
       render();
-      if (initProf.quizDone) runCloudSync();
+      const initHasAnswers = initProf.answers.some((v) => Number.isInteger(v) && v >= 1 && v <= 5);
+      if (initProf.quizDone || initHasAnswers) runCloudSync();
     },
     stopAnim,
   );

@@ -36,7 +36,7 @@ import {
   defaultFarm, sanitizeFarm,
 } from '../js/farm/data.js';
 import {
-  makeWinterCurves, scoreWinterCurve, buildBirdPhotoPool, evaluateBirdDataset,
+  makeWinterCurves, scoreWinterCurve, openWinterEthicsModal, buildBirdPhotoPool, evaluateBirdDataset,
   BIRD_DEFENSE_SPECS, BIRD_VISITORS, classifyBirdSnapshot, syncBirdModelSummary,
   makeFungusSample, evaluateFungusSpray, makeSoilTruth, evaluateSoilPlan, clipLineToBox,
 } from '../js/farm/minigames.js';
@@ -46,18 +46,20 @@ import {
   drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
   drawNeighborReaction, NEIGHBOR_CELEBRATIONS, NEIGHBOR_ANGER_STYLES,
 } from '../js/farm/art.js';
-import { computeConsultingPenalty, computeFieldPerimeterRoute, healthFromStress, selectLossDrivenFarmerTip, FarmGame } from '../js/farm/game.js';
+import { computeConsultingPenalty, computeFieldPerimeterRoute, healthFromStress, selectLossDrivenFarmerTip, getNextWinterEthicsIndices, FarmGame } from '../js/farm/game.js';
 import {
+  ETHICS_EPOCH, WINTER_ETHICS_BATCH_SIZE, WINTER_ETHICS_COIN_PER_Q, WINTER_ETHICS_COMPLETION_BONUS,
   ETHICS_DIMENSIONS, ETHICS_QUESTIONS, ETHICS_ARCHETYPES, EXAMPLE_PARTICIPANTS,
   HAIR_STYLES, HAIR_COLORS, FARMER_HATS, FARMER_OUTFITS, FARMER_GADGETS,
-  isValidEthicsAnswers, computeEthicsDimensions, dimensionToPercent,
+  isValidEthicsAnswers, nextWinterEthicsIndices, computeEthicsDimensions, dimensionToPercent,
   matchEthicsArchetypes, computeInfluentialQuestions, evaluateEthicsProfile,
   defaultProfile, sanitizeProfile, resolveFarmerAppearance, drawFarmerAvatarCanvas, drawEthicsSpiderChart,
   buildEthicsRecord,
 } from '../js/profile.js';
 import {
   isValidPin, nameKeyFromName, normalizeNameKey, parseNameFromKey, applyCoinAdjustment,
-  encodeAvatarTag, decodeAvatarTag, decodeSignedCoins, encodeEthicsTag, decodeEthicsTag, packStateForCloud,
+  encodeAvatarTag, decodeAvatarTag, decodeSignedCoins,
+  encodeEthicsTag, decodeEthicsTag, encodePartialEthicsTag, decodePartialEthicsTag, packStateForCloud,
   registerAccount, loginAccount, syncAccount, fetchRanking,
   adminListPlayers, adminUpdatePlayer, adminDeletePlayer, LOCAL_PREVIEW_ADMIN_PASS,
 } from '../js/cloud.js';
@@ -1157,9 +1159,10 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
 
   const sofiaAnswers = EXAMPLE_PARTICIPANTS[4].answers;
   const customProf = sanitizeProfile({
+    ethicsEpoch: ETHICS_EPOCH,
     hair: 'long', hairColor: 'blonde', quizDone: true, rewardClaimed: true,
     answers: sofiaAnswers, hat: 'cowboy', outfit: 'ethics_gold', gadget: 'bee_drone',
-    ethicsData: { updatedAt: '2026-12-14T18:50:00.000Z' },
+    ethicsData: { updatedAt: '2026-12-14T18:50:00.000Z', epoch: ETHICS_EPOCH },
     ownedHats: ['straw', 'cowboy'], ownedOutfits: ['classic', 'ethics_gold'], ownedGadgets: ['none', 'bee_drone'],
   });
   assert.ok(customProf.ethicsData && customProf.ethicsData.dims.length === 8, 'sanitizeProfile populates 8D ethicsData');
@@ -1169,7 +1172,7 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   const tag = encodeAvatarTag(customProf);
   assert.ok(tag.startsWith('__av:1|long|blonde|cowboy|ethics_gold|bee_drone'), `avatar tag encodes appearance (${tag})`);
   const decoded = decodeAvatarTag(['girasoli', tag]);
-  assert.equal(decoded.quizDone, true);
+  assert.equal(resolveFarmerAppearance(decoded).customized, true, 'decoded avatar tag stays customized without forcing quizDone');
   assert.equal(decoded.hair, 'long');
   assert.equal(decoded.hairColor, 'blonde');
   assert.equal(decoded.hat, 'cowboy');
@@ -1177,7 +1180,8 @@ test('accounts, ranking & admin: PINs, coin add/sub rule, login sync, totalEarne
   assert.equal(decoded.gadget, 'bee_drone');
 
   const ethTag = encodeEthicsTag(customProf);
-  assert.equal(ethTag, `__eth:${sofiaAnswers.join('')}|2026-12-14T18:50:00.000Z`);
+  assert.equal(ethTag, `__eth2:${sofiaAnswers.join('')}|2026-12-14T18:50:00.000Z`);
+  assert.equal(decodeEthicsTag(['girasoli', `__eth:${sofiaAnswers.join('')}|2026-12-14T18:50:00.000Z`]), null, 'pre-reset __eth: tag ignored');
   const decodedEth = decodeEthicsTag(['girasoli', tag, ethTag]);
   assert.deepEqual(decodedEth.answers, sofiaAnswers);
   assert.equal(decodedEth.dims.length, 8);
@@ -1330,8 +1334,10 @@ test('my farm (capstone map): 2-field Part 1 / Part 2 split, hyper-scaled 1h eco
   assert.deepEqual(FIELD_COSTS, [0, 14000]);
   assert.equal(CONFIG.LECTURE_CODES.farm, 'RACCOLTO');
   assert.equal(CONFIG.LECTURE_CODES.farm2, 'FUTURO');
-  assert.equal(defaultFarm().part2Unlocked, false, 'Part 1 is active by default until Part 2 code is entered');
-  assert.equal(sanitizeFarm({ unlocked: true, part2Unlocked: true }).part2Unlocked, true);
+  assert.equal(CONFIG.UNLOCK_WHOLE_GAME, true, 'whole game unlocked including My Farm Part 1 & Part 2');
+  assert.equal(defaultFarm().unlocked, true, 'My Farm unlocked by default when UNLOCK_WHOLE_GAME is active');
+  assert.equal(defaultFarm().part2Unlocked, true, 'My Farm Part 2 unlocked by default when UNLOCK_WHOLE_GAME is active');
+  assert.equal(sanitizeFarm({ unlocked: false, part2Unlocked: false }).part2Unlocked, true, 'existing saves automatically unlock My Farm Part 2');
   assert.equal(CROPS[0].baseYield, 2200, 'hyper-scaled Wheat yield makes pre-farm coins negligible');
   for (const trk of UPGRADE_TRACKS) {
     assert.ok(trk.tiers[1].cost >= 2000, `${trk.id} tier 1 cost >= 2000 so leftover pre-farm money is negligible`);
@@ -1339,8 +1345,8 @@ test('my farm (capstone map): 2-field Part 1 / Part 2 split, hyper-scaled 1h eco
   const adminSrc = readFileSync(new URL('../js/admin.js', import.meta.url), 'utf8');
   assert.ok(adminSrc.includes("id: 'farm'") && adminSrc.includes("id: 'farm2'"), 'admin console includes My Farm Part 1 & Part 2 passcode cards');
   const mainSrc = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*if\s*\(IS_DEBUG\)\s*return true;\s*return Boolean\(state\.farm\?\.unlocked\s*&&\s*state\.profile\?\.quizDone\);\s*\}/, 'My Farm is live on non-debug map gated strictly by BOTH completed AI Ethics Spider and password');
-  assert.ok(!/allStationsCompleted\(\)[\s\S]{0,120}state\.farm\.unlocked\s*=\s*true/.test(mainSrc), 'completing stations or spider never auto-unlocks My Farm without password');
+  assert.match(mainSrc, /function isFarmOpen\(\)\s*\{\s*if\s*\(IS_DEBUG\s*\|\|\s*CONFIG\.UNLOCK_WHOLE_GAME\)\s*return true;/, 'My Farm is unlocked across live & debug when UNLOCK_WHOLE_GAME is true');
+  assert.ok(!/allStationsCompleted\(\)[\s\S]{0,120}state\.farm\.unlocked\s*=\s*true/.test(mainSrc), 'station completion check stays decoupled');
 
   // 1. Escalating crops & 1 -> 2 -> 3 -> 4 gate harvest Decision Trees
   assert.equal(CROPS.length, 4);
@@ -2036,8 +2042,9 @@ test('farmer profile, free hair colors, & 19-question 8D AI ethics spider test (
     assert.ok(res.influential.mostInfluential.affectedDims.length >= 1, `${ex.name}: most influential question lists affected dimensions`);
   }
 
-  // Legacy 15-answer saved profile migrates seamlessly without losing quizDone or unlocks!
+  // Epoch-2 15-answer profile migrates seamlessly without losing quizDone or unlocks!
   const migrated15 = sanitizeProfile({
+    ethicsEpoch: ETHICS_EPOCH,
     hair: 'long',
     hairColor: 'blonde',
     quizDone: true,
@@ -2046,16 +2053,18 @@ test('farmer profile, free hair colors, & 19-question 8D AI ethics spider test (
     hat: 'ethics_emerald',
     outfit: 'ethics_gold',
   });
-  assert.equal(migrated15.quizDone, true, 'legacy 15-answer profile stays quizDone=true');
+  assert.equal(migrated15.quizDone, true, 'epoch-2 15-answer profile stays quizDone=true');
   assert.equal(migrated15.answers.length, 19);
   assert.equal(migrated15.hairColor, 'blonde');
 
   // Save sanitization & uncustomized shadow face -> quiz unlock free dual rewards + hairColor
   const defP = defaultProfile();
   assert.equal(defP.quizDone, false);
+  assert.equal(defP.ethicsEpoch, ETHICS_EPOCH);
   assert.equal(defP.hairColor, 'brown');
   assert.equal(resolveFarmerAppearance(defP).customized, false, 'starts uncustomized in shadow');
   const sanUnlocked = sanitizeProfile({
+    ethicsEpoch: ETHICS_EPOCH,
     hair: 'long',
     hairColor: 'black',
     quizDone: true,
@@ -2132,12 +2141,13 @@ test('old-account Spider sync, negative wallet & debt-dampened penalties, -10/-1
     valley: ['anatre', 'girasoli'],
   }, { storage });
 
-  // Student now completes the 19-question AI Ethics Spider on their old account!
+  // Student now completes the 19-question AI Ethics Spider across winters on their old account!
   const leoAnswers = EXAMPLE_PARTICIPANTS[1].answers;
   legacyRaw.profile = sanitizeProfile({
+    ethicsEpoch: ETHICS_EPOCH,
     hair: 'short', hairColor: 'brown', quizDone: true, rewardClaimed: true,
     answers: leoAnswers, hat: 'ethics_emerald', outfit: 'ethics_gold', gadget: 'none',
-    ethicsData: { updatedAt: '2026-12-16T07:00:00.000Z' },
+    ethicsData: { updatedAt: '2026-12-16T07:00:00.000Z', epoch: ETHICS_EPOCH },
   });
 
   // Step 1 receives adminUpdated=true; Step 2 immediately pushes Spider with updated adminRev (mirroring pushScore(true))
@@ -2186,8 +2196,104 @@ test('old-account Spider sync, negative wallet & debt-dampened penalties, -10/-1
   assert.ok(mgSrc.includes('id="cm-confirm"') && mgSrc.includes('sel-heavy') && mgSrc.includes('sel-light'),
     'consulting email renders -10 (sel-heavy) and -1 (sel-light) weights with #cm-confirm lock-in button');
 
-  // 4. Temporary unlock of all previous levels (Stations 1-7) while My Farm stays strictly Spider + password gated
-  assert.equal(CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS, true, 'all previous Stations 1-7 temporarily unlocked for today');
+  // 4. Whole game unlocked (Stations 1-7 + My Farm Part 1 & Part 2)
+  assert.equal(CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS, true, 'all previous Stations 1-7 unlocked');
+  assert.equal(CONFIG.UNLOCK_WHOLE_GAME, true, 'whole game unlocked');
+});
+
+test('Spider Epoch 2 reset preserving character shop items, 2-questions-per-Winter batch progression, and My Farm home screen', async () => {
+  // 1. Pre-reset student account with all-3s Spider + purchased cyber helmet, gold tee, and AI robot dog:
+  //    Spider resets cleanly while 100% of bought/equipped character items stay equipped & visible!
+  const preResetSave = sanitize({
+    playerId: '44444444-4444-4444-8444-444444444444',
+    name: { e: 1, n: 1, a: 0, num: 33 },
+    coins: 420,
+    totalEarned: 1850,
+    farmersServed: 8,
+    valley: ['anatre', 'mulino'],
+    profile: {
+      // Notice: NO ethicsEpoch (legacy pre-reset Spider!)
+      hair: 'long',
+      hairColor: 'blonde',
+      hairChosen: true,
+      quizDone: true,
+      rewardClaimed: true,
+      answers: Array(19).fill(3),
+      hat: 'cyber_helm',
+      outfit: 'ethics_gold',
+      gadget: 'robo_dog',
+      ownedHats: ['straw', 'ethics_emerald', 'cyber_helm'],
+      ownedOutfits: ['classic', 'ethics_gold'],
+      ownedGadgets: ['none', 'farm_dog', 'robo_dog'],
+    },
+  });
+  assert.equal(preResetSave.profile.ethicsEpoch, ETHICS_EPOCH, 'bumped to ETHICS_EPOCH = 2');
+  assert.equal(preResetSave.profile.quizDone, false, 'pre-reset Spider quizDone reset to false');
+  assert.equal(preResetSave.profile.ethicsData, null, 'pre-reset Spider ethicsData cleared');
+  assert.ok(preResetSave.profile.answers.every((v) => v === null), 'all 19 pre-reset answers reset to null');
+  assert.equal(preResetSave.profile.hat, 'cyber_helm', 'bought cyber_helm stays equipped after Spider reset');
+  assert.equal(preResetSave.profile.outfit, 'ethics_gold', 'unlocked ethics_gold tee stays equipped after Spider reset');
+  assert.equal(preResetSave.profile.gadget, 'robo_dog', 'bought robo_dog companion stays equipped after Spider reset');
+  assert.deepEqual(preResetSave.profile.ownedGadgets, ['none', 'farm_dog', 'robo_dog'], 'all bought dogs/gadgets preserved');
+  const resetAppearance = resolveFarmerAppearance(preResetSave.profile);
+  assert.equal(resetAppearance.customized, true, 'farmer stays colorful & customized (not reverted to shadow)');
+  assert.equal(resetAppearance.hatId, 'cyber_helm');
+  assert.equal(resetAppearance.gadgetId, 'robo_dog');
+
+  // 2. 2-questions-per-Winter sequential progression across 10 winters (9 pairs of 2 + final 1 = 19)
+  assert.equal(WINTER_ETHICS_BATCH_SIZE, 2);
+  assert.equal(WINTER_ETHICS_COIN_PER_Q, 250);
+  assert.equal(WINTER_ETHICS_COMPLETION_BONUS, 1500);
+  assert.equal(typeof openWinterEthicsModal, 'function');
+
+  const simProf = sanitizeProfile(preResetSave.profile);
+  const batches = [];
+  while (true) {
+    const pair = nextWinterEthicsIndices(simProf);
+    assert.deepEqual(getNextWinterEthicsIndices(simProf), pair);
+    if (!pair.length) break;
+    batches.push(pair);
+    for (const qIdx of pair) simProf.answers[qIdx] = EXAMPLE_PARTICIPANTS[4].answers[qIdx];
+  }
+  assert.equal(batches.length, 10, '19 questions asked across 10 winters (9 pairs + 1 final)');
+  assert.deepEqual(batches[0], [0, 1], 'Winter 1 asks Q01 & Q02');
+  assert.deepEqual(batches[1], [2, 3], 'Winter 2 asks Q03 & Q04');
+  assert.deepEqual(batches[8], [16, 17], 'Winter 9 asks Q17 & Q18');
+  assert.deepEqual(batches[9], [18], 'Winter 10 asks Q19');
+
+  // 3. Partial Winter answers sync via __ethp2: and appear as ethicsPartial in Admin Console;
+  //    completing 19/19 promotes to __eth2: full Spider!
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  const partialPlayer = {
+    ...preResetSave,
+    accountSynced: true,
+    adminRev: 0,
+    profile: sanitizeProfile({
+      ...preResetSave.profile,
+      ethicsEpoch: ETHICS_EPOCH,
+      quizDone: false,
+      answers: [4, 5, 2, 4, ...Array(15).fill(null)],
+    }),
+  };
+  const pTag = encodePartialEthicsTag(partialPlayer.profile);
+  assert.ok(pTag && pTag.startsWith('__ethp2:4524'), `partial winter tag encodes 4 answers (${pTag})`);
+  const pDec = decodePartialEthicsTag(['anatre', pTag]);
+  assert.equal(pDec.answeredCount, 4);
+  assert.deepEqual(pDec.answers.slice(0, 4), [4, 5, 2, 4]);
+
+  await registerAccount(partialPlayer, '2468', { storage });
+  const admPartial = await adminListPlayers(LOCAL_PREVIEW_ADMIN_PASS, { storage });
+  assert.equal(admPartial.players[0].ethics, null, 'partial 4/19 player is not yet counted as completed Spider');
+  assert.equal(admPartial.players[0].ethicsPartial?.answeredCount, 4, 'Admin Console tracks 4/19 partial winter progress');
+
+  // 4. My Farm is the default boot Home Screen while keeping Valley Map accessible via #fm-back
+  const mainSrc = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  const bootIdx = mainSrc.indexOf('async function boot()');
+  assert.ok(bootIdx > 0);
+  const bootBody = mainSrc.slice(bootIdx);
+  assert.ok(bootBody.includes("showScreen('screen-farm')"), 'boot() opens My Farm (screen-farm) as the new home page');
+  assert.ok(mainSrc.includes("$('#fm-back').addEventListener('click', () => showScreen('screen-map'))"), 'Valley Map remains accessible from My Farm via #fm-back');
 });
 
 await Promise.all(pending);

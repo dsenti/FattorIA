@@ -18,6 +18,9 @@ import {
   drawCropHarvestItemPx, drawHarvestTruckPx,
   drawHarvestCategoryIconPx, drawHarvestQuestionIconPx,
 } from './art.js';
+import {
+  ETHICS_QUESTIONS, evaluateEthicsProfile, drawEthicsSpiderChart,
+} from '../profile.js';
 
 function rng(seed) {
   let s = (seed >>> 0) || 1;
@@ -89,7 +92,10 @@ export function openWinterAnalytics(overlay, { seasonNo, getProfile, initialStat
   let totalSpeed = Number(initialState?.totalSpeed) || 0;
   let raf = 0;
 
-  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+  const stop = () => {
+    if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    raf = 0;
+  };
   const emitProgress = () => { onProgress?.({ seasonNo, idx, totalCoins, totalSpeed }); };
 
   const drawPlot = (cv, cur, ev) => {
@@ -212,14 +218,406 @@ export function openWinterAnalytics(overlay, { seasonNo, getProfile, initialStat
   };
 
   render();
-  const loop = (now) => {
-    const sc = overlay.querySelector('#wm-scene');
-    if (sc && !overlay.hidden) {
-      drawWinterOffice(sc, now / 1000, getProfile ? getProfile() : null);
-      raf = requestAnimationFrame(loop);
+  if (typeof requestAnimationFrame === 'function') {
+    const loop = (now) => {
+      const sc = overlay.querySelector('#wm-scene');
+      if (sc && !overlay.hidden) {
+        drawWinterOffice(sc, now / 1000, getProfile ? getProfile() : null);
+        raf = requestAnimationFrame(loop);
+      }
+    };
+    raf = requestAnimationFrame(loop);
+  }
+  return stop;
+}
+
+// ================================================================== 1B. WINTER 2-QUESTIONS AI ETHICS SPIDER MODAL
+export function openWinterEthicsModal(overlay, {
+  seasonNo = 1,
+  getProfile = null,
+  questionIndices = [],
+  rewardPerQuestion = 250,
+  completionBonus = 1500,
+  onCommitBatch = null,
+  onOpenCharShop = null,
+  onOpenFarmShop = null,
+  onDone = null,
+} = {}) {
+  const qTotal = ETHICS_QUESTIONS.length;
+  const indices = Array.isArray(questionIndices)
+    ? questionIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < qTotal)
+    : [];
+  if (!overlay || indices.length === 0) {
+    onDone?.({ completedAll: false, coins: 0 });
+    const noop = () => {};
+    noop.refresh = noop;
+    return noop;
+  }
+
+  const reqFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null;
+  const cancelFrame = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null;
+  const nowSec = () => ((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000);
+
+  const initProf = getProfile ? getProfile() : null;
+  const priorAnswers = Array.isArray(initProf?.answers) ? initProf.answers : [];
+  const idxSet = new Set(indices);
+
+  let answeredBefore = 0;
+  let allPriorWereThree = true;
+  for (let i = 0; i < qTotal; i++) {
+    if (idxSet.has(i)) continue;
+    const v = priorAnswers[i];
+    if (Number.isInteger(v) && v >= 1 && v <= 5) {
+      answeredBefore += 1;
+      if (v !== 3) allPriorWereThree = false;
+    }
+  }
+
+  const draftMap = {};
+  let neutralConfirmed = false;
+  let showNeutralNudge = false;
+  let completionResult = null;
+  let raf = 0;
+
+  const stop = () => {
+    if (raf && cancelFrame) cancelFrame(raf);
+    raf = 0;
+  };
+
+  const startSceneLoop = () => {
+    stop();
+    if (!reqFrame) return;
+    const loop = (now) => {
+      const sc = overlay.querySelector('#we-scene');
+      if (sc && !overlay.hidden && !completionResult) {
+        drawWinterOffice(sc, now / 1000, getProfile ? getProfile() : null);
+        raf = reqFrame(loop);
+      }
+    };
+    raf = reqFrame(loop);
+  };
+
+  const countTouched = () =>
+    indices.filter((qIdx) => Number.isInteger(draftMap[qIdx]) && draftMap[qIdx] >= 1 && draftMap[qIdx] <= 5).length;
+
+  const headTitleText = () => {
+    const curDone = answeredBefore + countTouched();
+    return tr(
+      `Inverno Anno ${seasonNo} · Etica IA (${curDone}/${qTotal})`,
+      `Winter Year ${seasonNo} · AI Ethics (${curDone}/${qTotal})`,
+    );
+  };
+
+  const renderCompletion = () => {
+    stop();
+    const res = completionResult;
+    if (!res) return;
+    const evalRes = res.evalRes;
+    const prim = evalRes?.primary?.archetype || null;
+    const simTxt = evalRes ? `${evalRes.primary.similarity.toFixed(1)}%` : '100%';
+    const accent = prim?.accent || '#2e8555';
+
+    overlay.innerHTML =
+      '<div class="fm-card fm-we-card fm-we-complete">' +
+        '<div class="fm-card-head">' +
+          `<b>${tr('Ragno Etica IA Completato!', 'AI Ethics Spider Complete!')}</b>` +
+          `<span class="fm-we-reward-pill">+${fmtCoins(res.totalReward)} ${spriteImgHTML('u_coin', 14, 14)}</span>` +
+        '</div>' +
+        '<div class="fm-we-reward-banner">' +
+          tr(
+            `Premio totale: <b>+${fmtCoins(res.totalReward)} monete</b> + <b>Cappello Smeraldo Etica-IA</b> e <b>Maglietta Oro Pioniere</b> sbloccati gratis!`,
+            `Total reward: <b>+${fmtCoins(res.totalReward)} coins</b> + free <b>Agri-AI Emerald Hat</b> & <b>Pioneer Gold Tee</b> unlocked!`,
+          ) +
+        '</div>' +
+        (prim
+          ? `<div class="fm-we-arch-box" style="border-color:${accent}">` +
+              `<div class="fm-we-arch-kicker">${tr('Il tuo Archetipo Etico IA', 'Your AI-Ethics Archetype')} · <b>${simTxt} ${tr('affinità', 'match')}</b></div>` +
+              `<div class="fm-we-arch-title" style="color:${accent}">${isEn() ? prim.playfulNameEn : prim.playfulName}</div>` +
+              `<div class="fm-we-arch-sub">${isEn() ? prim.canonicalNameEn : prim.canonicalName}</div>` +
+            '</div>'
+          : '') +
+        '<div class="fm-we-spider-box">' +
+          '<canvas id="we-spider-cv" width="276" height="246"></canvas>' +
+        '</div>' +
+        '<div class="fm-we-shop-callout">' +
+          tr(
+            'Hai completato tutte le 19 domande! Visita ora il <b>Negozio Personaggio & Gadget</b> per personalizzare il tuo contadino e acquistare compagni robotici!',
+            'You answered all 19 questions! Visit the <b>Character & Gadget Shop</b> now to customize your farmer and buy futuristic companions!',
+          ) +
+        '</div>' +
+        '<div class="fm-we-cta-stack">' +
+          `<button type="button" class="btn primary" id="we-open-char-shop">${tr('Vai al Negozio Personaggio & Gadget ➜', 'Go to Character & Gadget Shop ➜')}</button>` +
+          '<div class="fm-we-cta-row">' +
+            `<button type="button" class="btn olive" id="we-open-farm-shop">${tr('Apri Negozio Fattoria ➜', 'Open Farm Shop ➜')}</button>` +
+            `<button type="button" class="btn" id="we-continue-winter">${tr('Continua all\'analisi invernale ➜', 'Continue to Winter Curves ➜')}</button>` +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    overlay.hidden = false;
+
+    const cardEl = overlay.querySelector('.fm-card');
+    if (cardEl) cardEl.scrollTop = 0;
+
+    const spiderCv = overlay.querySelector('#we-spider-cv');
+    if (spiderCv && evalRes && typeof window !== 'undefined') {
+      drawEthicsSpiderChart(spiderCv, evalRes.dims, accent);
+      if (reqFrame) {
+        reqFrame(() => {
+          if (spiderCv.isConnected) drawEthicsSpiderChart(spiderCv, evalRes.dims, accent);
+        });
+      }
+    }
+
+    overlay.querySelector('#we-open-char-shop')?.addEventListener('click', () => {
+      stop();
+      if (onOpenCharShop) onOpenCharShop({ completedAll: true, coins: res.totalReward });
+      else onDone?.({ completedAll: true, coins: res.totalReward });
+    });
+
+    overlay.querySelector('#we-open-farm-shop')?.addEventListener('click', () => {
+      stop();
+      if (onOpenFarmShop) onOpenFarmShop({ completedAll: true, coins: res.totalReward });
+      else onDone?.({ completedAll: true, coins: res.totalReward });
+    });
+
+    overlay.querySelector('#we-continue-winter')?.addEventListener('click', () => {
+      stop();
+      onDone?.({ completedAll: true, coins: res.totalReward });
+    });
+  };
+
+  const renderQuestions = () => {
+    const batchCoins = indices.length * rewardPerQuestion;
+    const completesAll = (answeredBefore + indices.length) >= qTotal;
+    const curProf = getProfile ? getProfile() : initProf;
+    const claimBonus = completesAll && !curProf?.rewardClaimed ? completionBonus : 0;
+    const touchedCount = countTouched();
+    const allReady = touchedCount === indices.length;
+
+    const segsHTML = Array.from({ length: qTotal }, (_, i) => {
+      const priorDone = !idxSet.has(i) && Number.isInteger(priorAnswers[i]) && priorAnswers[i] >= 1 && priorAnswers[i] <= 5;
+      const curDone = idxSet.has(i) && Number.isInteger(draftMap[i]) && draftMap[i] >= 1 && draftMap[i] <= 5;
+      const cls = (priorDone || curDone) ? ' done' : idxSet.has(i) ? ' cur' : '';
+      return `<i class="fm-we-seg${cls}" data-we-seg="${i}"></i>`;
+    }).join('');
+
+    const introTxt = indices.length === 1
+      ? tr(
+        'Ultima domanda invernale! Muovi il cursore da 1 a 5 (nessuna risposta sbagliata) per completare il tuo Ragno Etico IA e sbloccare il super bonus.',
+        'Final winter question! Move the slider from 1 to 5 (no wrong answers) to complete your AI Ethics Spider and unlock the completion bonus.',
+      )
+      : tr(
+        'Fuori nevica! Rispondi a 2 domande sull\'Etica IA (1–5, nessuna risposta sbagliata) per costruire il tuo Spider Diagram e guadagnare monete.',
+        'Snow falls outside! Answer 2 AI Ethics questions (1–5, no wrong answers) to build your Spider Diagram and earn coins.',
+      );
+
+    const qCardsHTML = indices.map((qIdx) => {
+      const q = ETHICS_QUESTIONS[qIdx];
+      const isFarmQ = /\b(farm|agricultur|crop|field)\b/i.test(q.qEn);
+      const catLabel = isFarmQ
+        ? tr('In fattoria', 'On your farm')
+        : tr('Vita & Etica IA', 'Life & AI Ethics');
+      const catCls = isFarmQ ? 'farm' : 'life';
+      const val = draftMap[qIdx];
+      const touched = Number.isInteger(val) && val >= 1 && val <= 5;
+      const shownVal = touched ? val : 3;
+      const pct = ((shownVal - 1) / 4) * 100;
+      const curLabel = touched
+        ? `${val}/5 · ${isEn() ? q.labelsEn[val - 1] : q.labels[val - 1]}`
+        : tr('Muovi il cursore (1–5)', 'Slide 1–5');
+      const ticks = [1, 2, 3, 4, 5].map((n) =>
+        `<span class="pf-qtick${touched && val === n ? ' on' : ''}" data-we-qidx="${qIdx}" data-we-qval="${n}"><i></i><b>${n}</b></span>`,
+      ).join('');
+
+      return `<div class="fm-we-qcard${touched ? ' done' : ''}" data-we-qcard="${qIdx}">` +
+        '<div class="fm-we-qhead">' +
+          '<span class="fm-we-qbadges">' +
+            `<span class="pf-qnum">${q.id}</span>` +
+            `<span class="fm-we-qtag ${catCls}">${catLabel}</span>` +
+          '</span>' +
+          `<span class="pf-qval${touched ? ' on' : ''}" id="we-qval-${qIdx}">${curLabel}</span>` +
+        '</div>' +
+        `<div class="fm-we-qtext">${isEn() ? q.qEn : q.q}</div>` +
+        `<div class="pf-slider-wrap${touched ? ' touched' : ''}" data-we-qwrap="${qIdx}" style="--pct:${pct}%">` +
+          `<input type="range" class="pf-range" id="we-qrange-${qIdx}" data-we-qrange="${qIdx}" min="1" max="5" step="1" value="${shownVal}" aria-label="${q.id}: ${isEn() ? q.qEn : q.q}">` +
+          `<div class="pf-slider-ticks" aria-hidden="true">${ticks}</div>` +
+        '</div>' +
+        '<div class="pf-qends">' +
+          `<span>1 = ${isEn() ? q.minLblEn : q.minLbl}</span>` +
+          `<span>5 = ${isEn() ? q.maxLblEn : q.maxLbl}</span>` +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    const nudgeTxt = tr(
+      'Hai scelto 3 (neutrale) su tutte le domande finora: tocca di nuovo Conferma se sei davvero neutrale, oppure sposta un cursore!',
+      'You picked 3 (neutral) on every question so far: tap Confirm again if you truly feel neutral, or adjust a slider!',
+    );
+
+    const submitLbl = completesAll
+      ? tr(
+        `Completa il Ragno IA (+${fmtCoins(batchCoins + claimBonus)} monete!) ➜`,
+        `Complete AI Spider (+${fmtCoins(batchCoins + claimBonus)} coins!) ➜`,
+      )
+      : tr(
+        `Riscuoti +${fmtCoins(batchCoins)} monete & Continua ➜`,
+        `Claim +${fmtCoins(batchCoins)} Coins & Continue ➜`,
+      );
+
+    overlay.innerHTML =
+      '<div class="fm-card fm-we-card">' +
+        '<div class="fm-card-head">' +
+          `<b id="we-head-title">${headTitleText()}</b>` +
+          `<span class="fm-we-reward-pill">+${fmtCoins(batchCoins)} ${spriteImgHTML('u_coin', 13, 13)}</span>` +
+        '</div>' +
+        '<canvas class="fm-winter-scene fm-we-scene" id="we-scene" width="268" height="86"></canvas>' +
+        '<div class="fm-we-prog-box">' +
+          `<div class="fm-we-prog" aria-hidden="true">${segsHTML}</div>` +
+          `<div class="fm-we-intro">${introTxt}</div>` +
+        '</div>' +
+        `<div class="fm-we-qlist">${qCardsHTML}</div>` +
+        `<div class="fm-note warn fm-we-nudge" id="we-nudge" ${showNeutralNudge ? '' : 'hidden'}>${nudgeTxt}</div>` +
+        '<div class="fm-actions">' +
+          `<button type="button" class="btn primary" id="we-submit" ${allReady ? '' : 'disabled'}>${submitLbl}</button>` +
+        '</div>' +
+      '</div>';
+    overlay.hidden = false;
+
+    const sceneCv = overlay.querySelector('#we-scene');
+    if (sceneCv) drawWinterOffice(sceneCv, nowSec(), getProfile ? getProfile() : null);
+
+    const setAnswerValue = (qIdx, val) => {
+      if (!idxSet.has(qIdx) || !Number.isInteger(val) || val < 1 || val > 5) return;
+      const rangeEl = overlay.querySelector(`#we-qrange-${qIdx}`);
+      if (rangeEl && Number(rangeEl.value) !== val) rangeEl.value = String(val);
+
+      const wrapEl = overlay.querySelector(`[data-we-qwrap="${qIdx}"]`);
+      if (wrapEl) {
+        wrapEl.classList.add('touched');
+        wrapEl.style.setProperty('--pct', `${((val - 1) / 4) * 100}%`);
+      }
+
+      if (draftMap[qIdx] !== val) {
+        draftMap[qIdx] = val;
+        neutralConfirmed = false;
+        showNeutralNudge = false;
+        const nudgeEl = overlay.querySelector('#we-nudge');
+        if (nudgeEl) nudgeEl.hidden = true;
+      }
+
+      const card = overlay.querySelector(`[data-we-qcard="${qIdx}"]`);
+      card?.classList.add('done');
+      card?.querySelectorAll('.pf-qtick').forEach((tk) => {
+        tk.classList.toggle('on', Number(tk.dataset.weQval) === val);
+      });
+
+      const qObj = ETHICS_QUESTIONS[qIdx];
+      const valEl = overlay.querySelector(`#we-qval-${qIdx}`);
+      if (valEl && qObj) {
+        valEl.classList.add('on');
+        valEl.textContent = `${val}/5 · ${isEn() ? qObj.labelsEn[val - 1] : qObj.labels[val - 1]}`;
+      }
+
+      const segEl = overlay.querySelector(`[data-we-seg="${qIdx}"]`);
+      if (segEl) {
+        segEl.classList.remove('cur');
+        segEl.classList.add('done');
+      }
+
+      const headEl = overlay.querySelector('#we-head-title');
+      if (headEl) headEl.textContent = headTitleText();
+
+      const subBtn = overlay.querySelector('#we-submit');
+      if (subBtn) subBtn.disabled = countTouched() < indices.length;
+    };
+
+    overlay.querySelectorAll('[data-we-qwrap]').forEach((wrap) => {
+      const qIdx = Number(wrap.dataset.weQwrap);
+      const rngEl = wrap.querySelector('input[data-we-qrange]');
+      if (!rngEl) return;
+      let downX = 0;
+      let downY = 0;
+      const commitFromRange = () => setAnswerValue(qIdx, Number(rngEl.value));
+      rngEl.addEventListener('input', commitFromRange);
+      rngEl.addEventListener('change', commitFromRange);
+      rngEl.addEventListener('keyup', (e) => {
+        if (e.key?.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key === ' ' || e.key === 'Enter') {
+          commitFromRange();
+        }
+      });
+      // Deliberately clicking/tapping midpoint 3 on the slider track/thumb registers 3 across all browsers!
+      const recordDown = (e) => {
+        downX = typeof e.clientX === 'number' ? e.clientX : 0;
+        downY = typeof e.clientY === 'number' ? e.clientY : 0;
+      };
+      const onRelease = (e) => {
+        if (e.target?.closest?.('.pf-qtick')) return;
+        const cx = typeof e.clientX === 'number' ? e.clientX : downX;
+        const cy = typeof e.clientY === 'number' ? e.clientY : downY;
+        if (Math.hypot(cx - downX, cy - downY) < 14) {
+          if (reqFrame) reqFrame(commitFromRange);
+          else commitFromRange();
+        }
+      };
+      wrap.addEventListener('pointerdown', recordDown, true);
+      wrap.addEventListener('mousedown', recordDown, true);
+      wrap.addEventListener('pointerup', onRelease, true);
+      wrap.addEventListener('mouseup', onRelease, true);
+      wrap.addEventListener('click', onRelease, true);
+    });
+
+    overlay.querySelectorAll('.pf-qtick[data-we-qval]').forEach((tk) => {
+      tk.addEventListener('click', () => {
+        setAnswerValue(Number(tk.dataset.weQidx), Number(tk.dataset.weQval));
+      });
+    });
+
+    overlay.querySelector('#we-submit')?.addEventListener('click', () => {
+      if (countTouched() < indices.length) return;
+      const allCurrentThree = indices.every((qIdx) => draftMap[qIdx] === 3);
+      if (allCurrentThree && answeredBefore >= 2 && allPriorWereThree && !neutralConfirmed) {
+        neutralConfirmed = true;
+        showNeutralNudge = true;
+        const nudgeEl = overlay.querySelector('#we-nudge');
+        if (nudgeEl) {
+          nudgeEl.hidden = false;
+          nudgeEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+      }
+
+      const res = onCommitBatch
+        ? onCommitBatch({ ...draftMap })
+        : { completedAll: completesAll, totalReward: batchCoins + claimBonus, profile: getProfile ? getProfile() : null };
+
+      if (!res?.completedAll) {
+        stop();
+        onDone?.({ completedAll: false, coins: res?.totalReward ?? batchCoins });
+        return;
+      }
+
+      const finalProf = res.profile || (getProfile ? getProfile() : null);
+      const evalRes = finalProf?.answers ? evaluateEthicsProfile(finalProf.answers) : null;
+      completionResult = {
+        totalReward: res.totalReward ?? (batchCoins + claimBonus),
+        profile: finalProf,
+        evalRes,
+      };
+      renderCompletion();
+    });
+  };
+
+  renderQuestions();
+  startSceneLoop();
+
+  stop.refresh = () => {
+    if (overlay.hidden) return;
+    if (completionResult) renderCompletion();
+    else {
+      renderQuestions();
+      startSceneLoop();
     }
   };
-  raf = requestAnimationFrame(loop);
   return stop;
 }
 

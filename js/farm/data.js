@@ -1,6 +1,7 @@
 // Capstone Game: "La mia fattoria" / "My Farm" — Data, Economy, Upgrade Tracks, Crops,
 // Threat Compatibility Rules, Consulting Bank, Harvest Decision Trees & Save Sanitization.
 // Zero raw emoji; 100% bilingual IT / EN via tr() / isEn().
+import { CONFIG } from '../config.js';
 import { tr, isEn } from '../i18n.js';
 
 export const FARM_VERSION = 1;
@@ -818,13 +819,15 @@ export function defaultField(owned = false) {
 }
 
 export function defaultFarm() {
+  const forceWhole = Boolean(CONFIG.UNLOCK_WHOLE_GAME);
   return {
     version: FARM_VERSION,
-    unlocked: false,
-    part2Unlocked: false,
+    unlocked: forceWhole,
+    part2Unlocked: forceWhole,
     notifiedUnlock: false,
     seenHelp: false,
     season: 1,
+    lastEthicsSeason: 0,
     totalHarvests: 0,
     consultingRight: 0,
     fields: [
@@ -912,13 +915,15 @@ export function sanitizeFarm(raw) {
     return { owned, cropId, unlockedCrops, upgrades, photos, birdModel, harvestBoard, lastHarvestVariant };
   });
 
+  const forceWhole = Boolean(CONFIG.UNLOCK_WHOLE_GAME);
   return {
     version: FARM_VERSION,
-    unlocked: raw.unlocked === true,
-    part2Unlocked: raw.part2Unlocked === true,
+    unlocked: forceWhole || raw.unlocked === true,
+    part2Unlocked: forceWhole || raw.part2Unlocked === true,
     notifiedUnlock: raw.notifiedUnlock === true,
     seenHelp: raw.seenHelp === true,
     season: Math.max(1, posInt(raw.season, 1)),
+    lastEthicsSeason: posInt(raw.lastEthicsSeason, 0),
     totalHarvests: posInt(raw.totalHarvests, 0),
     consultingRight: posInt(raw.consultingRight, 0),
     fields,

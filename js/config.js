@@ -19,6 +19,9 @@ export const CONFIG = {
   // Temporary classroom toggle: unlocks all Stations 1-7 and their levels, while My Farm remains strictly gated behind Spider + password.
   UNLOCK_ALL_PREVIOUS_LEVELS: true,
 
+  // Full game unlock: unlocks the entire game (Stations 1-7 + My Farm Part 1 & Part 2) without lecture passwords or pre-Spider gates, with My Farm as the home screen.
+  UNLOCK_WHOLE_GAME: true,
+
   // Bump when the saved-state format changes in an incompatible way.
   STORAGE_KEY: 'fateai-valle-v1',
 

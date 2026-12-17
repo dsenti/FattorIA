@@ -10,6 +10,7 @@ import {
 } from './cloud.js';
 import { VALLEY_ITEMS, drawValleyPreview } from './valley.js';
 import {
+  ETHICS_EPOCH,
   ETHICS_QUESTIONS,
   ETHICS_DIMENSIONS,
   ETHICS_ARCHETYPES,
@@ -458,13 +459,14 @@ function openEditModal(player) {
     saveBtn.addEventListener('click', async () => {
       saveBtn.disabled = true;
       const orderedValley = VALLEY_ITEMS.map((i) => i.id).filter((id) => draftValley.has(id));
-      // Preserve both avatar AND ethics so admin coin/valley edits never drop spider data!
+      // Preserve avatar, completed ethics AND partial Winter ethics so admin coin/valley edits never drop spider data!
       const res = await adminUpdatePlayer(adminPass, player.playerId, {
         coins: draftCoins,
         totalEarned: draftTotal,
         valley: orderedValley,
         avatar: player.avatar,
         ethics: player.ethics,
+        ethicsPartial: player.ethicsPartial,
       });
       saveBtn.disabled = false;
       if (!res.ok) {
@@ -521,6 +523,7 @@ function extractNormalizedAnswers(rawEthics) {
 function resolvePlayerEthics(player) {
   const raw = player?.ethics;
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.epoch !== undefined && Number(raw.epoch) < ETHICS_EPOCH) return null;
 
   const answers = extractNormalizedAnswers(raw);
   const ev = answers ? evaluateEthicsProfile(answers) : null;
@@ -577,6 +580,8 @@ function resolvePlayerEthics(player) {
     : null;
 
   const exportEthics = {
+    status: 'complete',
+    epoch: ETHICS_EPOCH,
     version: raw.version || 2,
     updatedAt,
     answers: answers ? answers.slice() : null,
@@ -609,17 +614,42 @@ function resolvePlayerEthics(player) {
   };
 }
 
-function buildClassEthicsDataset() {
-  const entries = allPlayers.map((player) => ({
-    player,
-    resolved: resolvePlayerEthics(player),
-  }));
+function resolveAdminPartialEthics(player) {
+  const part = player?.ethicsPartial;
+  if (!part || typeof part !== 'object') return null;
+  if (Number(part.epoch || 0) < ETHICS_EPOCH) return null;
+  if (!Array.isArray(part.answers)) return null;
+  const answers = Array.from({ length: ETHICS_QUESTIONS.length }, (_, i) => {
+    const v = part.answers[i];
+    return Number.isInteger(v) && v >= 1 && v <= 5 ? v : null;
+  });
+  const answeredCount = answers.filter((v) => v !== null).length;
+  if (answeredCount <= 0 || answeredCount >= ETHICS_QUESTIONS.length) return null;
+  return {
+    epoch: ETHICS_EPOCH,
+    answeredCount,
+    total: ETHICS_QUESTIONS.length,
+    answers,
+  };
+}
 
-  // Sort completed accounts first, then alphabetically by nameKey / nameLabel
+function buildClassEthicsDataset() {
+  const entries = allPlayers.map((player) => {
+    const resolved = resolvePlayerEthics(player);
+    const partial = resolved ? null : resolveAdminPartialEthics(player);
+    return { player, resolved, partial };
+  });
+
+  // Sort completed accounts first, then in-progress Winter accounts (highest X/19 first), then alphabetically
   const sortedEntries = entries.slice().sort((a, b) => {
     const aDone = Boolean(a.resolved);
     const bDone = Boolean(b.resolved);
     if (aDone !== bDone) return aDone ? -1 : 1;
+    if (!aDone && !bDone) {
+      const aCnt = a.partial?.answeredCount || 0;
+      const bCnt = b.partial?.answeredCount || 0;
+      if (aCnt !== bCnt) return bCnt - aCnt;
+    }
     const ak = (a.player.nameKey || a.player.nameLabel || '').toLowerCase();
     const bk = (b.player.nameKey || b.player.nameLabel || '').toLowerCase();
     return ak.localeCompare(bk);
@@ -627,7 +657,9 @@ function buildClassEthicsDataset() {
 
   const completedEntries = sortedEntries.filter((e) => Boolean(e.resolved));
   const pendingEntries = sortedEntries.filter((e) => !e.resolved);
+  const inProgressEntries = pendingEntries.filter((e) => Boolean(e.partial));
   const completedCount = completedEntries.length;
+  const inProgressCount = inProgressEntries.length;
   const totalAccounts = sortedEntries.length;
 
   const archetypeCounts = {};
@@ -637,6 +669,7 @@ function buildClassEthicsDataset() {
   let highestDimIdx = 0;
   let lowestDimIdx = 0;
 
+  // Class Spider analytics strictly average ONLY completed 19/19 Spiders!
   if (completedCount > 0) {
     const sums = new Array(ETHICS_DIMENSIONS.length).fill(0);
     for (const { resolved } of completedEntries) {
@@ -662,8 +695,10 @@ function buildClassEthicsDataset() {
     sortedEntries,
     completedEntries,
     pendingEntries,
+    inProgressEntries,
     totalAccounts,
     completedCount,
+    inProgressCount,
     classMeanDims,
     archetypeCounts,
     sortedArchetypes,
@@ -717,6 +752,8 @@ function downloadEthicsCSV() {
     'player_id',
     'name_key',
     'name_label',
+    'status',
+    'answered_count',
     'quiz_completed',
     'updated_at',
     'primary_archetype_id',
@@ -731,17 +768,8 @@ function downloadEthicsCSV() {
   ];
 
   const rows = [headers.join(',')];
-  for (const { player, resolved } of ds.sortedEntries) {
-    if (!resolved) {
-      const emptyEthics = new Array(headers.length - 4).fill('');
-      rows.push([
-        csvCell(player.playerId),
-        csvCell(player.nameKey || ''),
-        csvCell(player.nameLabel || ''),
-        'false',
-        ...emptyEthics,
-      ].join(','));
-    } else {
+  for (const { player, resolved, partial } of ds.sortedEntries) {
+    if (resolved) {
       const dimVals = resolved.dims.map((d) => d.toFixed(4));
       const qVals = ETHICS_QUESTIONS.map((q, idx) => {
         if (resolved.answers && Number.isInteger(resolved.answers[idx])) return String(resolved.answers[idx]);
@@ -752,6 +780,8 @@ function downloadEthicsCSV() {
         csvCell(player.playerId),
         csvCell(player.nameKey || ''),
         csvCell(player.nameLabel || ''),
+        'complete',
+        String(ETHICS_QUESTIONS.length),
         'true',
         csvCell(resolved.updatedAt || ''),
         csvCell(resolved.primaryArch.id),
@@ -764,6 +794,33 @@ function downloadEthicsCSV() {
         ...dimVals,
         ...qVals,
       ].join(','));
+    } else if (partial && partial.answeredCount > 0) {
+      const emptyMetaAndDims = new Array(8 + CSV_DIM_COLUMNS.length).fill('');
+      const qVals = ETHICS_QUESTIONS.map((_, idx) => {
+        const v = partial.answers[idx];
+        return Number.isInteger(v) && v >= 1 && v <= 5 ? String(v) : '';
+      });
+      rows.push([
+        csvCell(player.playerId),
+        csvCell(player.nameKey || ''),
+        csvCell(player.nameLabel || ''),
+        'partial',
+        String(partial.answeredCount),
+        'false',
+        ...emptyMetaAndDims,
+        ...qVals,
+      ].join(','));
+    } else {
+      const emptyEthics = new Array(headers.length - 6).fill('');
+      rows.push([
+        csvCell(player.playerId),
+        csvCell(player.nameKey || ''),
+        csvCell(player.nameLabel || ''),
+        'pending',
+        '0',
+        'false',
+        ...emptyEthics,
+      ].join(','));
     }
   }
 
@@ -771,8 +828,8 @@ function downloadEthicsCSV() {
   const csvContent = '\uFEFF' + rows.join('\r\n') + '\r\n';
   triggerBlobDownload('fattoria_ai_ethics_spiders.csv', 'text/csv;charset=utf-8', csvContent);
   toast(tr(
-    `CSV scaricato (${ds.completedCount}/${ds.totalAccounts} ragni completati)!`,
-    `CSV downloaded (${ds.completedCount}/${ds.totalAccounts} completed spiders)!`,
+    `CSV scaricato (${ds.completedCount} completi, ${ds.inProgressCount} in corso su ${ds.totalAccounts})!`,
+    `CSV downloaded (${ds.completedCount} complete, ${ds.inProgressCount} partial of ${ds.totalAccounts})!`,
   ));
 }
 
@@ -780,22 +837,47 @@ function downloadEthicsJSON() {
   const ds = buildClassEthicsDataset();
   const payload = {
     exportedAt: new Date().toISOString(),
+    ethicsEpoch: ETHICS_EPOCH,
     totalAccounts: ds.totalAccounts,
     completedCount: ds.completedCount,
+    inProgressCount: ds.inProgressCount,
     dimensionsMeta: ETHICS_DIMENSIONS,
     questionsMeta: ETHICS_QUESTIONS,
     classAverageDims: ds.classMeanDims ? ds.classMeanDims.map((d) => Number(d.toFixed(4))) : null,
     archetypeCounts: ds.archetypeCounts,
-    players: ds.sortedEntries.map(({ player, resolved }) => ({
-      playerId: player.playerId,
-      nameKey: player.nameKey || '',
-      nameLabel: player.nameLabel,
-      quizCompleted: Boolean(resolved),
-      coins: player.coins ?? 0,
-      totalEarned: player.totalEarned ?? 0,
-      avatar: player.avatar || null,
-      ethics: resolved ? resolved.exportEthics : null,
-    })),
+    players: ds.sortedEntries.map(({ player, resolved, partial }) => {
+      const status = resolved ? 'complete' : (partial ? 'partial' : 'pending');
+      const answeredCount = resolved ? ETHICS_QUESTIONS.length : (partial ? partial.answeredCount : 0);
+      const partialExport = partial
+        ? {
+            status: 'partial',
+            epoch: ETHICS_EPOCH,
+            answeredCount: partial.answeredCount,
+            total: partial.total,
+            updatedAt: null,
+            answers: partial.answers.slice(),
+            answersByQuestion: Object.fromEntries(ETHICS_QUESTIONS.map((q, i) => [q.id, partial.answers[i]])),
+            dims: null,
+            percentages: null,
+            primaryArchetypeId: null,
+            secondaryArchetypeId: null,
+            mostInfluentialQuestionId: null,
+          }
+        : null;
+      return {
+        playerId: player.playerId,
+        nameKey: player.nameKey || '',
+        nameLabel: player.nameLabel,
+        status,
+        answeredCount,
+        quizCompleted: Boolean(resolved),
+        coins: player.coins ?? 0,
+        totalEarned: player.totalEarned ?? 0,
+        avatar: player.avatar || null,
+        ethics: resolved ? resolved.exportEthics : partialExport,
+        ethicsPartial: partial ? { ...partial } : null,
+      };
+    }),
   };
 
   triggerBlobDownload(
@@ -804,8 +886,8 @@ function downloadEthicsJSON() {
     JSON.stringify(payload, null, 2),
   );
   toast(tr(
-    `JSON completo scaricato (${ds.totalAccounts} account)!`,
-    `Full JSON downloaded (${ds.totalAccounts} accounts)!`,
+    `JSON completo scaricato (${ds.completedCount} completi, ${ds.inProgressCount} in corso, ${ds.totalAccounts} account)!`,
+    `Full JSON downloaded (${ds.completedCount} complete, ${ds.inProgressCount} partial, ${ds.totalAccounts} accounts)!`,
   ));
 }
 
@@ -855,12 +937,19 @@ function renderEthicsOverview(ds) {
 
   if (ds.completedCount === 0) {
     lastClassMeanDims = null;
+    const inProgBanner = ds.inProgressCount > 0
+      ? `<div style="margin-bottom:8px;padding:7px 11px;border-radius:10px;background:#e6f6ec;border:1.5px solid #2e8555;color:#185a37;font-size:13.5px;font-weight:700">${tr(
+          `Domande invernali in corso: ${ds.inProgressCount} su ${ds.totalAccounts} studenti hanno già iniziato il nuovo Spider (2 domande ogni Inverno)!`,
+          `Winter questions in progress: ${ds.inProgressCount} of ${ds.totalAccounts} students have already started the new Spider (2 questions each Winter)!`,
+        )}</div>`
+      : '';
     box.innerHTML =
       '<div class="admin-panel">' +
         `<h2>${tr('Panoramica Classe (Proiettore)', 'Class Overview (Beamer)')}</h2>` +
+        inProgBanner +
         `<p class="admin-note" style="margin-bottom:0">${tr(
-          `Nessuno dei <b>${ds.totalAccounts}</b> account registrati ha ancora completato il Test Etica IA nel Profilo Contadino. Appena almeno uno studente salva le 19 risposte, qui appariranno il <b>Ragno Medio a 8 Assi della Classe</b>, la distribuzione degli archetipi e il confronto Agri-IA vs Vita Personale!`,
-          `None of the <b>${ds.totalAccounts}</b> registered accounts has completed the AI Ethics Spider Test in their Farmer Profile yet. As soon as at least one student submits all 19 answers, the live <b>Class-Average 8-Axis Spider Diagram</b>, archetype distribution, and Agri-AI vs. Personal Life comparison will appear here!`,
+          `Nessuno dei <b>${ds.totalAccounts}</b> account registrati ha ancora completato tutte le 19 risposte invernali dello Spider Etica IA. Appena almeno uno studente raggiunge <b>19/19</b>, qui appariranno il <b>Ragno Medio a 8 Assi della Classe</b>, la distribuzione degli archetipi e il confronto Agri-IA vs Vita Personale!`,
+          `None of the <b>${ds.totalAccounts}</b> registered accounts has completed all 19 Winter AI Ethics Spider questions yet. As soon as at least one student reaches <b>19/19</b>, the live <b>Class-Average 8-Axis Spider Diagram</b>, archetype distribution, and Agri-AI vs. Personal Life comparison will appear here!`,
         )}</p>` +
       '</div>';
     return;
@@ -951,12 +1040,19 @@ function renderEthicsOverview(ds) {
     '</div>';
   }).join('');
 
+  const completionSub = ds.inProgressCount > 0
+    ? tr(
+        `${completionPct}% completi · ${ds.inProgressCount} in corso tra gli inverni`,
+        `${completionPct}% complete · ${ds.inProgressCount} in progress across Winters`,
+      )
+    : tr(`${completionPct}% degli account registrati`, `${completionPct}% of registered accounts`);
+
   box.innerHTML =
     '<div class="adm-ethics-stats">' +
       '<div class="adm-estat">' +
         `<span class="adm-estat-lbl">${tr('Test completati', 'Completed quizzes')}</span>` +
         `<b class="adm-estat-val">${ds.completedCount} / ${ds.totalAccounts}</b>` +
-        `<span class="adm-estat-sub">${tr(`${completionPct}% degli account registrati`, `${completionPct}% of registered accounts`)}</span>` +
+        `<span class="adm-estat-sub">${esc(completionSub)}</span>` +
       '</div>' +
       `<div class="adm-estat" style="box-shadow:var(--frame),var(--drop),inset 0 4px 0 ${topArchEntry.arch.accent}">` +
         `<span class="adm-estat-lbl">${tr('Personalità più comune', 'Most common personality')}</span>` +
@@ -1021,7 +1117,7 @@ function renderEthicsStudentsList(ds) {
   if (!listEl || !countEl) return;
 
   const prevPendingEl = listEl.querySelector('details.adm-pending-box');
-  const pendingOpen = prevPendingEl ? prevPendingEl.open : (ds.completedCount === 0);
+  const pendingOpen = prevPendingEl ? prevPendingEl.open : (ds.completedCount === 0 || ds.inProgressCount > 0);
 
   const en = isEn();
   const q = ($('#admin-ethics-search')?.value || '').trim().toLowerCase();
@@ -1042,9 +1138,12 @@ function renderEthicsStudentsList(ds) {
     return hay.includes(q);
   });
 
-  countEl.textContent = filteredCompleted.length === ds.completedCount
+  const countParts = filteredCompleted.length === ds.completedCount
     ? tr(`${ds.completedCount} completati su ${ds.totalAccounts}`, `${ds.completedCount} of ${ds.totalAccounts} completed`)
     : tr(`${filteredCompleted.length} mostrati (${ds.completedCount} completati)`, `${filteredCompleted.length} shown (${ds.completedCount} completed)`);
+  countEl.textContent = ds.inProgressCount > 0
+    ? `${countParts} · ${tr(`${ds.inProgressCount} in corso`, `${ds.inProgressCount} in progress`)}`
+    : countParts;
 
   let completedHTML = '';
   if (!ds.totalAccounts) {
@@ -1054,8 +1153,12 @@ function renderEthicsStudentsList(ds) {
     )}</p>`;
   } else if (!ds.completedCount) {
     completedHTML = `<p class="sheet-note">${tr(
-      'Nessuno studente ha ancora completato il test delle 19 domande. Vedi sotto l\'elenco degli account in attesa.',
-      'No student has completed the 19-question quiz yet. See the pending accounts section below.',
+      ds.inProgressCount > 0
+        ? `Nessuno studente ha ancora raggiunto 19/19 (${ds.inProgressCount} in corso tra gli inverni qui sotto).`
+        : 'Nessuno studente ha ancora completato le 19 domande invernali. Vedi sotto l\'elenco degli account in attesa.',
+      ds.inProgressCount > 0
+        ? `No student has reached 19/19 yet (${ds.inProgressCount} in progress across Winters below).`
+        : 'No student has completed the 19 Winter questions yet. See the pending accounts section below.',
     )}</p>`;
   } else if (!filteredCompleted.length) {
     completedHTML = `<p class="sheet-note">${tr(
@@ -1102,21 +1205,34 @@ function renderEthicsStudentsList(ds) {
     ? ds.pendingEntries.filter(({ player }) =>
       `${player.nameLabel} ${player.nameKey || ''}`.toLowerCase().includes(q))
     : ds.pendingEntries;
+  const filteredInProgressCount = filteredPending.filter((e) => Boolean(e.partial)).length;
+
+  const pendingSummaryTxt = filteredInProgressCount > 0
+    ? tr(
+        `In corso tra gli inverni (${filteredInProgressCount}) e in attesa (${filteredPending.length} totali non ancora a 19/19)`,
+        `In progress across Winters (${filteredInProgressCount}) & pending (${filteredPending.length} total not yet at 19/19)`,
+      )
+    : tr(
+        `Account che non hanno ancora completato il test (${filteredPending.length})`,
+        `Accounts that haven't completed the test yet (${filteredPending.length})`,
+      );
 
   const pendingHTML = filteredPending.length
     ? `<details class="adm-pending-box"${pendingOpen ? ' open' : ''}>` +
-        `<summary>${tr(
-          `Account che non hanno ancora completato il test (${filteredPending.length})`,
-          `Accounts that haven't completed the test yet (${filteredPending.length})`,
-        )}</summary>` +
+        `<summary>${pendingSummaryTxt}</summary>` +
         '<div class="adm-pending-grid">' +
-          filteredPending.map(({ player }, idx) =>
-            '<span class="adm-pending-chip">' +
+          filteredPending.map(({ player, partial }, idx) => {
+            const progPill = partial
+              ? ` <b class="adm-partial-pill" style="display:inline-block;padding:1px 7px;border-radius:999px;background:#e6f6ec;border:1.5px solid #2e8555;color:#185a37;font-size:11.5px;font-weight:700">(${partial.answeredCount}/${partial.total})</b>`
+              : '';
+            const chipStyle = partial ? ' style="border-color:#2e8555;background:#f4fbf6"' : '';
+            return `<span class="adm-pending-chip"${chipStyle}>` +
               `<canvas class="adm-face" data-pface="${idx}" width="24" height="24" style="width:24px;height:24px" aria-hidden="true"></canvas>` +
               `<span>${esc(player.nameLabel)}</span>` +
+              progPill +
               (player.nameKey ? `<span class="adm-stu-key">${esc(player.nameKey)}</span>` : '') +
-            '</span>',
-          ).join('') +
+            '</span>';
+          }).join('') +
         '</div>' +
       '</details>'
     : '';

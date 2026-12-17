@@ -22,15 +22,36 @@ import {
 import {
   drawFarmsteadScene, fieldUVToNorm, farmhouseDoorNorm, getComputerDeskNorm, tractorSeedPose, drawShopItemIcon,
 } from './art.js';
-import { drawFarmerAvatarCanvas } from '../profile.js';
 import {
-  openWinterAnalytics, openBirdTrainer, openFungusLab, openSoilSampler,
+  ETHICS_QUESTIONS, isValidEthicsAnswers, buildEthicsRecord,
+  sanitizeProfile, drawFarmerAvatarCanvas, renderTopbarProfileIcons,
+} from '../profile.js';
+import {
+  openWinterAnalytics, openWinterEthicsModal, openBirdTrainer, openFungusLab, openSoilSampler,
   openConsultingModal, openHarvestModal,
   getBirdDefenseSpec, classifyBirdSnapshot, syncBirdModelSummary, getBirdSamples,
 } from './minigames.js';
 
 const PLANT_SPOTS = 16; // 4 x 4 plant-by-plant grid per field
 const FARMER_SPEED = 0.40; // Brisk cross-field run speed (~1.3-1.8s via central dirt lane)
+const WINTER_ETHICS_EPOCH = 2;
+const WINTER_ETHICS_BATCH_SIZE = 2;
+const WINTER_ETHICS_COIN_PER_Q = 250;
+const WINTER_ETHICS_COMPLETION_BONUS = 1500;
+
+export function getNextWinterEthicsIndices(profile, batchSize = WINTER_ETHICS_BATCH_SIZE) {
+  const prof = sanitizeProfile(profile);
+  const ans = Array.isArray(prof?.answers) ? prof.answers : [];
+  const out = [];
+  for (let i = 0; i < ETHICS_QUESTIONS.length; i++) {
+    const v = ans[i];
+    if (!(Number.isInteger(v) && v >= 1 && v <= 5)) {
+      out.push(i);
+      if (out.length >= batchSize) break;
+    }
+  }
+  return out;
+}
 
 // Progressive debt-dampened consulting penalty:
 // Full basePenalty when currentCoins >= 0 (allowing wallet money to go negative),
@@ -405,7 +426,9 @@ export class FarmGame {
     if (this.phase === 'prep') {
       if (this.winterDoneForSeason !== this.farm.season) {
         this.renderUI();
-        if (this.el.overlay.hidden) this.openWinterBriefing();
+        if (this.el.overlay && (this.el.overlay.hidden || !this.stopSubModal) && !this.app.overlayOpen?.()) {
+          this.openWinterBriefing();
+        }
       } else {
         this.startSeason();
       }
@@ -417,7 +440,7 @@ export class FarmGame {
 
   hide() {
     this.active = false;
-    if (this.raf) cancelAnimationFrame(this.raf);
+    if (this.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
     this.raf = 0;
     if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
     this.el.topShopBtn?.classList.remove('fm-shop-blink');
@@ -428,6 +451,9 @@ export class FarmGame {
     this._statusSig = '';
     this._infoSig = '';
     this._tipSig = '';
+    if (this.overlayKind === 'winter_ethics' && typeof this.stopSubModal?.refresh === 'function') {
+      this.stopSubModal.refresh();
+    }
     this.renderUI();
   }
 
@@ -480,7 +506,8 @@ export class FarmGame {
   }
 
   startLoop() {
-    if (this.raf) cancelAnimationFrame(this.raf);
+    if (typeof requestAnimationFrame !== 'function') return;
+    if (this.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
     this.lastTs = performance.now();
     if (typeof this.sceneTime !== 'number') this.sceneTime = 0;
     const tick = (now) => {
@@ -536,9 +563,133 @@ export class FarmGame {
     };
   }
 
-  // ------------------------------------------------------------------ Winter PC Curve Fitting -> Direct Season Start!
+  // ------------------------------------------------------------------ Winter AI Ethics (2 Qs / Winter) -> PC Curve Fitting -> Season Start!
   openWinterBriefing() {
-    if (this.stopSubModal) this.stopSubModal();
+    if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
+    this.phase = 'prep';
+    this.pendingEmail = null;
+    if (!this.el.overlay) {
+      this.renderStatusBar();
+      return;
+    }
+
+    const st = this.app.getState?.();
+    if (st) {
+      st.profile = sanitizeProfile(st.profile);
+    }
+    const unanswered = st?.profile
+      ? getNextWinterEthicsIndices(st.profile, WINTER_ETHICS_BATCH_SIZE)
+      : [];
+
+    if (unanswered.length > 0 && this.farm.lastEthicsSeason !== this.farm.season) {
+      this.overlayKind = 'winter_ethics';
+      this.renderStatusBar();
+      this.stopSubModal = openWinterEthicsModal(this.el.overlay, {
+        seasonNo: this.farm.season,
+        getProfile: () => this.app.getState?.()?.profile || null,
+        questionIndices: unanswered,
+        rewardPerQuestion: WINTER_ETHICS_COIN_PER_Q,
+        completionBonus: WINTER_ETHICS_COMPLETION_BONUS,
+        onCommitBatch: (pickedByIdx) => {
+          const curSt = this.app.getState();
+          curSt.profile = sanitizeProfile(curSt.profile);
+          let answeredBatchCount = 0;
+          for (const [k, rawVal] of Object.entries(pickedByIdx || {})) {
+            const qIdx = Number(k);
+            const val = Number(rawVal);
+            if (Number.isInteger(qIdx) && qIdx >= 0 && qIdx < ETHICS_QUESTIONS.length
+              && Number.isInteger(val) && val >= 1 && val <= 5) {
+              curSt.profile.answers[qIdx] = val;
+              answeredBatchCount += 1;
+            }
+          }
+          curSt.profile.ethicsEpoch = WINTER_ETHICS_EPOCH;
+          this.farm.lastEthicsSeason = this.farm.season;
+
+          const completedAll = isValidEthicsAnswers(curSt.profile.answers);
+          let reward = answeredBatchCount * WINTER_ETHICS_COIN_PER_Q;
+
+          if (completedAll) {
+            curSt.profile.quizDone = true;
+            const rec = buildEthicsRecord(curSt.profile.answers, new Date().toISOString());
+            if (rec) {
+              rec.epoch = WINTER_ETHICS_EPOCH;
+              curSt.profile.ethicsData = rec;
+            }
+            if (!curSt.profile.ownedHats.includes('ethics_emerald')) curSt.profile.ownedHats.push('ethics_emerald');
+            if (!curSt.profile.ownedHats.includes('none')) curSt.profile.ownedHats.push('none');
+            if (!curSt.profile.ownedOutfits.includes('ethics_gold')) curSt.profile.ownedOutfits.push('ethics_gold');
+            if (!curSt.profile.rewardClaimed) {
+              curSt.profile.rewardClaimed = true;
+              reward += WINTER_ETHICS_COMPLETION_BONUS;
+              if (curSt.profile.hat === 'straw') curSt.profile.hat = 'ethics_emerald';
+              if (curSt.profile.outfit === 'classic') curSt.profile.outfit = 'ethics_gold';
+            }
+          }
+
+          if (reward > 0) {
+            if (typeof this.app.earn === 'function') {
+              this.app.earn({ coins: reward });
+            } else {
+              curSt.coins = (Number(curSt.coins) || 0) + reward;
+              curSt.totalEarned = (Number(curSt.totalEarned) || 0) + reward;
+            }
+            this.syncDebtBadge();
+          }
+
+          this.app.save?.();
+          if (typeof this.app.refreshAvatarIcons === 'function') {
+            this.app.refreshAvatarIcons();
+          } else if (typeof document !== 'undefined') {
+            renderTopbarProfileIcons(curSt.profile);
+          }
+          this.app.syncNow?.();
+
+          if (!completedAll) {
+            const answeredNow = curSt.profile.answers.filter((v) => Number.isInteger(v) && v >= 1 && v <= 5).length;
+            this.app.toast?.(
+              tr(
+                `+${fmtCoins(reward)} monete! Risposte Etica IA (${answeredNow}/${ETHICS_QUESTIONS.length})`,
+                `+${fmtCoins(reward)} coins! AI Ethics answers (${answeredNow}/${ETHICS_QUESTIONS.length})`,
+              ),
+              2600,
+            );
+          }
+
+          return { completedAll, totalReward: reward, profile: curSt.profile };
+        },
+        onOpenCharShop: () => {
+          this.stopSubModal = null;
+          this.openWinterCurvesBriefing();
+          const profBtn = this.root?.querySelector?.('#fm-profile');
+          if (profBtn) {
+            profBtn.classList.add('fm-shop-blink');
+            setTimeout(() => profBtn.classList.remove('fm-shop-blink'), 4200);
+          }
+          if (typeof this.app.openProfile === 'function') {
+            this.app.openProfile({ tab: 'look' });
+          } else if (profBtn) {
+            profBtn.click();
+          }
+        },
+        onOpenFarmShop: () => {
+          this.stopSubModal = null;
+          this.openWinterCurvesBriefing();
+          this.openShop(this.selectedField);
+        },
+        onDone: () => {
+          this.stopSubModal = null;
+          this.openWinterCurvesBriefing();
+        },
+      });
+      return;
+    }
+
+    this.openWinterCurvesBriefing();
+  }
+
+  openWinterCurvesBriefing() {
+    if (this.stopSubModal) { this.stopSubModal(); this.stopSubModal = null; }
     this.phase = 'prep';
     this.pendingEmail = null;
     if (!this.el.overlay) {
@@ -550,7 +701,7 @@ export class FarmGame {
     const resume = this.winterResumeState?.seasonNo === this.farm.season ? this.winterResumeState : null;
     this.stopSubModal = openWinterAnalytics(this.el.overlay, {
       seasonNo: this.farm.season,
-      getProfile: () => this.app.getState()?.profile || null,
+      getProfile: () => this.app.getState?.()?.profile || null,
       initialState: resume,
       onProgress: (st) => { this.winterResumeState = st; },
       onEarn: (c) => {

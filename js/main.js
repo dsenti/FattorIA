@@ -53,7 +53,18 @@ const IS_GUEST_PARAM = IS_DEBUG && (URL_PARAMS.has('guest') || URL_PARAMS.get('d
 let guestMode = false;
 
 let state = loadState();
+function ensureWholeGameUnlocked() {
+  if (!CONFIG.UNLOCK_WHOLE_GAME) return;
+  if (state.farm) {
+    state.farm.unlocked = true;
+    state.farm.part2Unlocked = true;
+  }
+}
+ensureWholeGameUnlocked();
+
+let bootModalPending = false;
 const $ = (sel) => document.querySelector(sel);
+const isOverlayOpen = () => bootModalPending || !$('#sheet').hidden || !$('#modal').hidden;
 const fmt1 = (v) => (isEn() ? v.toFixed(1) : v.toFixed(1).replace('.', ','));
 
 // ------------------------------------------------------------ coins
@@ -196,6 +207,7 @@ function resetAllGames() {
 function enterGuestMode(silent = false) {
   guestMode = true;
   state = { ...defaultState(), testMode: IS_DEBUG };
+  ensureWholeGameUnlocked();
   pendingKeys.length = 0;
   resetAllGames();
   renderCoins(false);
@@ -341,9 +353,11 @@ function triggerMissingAccountRecovery() {
       } else {
         await openRelinkPinModal(true);
       }
+      ensureWholeGameUnlocked();
       renderCoins(false);
       renderTopbarProfileIcons(state.profile);
       if (!$('#screen-map').hidden) renderMap();
+      if (!$('#screen-farm').hidden) farmGame.show();
     } finally {
       recoveryRunning = false;
     }
@@ -476,6 +490,10 @@ function openAccountModal(canCancel, startTab = 'new', opts = {}) {
           if (preserveProgress && localProf?.quizDone && !fresh.profile?.quizDone) {
             fresh.profile = sanitizeProfile(localProf);
           }
+          if (CONFIG.UNLOCK_WHOLE_GAME && fresh.farm) {
+            fresh.farm.unlocked = true;
+            fresh.farm.part2Unlocked = true;
+          }
           fresh.name = choices[selectedIdx];
           fresh.accountSynced = true;
           fresh.adminRev = 0;
@@ -487,6 +505,7 @@ function openAccountModal(canCancel, startTab = 'new', opts = {}) {
           }
           guestMode = false;
           state = fresh;
+          ensureWholeGameUnlocked();
           state.adminRev = res.adminRev || 0;
           saveState(state);
           if (canCancel && !preserveProgress) resetAllGames();
@@ -584,11 +603,12 @@ function openAccountModal(canCancel, startTab = 'new', opts = {}) {
           restored.testMode = IS_DEBUG;
           guestMode = false;
           state = restored;
+          ensureWholeGameUnlocked();
           saveState(state);
           resetAllGames();
           renderCoins(false);
           renderTopbarProfileIcons(state.profile);
-          if (needImmediatePush) await pushScore(true);
+          await pushScore(true);
           m.hidden = true;
           toast(tr(`Bentornato, ${formatName(state.name)}!`, `Welcome back, ${formatName(state.name)}!`), 2600);
           resolve(true);
@@ -638,7 +658,7 @@ function openAccountModal(canCancel, startTab = 'new', opts = {}) {
 }
 
 const unlockAllPreviousLevels = () =>
-  (Boolean(CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS) || !!state.testMode) && !CONFIG.ENFORCE_LOCK_IN_DEBUG;
+  Boolean(CONFIG.UNLOCK_WHOLE_GAME || CONFIG.UNLOCK_ALL_PREVIOUS_LEVELS || (!CONFIG.ENFORCE_LOCK_IN_DEBUG && (IS_DEBUG || state.testMode)));
 
 // ------------------------------------------------------------ screens
 const game = new WeighingGame($('#screen-weigh'), {
@@ -659,7 +679,7 @@ const game = new WeighingGame($('#screen-weigh'), {
       setTimeout(() => notifyStationMilestone('weigh'), wait + 600);
     }
   },
-  overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,
+  overlayOpen: isOverlayOpen,
   onAxesFlipped: (axes) => {
     if (state.seenFlip) return;
     state.seenFlip = true;
@@ -700,7 +720,7 @@ const sortGame = new SortingGame($('#screen-sort'), {
   closeSheet: () => closeSheet(),
   toast: (m) => toast(m),
   openShop: () => openShop(() => sortGame.refresh(), 'sort', 'sort'),
-  overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,
+  overlayOpen: isOverlayOpen,
 });
 const sortLevelId = (i) => SORT_LEVELS[i].id;
 
@@ -724,7 +744,7 @@ const sheetApp = {
   openForest: () => openStation('forest'),
   openSheet: (title, render, onClose) => openSheet(title, render, onClose),
   closeSheet: () => closeSheet(),
-  overlayOpen: () => !$('#sheet').hidden || !$('#modal').hidden,   // the games pause their clocks
+  overlayOpen: isOverlayOpen,   // the games pause their clocks
 };
 
 // Minigame 3: Il frutteto (stored as "lab", the place it replaced)
@@ -738,6 +758,9 @@ const forestGame = new ForestGame($('#screen-forest'), sheetApp);
 const farmGame = new FarmGame($('#screen-farm'), {
   ...sheetApp,
   unlockPart2: () => askFarmPart2Passcode(),
+  openProfile: (opts) => openProfile(opts),
+  syncNow: () => pushScore(true),
+  refreshAvatarIcons: () => renderTopbarProfileIcons(state.profile),
 });
 
 async function daySummary() {
@@ -889,7 +912,7 @@ function allStationsCompleted() {
 }
 
 function isFarmOpen() {
-  if (IS_DEBUG) return true;
+  if (IS_DEBUG || CONFIG.UNLOCK_WHOLE_GAME) return true;
   return Boolean(state.farm?.unlocked && state.profile?.quizDone);
 }
 
@@ -1079,7 +1102,7 @@ function redeemAnyLectureCode(rawCode) {
   const farmExpected = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
   const farm2Expected = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
   if ((farmExpected && entered === farmExpected) || (farm2Expected && entered === farm2Expected)) {
-    if (!IS_DEBUG && !state.profile?.quizDone) {
+    if (!IS_DEBUG && !CONFIG.UNLOCK_WHOLE_GAME && !state.profile?.quizDone) {
       toast(tr('Completa prima il questionario Ragno Etica IA nel tuo Profilo!', 'Complete the AI Ethics Spider questionnaire in your Profile first!'), 3200);
       return null;
     }
@@ -1346,6 +1369,12 @@ function askFarmPasscode(mode = 'farm') {
 }
 
 async function askFarmPart2Passcode() {
+  if (CONFIG.UNLOCK_WHOLE_GAME) {
+    ensureWholeGameUnlocked();
+    save();
+    farmGame.refresh();
+    return true;
+  }
   return askFarmPasscode('farm2');
 }
 
@@ -1382,7 +1411,12 @@ function showScreen(id) {
   if (id === 'screen-quiz') quizGame.show(); else quizGame.hide();
   if (id === 'screen-flock') flockGame.show(); else flockGame.hide();
   if (id === 'screen-forest') forestGame.show(); else forestGame.hide();
-  if (id === 'screen-farm') farmGame.show(); else farmGame.hide();
+  if (id === 'screen-farm') {
+    if (state.farm && !state.farm.seenHelp) state.farm.seenHelp = true;
+    farmGame.show();
+  } else {
+    farmGame.hide();
+  }
   if (id === 'screen-map') { renderMap(); startMapAnim(); } else stopMapAnim();
 }
 
@@ -1473,6 +1507,15 @@ async function openStation(id) {
 }
 
 async function openFarm() {
+  if (CONFIG.UNLOCK_WHOLE_GAME) {
+    ensureWholeGameUnlocked();
+    if (state.farm && !state.farm.seenHelp) {
+      state.farm.seenHelp = true;
+      save();
+    }
+    showScreen('screen-farm');
+    return;
+  }
   if (!IS_DEBUG && !state.profile?.quizDone) {
     const choice = await modal(
       '<div class="key-celebrate">' +
@@ -1495,12 +1538,9 @@ async function openFarm() {
     const unlocked = await askFarmPasscode('farm');
     if (!unlocked) return;
   }
-  if (!state.farm.seenHelp) {
+  if (state.farm && !state.farm.seenHelp) {
     state.farm.seenHelp = true;
     save();
-    showScreen('screen-farm');
-    await showFarmHelp();
-    return;
   }
   showScreen('screen-farm');
 }
@@ -1854,11 +1894,13 @@ async function relinkAccountFromProfile() {
       ? await openAccountModal(true, 'login', { prefillLoginName: formatName(state.name), preserveProgress: true })
       : await openRelinkPinModal(true);
     if (ok) {
+      ensureWholeGameUnlocked();
       await pushScore(true);
       renderCoins(false);
       renderTopbarProfileIcons(state.profile);
       if (!$('#screen-map').hidden) renderMap();
       openProfile();
+      if (!$('#screen-farm').hidden) farmGame.show();
     }
     return;
   }
@@ -1867,15 +1909,18 @@ async function relinkAccountFromProfile() {
     preserveProgress: true,
   });
   if (ok) {
+    ensureWholeGameUnlocked();
     await pushScore(true);
     renderCoins(false);
     renderTopbarProfileIcons(state.profile);
     if (!$('#screen-map').hidden) renderMap();
     openProfile();
+    if (!$('#screen-farm').hidden) farmGame.show();
   }
 }
 
-function openProfile() {
+function openProfile(opts = {}) {
+  const initialTab = (opts && typeof opts.tab === 'string') ? opts.tab : null;
   openProfileSheet({
     openSheet,
     getState: () => state,
@@ -1891,6 +1936,7 @@ function openProfile() {
       farmGame.refresh();
       if (!skipPush) pushScore(true);
     },
+    initialTab,
   });
 }
 
@@ -1987,7 +2033,7 @@ function openSettings() {
             const farmExp = String(CONFIG.LECTURE_CODES.farm || '').trim().toUpperCase();
             const farm2Exp = String(CONFIG.LECTURE_CODES.farm2 || '').trim().toUpperCase();
             const isFarmCode = entered && (entered === farmExp || entered === farm2Exp);
-            errEl.textContent = (isFarmCode && !IS_DEBUG && !state.profile?.quizDone)
+            errEl.textContent = (isFarmCode && !IS_DEBUG && !CONFIG.UNLOCK_WHOLE_GAME && !state.profile?.quizDone)
               ? tr('Completa prima il questionario Ragno Etica IA nel tuo Profilo!', 'Complete the AI Ethics Spider questionnaire in your Profile first!')
               : tr('Codice non valido!', 'Invalid code!');
           }
@@ -2012,17 +2058,32 @@ function openSettings() {
       body.querySelector('#set-switch').addEventListener('click', async () => {
         closeSheet();
         const ok = await openAccountModal(true, 'login');
-        if (ok) { renderMap(); renderCoins(false); }
+        if (ok) {
+          ensureWholeGameUnlocked();
+          renderMap();
+          renderCoins(false);
+          renderTopbarProfileIcons(state.profile);
+          showScreen('screen-farm');
+        }
       });
       body.querySelector('#set-new-acc').addEventListener('click', async () => {
         closeSheet();
         const ok = await openAccountModal(true, 'new');
-        if (ok) { renderMap(); renderCoins(false); }
+        if (ok) {
+          ensureWholeGameUnlocked();
+          renderMap();
+          renderCoins(false);
+          renderTopbarProfileIcons(state.profile);
+          showScreen('screen-farm');
+        }
       });
       body.querySelector('#set-guest')?.addEventListener('click', () => {
         enterGuestMode();
+        ensureWholeGameUnlocked();
         closeSheet();
         renderMap();
+        renderTopbarProfileIcons(state.profile);
+        showScreen('screen-farm');
       });
       body.querySelector('#set-reset').addEventListener('click', async () => {
         const ok = await modal(
@@ -2033,11 +2094,11 @@ function openSettings() {
           ],
         );
         if (!ok) return;
-        const wasOnFarm = !$('#screen-farm').hidden && isFarmOpen();
         const wasOnMap = !$('#screen-map').hidden;
         pendingKeys.length = 0;
         if (guestMode) {
           enterGuestMode(true);
+          ensureWholeGameUnlocked();
         } else {
           const keep = {
             playerId: state.playerId, name: state.name, accountSynced: state.accountSynced,
@@ -2045,6 +2106,7 @@ function openSettings() {
           };
           clearState();
           state = { ...defaultState(), ...keep };
+          ensureWholeGameUnlocked();
           save();
           pushScore(true);
           resetAllGames();
@@ -2053,10 +2115,10 @@ function openSettings() {
         renderCoins(false);
         renderTopbarProfileIcons(state.profile);
         renderMap();
-        if (wasOnFarm && isFarmOpen()) {
-          farmGame.show();
-        } else if (!wasOnMap) {
+        if (wasOnMap) {
           showScreen('screen-map');
+        } else {
+          showScreen('screen-farm');
         }
         toast(tr('Si ricomincia! 🌱', 'Fresh start! 🌱'));
       });
@@ -2085,7 +2147,7 @@ $('#btn-farm-map').addEventListener('click', () => openFarm());
 $('#fm-back').addEventListener('click', () => showScreen('screen-map'));
 $('#fm-help').addEventListener('click', showFarmHelp);
 $('#fm-shop').addEventListener('click', () => farmGame.openShop());
-$('#fm-profile').addEventListener('click', openProfile);
+$('#fm-profile').addEventListener('click', () => openProfile());
 $('#fm-back').innerHTML = svg40(ICON.map, 26);
 $('#fm-help').innerHTML = svg40(ICON.help, 26);
 $('#fm-shop').innerHTML = svg40(ICON.shop, 26);
@@ -2120,7 +2182,7 @@ $('#w-shop').innerHTML = svg40(ICON.shop, 26);
 for (const id of ['#screen-map', '#screen-weigh']) $(`${id} .coin-ic-slot`).innerHTML = svg40(ICON.coin, 18, 'coin-ic');
 $('#btn-shop').addEventListener('click', () => openShop(() => renderMap(), 'valley', 'map'));
 $('#btn-board').addEventListener('click', openBoard);
-$('#btn-profile').addEventListener('click', openProfile);
+$('#btn-profile').addEventListener('click', () => openProfile());
 $('#btn-settings').addEventListener('click', openSettings);
 $('#w-back').addEventListener('click', () => showScreen('screen-map'));
 $('#w-shop').addEventListener('click', () => openShop(null, 'weigh', 'weigh'));
@@ -2171,50 +2233,66 @@ if (IS_DEBUG) {
 }
 
 async function boot() {
-  applyStaticDOM();
-  checkKeyUnlocks(true);
-  showScreen('screen-map');
-  if (IS_GUEST_PARAM) {
-    if (!hasSavedLang()) {
-      await openLanguagePicker();
+  const needsAuthFlow = !IS_GUEST_PARAM && (!state.name || !state.accountSynced);
+  const needsGuestLangModal = IS_GUEST_PARAM && !hasSavedLang();
+  bootModalPending = needsAuthFlow || needsGuestLangModal;
+  try {
+    ensureWholeGameUnlocked();
+    applyStaticDOM();
+    renderCoins(false);
+    renderTopbarProfileIcons(state.profile);
+    checkKeyUnlocks(true);
+    if (IS_GUEST_PARAM) {
+      if (needsGuestLangModal) {
+        showScreen('screen-farm');
+        await openLanguagePicker();
+      }
+      bootModalPending = false;
+      enterGuestMode();
+      ensureWholeGameUnlocked();
+      renderMap();
+      showScreen('screen-farm');
+      return;
     }
-    enterGuestMode();
-    renderMap();
-    return;
-  }
-  if (!state.name || !state.accountSynced) {
-    if (!hasSavedLang()) {
-      await openLanguagePicker();
-    }
-    if (state.name && !state.accountSynced) {
-      const list = await fetchRegisteredNames().catch(() => []);
-      const myKey = nameKeyFromName(state.name);
-      const taken = Boolean(myKey && list.some((x) => x.nameKey === myKey));
-      const hasLocalProgress = Boolean(
-        state.profile?.quizDone
-        || state.farmersServed > 0
-        || state.totalEarned > 0
-        || (state.quiz?.passed?.length || 0) > 0,
-      );
-      if (taken) {
-        await openAccountModal(false, 'login', { prefillLoginName: formatName(state.name), preserveProgress: true });
-      } else if (hasLocalProgress) {
-        await openRelinkPinModal(false);
+    showScreen('screen-farm');
+    if (needsAuthFlow) {
+      if (!hasSavedLang()) {
+        await openLanguagePicker();
+      }
+      if (state.name && !state.accountSynced) {
+        const list = await fetchRegisteredNames().catch(() => []);
+        const myKey = nameKeyFromName(state.name);
+        const taken = Boolean(myKey && list.some((x) => x.nameKey === myKey));
+        const hasLocalProgress = Boolean(
+          state.profile?.quizDone
+          || (state.profile?.answeredIds?.length || 0) > 0
+          || state.farmersServed > 0
+          || state.totalEarned > 0
+          || (state.quiz?.passed?.length || 0) > 0,
+        );
+        if (taken) {
+          await openAccountModal(false, 'login', { prefillLoginName: formatName(state.name), preserveProgress: true });
+        } else if (hasLocalProgress) {
+          await openRelinkPinModal(false);
+        } else {
+          await openAccountModal(false, 'new');
+        }
       } else {
         await openAccountModal(false, 'new');
       }
+      bootModalPending = false;
+      ensureWholeGameUnlocked();
+      renderMap();
+      showScreen('screen-farm');
     } else {
-      await openAccountModal(false, 'new');
+      renderMap();
     }
-    renderMap();
+  } finally {
+    bootModalPending = false;
   }
   if (!guestMode && state.name && state.accountSynced) {
-    if (state.profile?.quizDone) {
-      saveState(state);
-      pushScore(true);
-    } else {
-      scheduleSync();
-    }
+    saveState(state);
+    pushScore(true);
   }
 }
 boot();
